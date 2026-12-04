@@ -137,7 +137,7 @@ function objekte(){const f=S.f,O=L('objekte'),u=k=>[...new Set(O.map(o=>o[k]).fi
 const l=O.filter(o=>(!f.q||(o.name+' '+o.eig).toLowerCase().includes(f.q.toLowerCase()))&&['art','vw','bh','sb','jahr'].every(k=>!f[k]||o[k]==f[k])&&(!f.hw||o.stamm==f.hw||L('einsaetze').some(e=>e.obj==o.name&&e.hw==f.hw)));
 return `<div class="f"><input placeholder="Suchen (Enter)…" value="${esc(f.q||'')}" onchange="S.f.q=this.value;R()">${sel('art','Verwaltungsart',AR)}${sel('vw','Verwalter',u('vw'))}${sel('bh','Buchhalter',u('bh'))}${sel('sb','Sachbearbeiter',u('sb'))}${sel('jahr','Abrechnungsjahr',u('jahr'))}${sel('hw','Handwerker',hw())}</div>`+coll('objekte',OF,{flt:o=>l.includes(o),open:'oo',def:()=>({}),x:[['',r=>r.vorl?'<span class="w">vorläufig – Daten fehlen</span>':'']]}).replace(/<th>(IBAN Objekt|Stammhandwerker|Eigentümer)<\/th>/g,'<th>$1</th>')}
 function oo(id){S.o=id;S.ot='Stammdaten';R()}
-function objekt(){const o=L('objekte').find(x=>x.id==S.o),weg=(o.art||'').startsWith('WEG'),tb=['Stammdaten','Technische Anlagen','Buchhaltung','Verteilerschlüssel','Unterlagen',weg?'Eigentümer':'Mieter','Schwarzes Brett','Rundschreiben'].concat(weg?['ETV']:[]).concat(['Zahlungsverkehr','Versicherungen','Zähler','Heizkosten','Hausmeister']),df=()=>({obj:o.name});let c='';
+function objekt(){const o=L('objekte').find(x=>x.id==S.o),weg=(o.art||'').startsWith('WEG'),tb=['Stammdaten','Technische Anlagen','Buchhaltung','Verteilerschlüssel','Unterlagen',weg?'Eigentümer':'Mieter','Schwarzes Brett','Rundschreiben'].concat(weg?['ETV']:[]).concat(typeof mhTab=='function'&&mhTab(o)?['Mieterhöhung']:[]).concat(['Zahlungsverkehr','Versicherungen','Zähler','Heizkosten','Hausmeister']),df=()=>({obj:o.name});let c='';
 if(S.ot=='Stammdaten')c=`<div class="card"><p class="mu">${S.unl[o.id]?'🔓 Eigentümer entsperrt':'🔒 Eigentümer gesperrt'} <button class="btn" onclick="lk('${o.id}')">${S.unl[o.id]?'Sperren':'Entsperren'}</button></p>${o.vorl?`<p class="w">Vorläufig angelegt – Verwaltungsdaten ergänzen, dann <button class="btn" onclick="upd('objekte','${o.id}','vorl',0);R()">Als vollständig markieren</button></p>`:''}${OF.map(f=>`<p><label>${f.l}<br>${f.t=='select'?`<select onchange="upd('objekte','${o.id}','${f.k}',this.value)"><option></option>${f.o().map(x=>`<option ${x==o[f.k]?'selected':''}>${esc(x)}</option>`).join('')}</select>`:`<input type="${f.t||'text'}" value="${esc(o[f.k])}" ${f.k=='eig'&&!S.unl[o.id]?'disabled title="gesperrt"':''} onchange="upd('objekte','${o.id}','${f.k}',this.value)">`}</label></p>`).join('')}</div>`;
 if(S.ot=='Technische Anlagen')c=coll('anlagen',[{k:'anl',l:'Anlage (z. B. Aufzug, TG-Tor)'},{k:'int',l:'Intervall (Monate)',t:'number'},{k:'letzt',l:'Letzte Wartung',t:'date'},{k:'vertrag',l:'Wartungsvertrag'},{k:'firma',l:'Firma',t:'select',o:hw},{k:'etage',l:'Etage (3D)',t:'select',o:()=>L('etagen').filter(e=>e.obj==cob()).map(e=>e.name)},{k:'px',l:'X (m)',t:'number'},{k:'pz',l:'Z (m)',t:'number'}],{flt:r=>r.obj==o.name,def:df,x:[['Nächste Wartung',r=>{if(!r.letzt||!r.int)return'';const d=new Date(r.letzt);d.setMonth(d.getMonth()+ +r.int);return `<span class="${days(d)<60?'w':''}">${dt(d)}</span>`}]]})+m3card(o)+coll('modell',[{k:'bez',l:'3D-Modell Bezeichnung'},{k:'url',l:'Link (https://…)',t:'link'}],{flt:r=>r.obj==o.name,def:df,note:'3D-Modelle werden als Link zu Ihrem Anbieter (z. B. Matterport) hinterlegt.'});
 if(S.ot=='Buchhaltung'){const b=L('buchungen').filter(r=>r.obj==o.name),sm={};b.forEach(r=>sm[r.konto||'ohne Konto']=(sm[r.konto||'ohne Konto']||0)+(+r.betrag||0));
@@ -4626,7 +4626,7 @@ function kdGrenze(ym){const y=+ym.slice(0,4),m=+ym.slice(5,7),F=feier(y),day=n=>
  for(;d<=20;d++){if(day(d).getUTCDay()!=0&&!F.has(is(d))&&++c==3)break}
  while(day(d).getUTCDay()==6||day(d).getUTCDay()==0||F.has(is(d)))d++;return is(d)}
 function kdEnde(eingang){const ym=eingang.slice(0,7),g=kdGrenze(ym),n=eingang<=g?2:3,y=+ym.slice(0,4),m=+ym.slice(5,7);return{grenze:g,spaet:eingang>g,ende:new Date(Date.UTC(y,m+n,0)).toISOString().slice(0,10)}}
-const kdG=id=>L('ketten').find(x=>x.id==id);
+const kdG=id=>L('ketten').find(x=>x.id==id&&(x.typ||'kuendigung')=='kuendigung');
 const kdDok=s=>s.dok?L('doks').find(d=>d.id==s.dok):null;
 const kdMv=c=>L('mv').find(x=>x.id==c.mv);
 function kdIsDone(s,c){if(s.done)return true;if(s.dok){const d=kdDok(s);return !!(d&&d.st=='frei')}if(s.k=='kau'&&c){const m=kdMv(c);return !!(m&&m.krueck)}return false}
@@ -5092,6 +5092,370 @@ WT.push({c:'Aktuell',t:'Eigentümerversammlung mitschreiben lassen: Einwilligung
  'Du bist als Verwalter für diese Verarbeitung verantwortlich: Vertrag zur Auftragsverarbeitung mit dem Anbieter (Art. 28 DSGVO), Ort der Verarbeitung, Eintrag im Verzeichnis der Verarbeitungstätigkeiten – und die Prüfung, ob eine Datenschutz-Folgenabschätzung nötig ist.',
  'Ohne Dienst geht es auch: mit eigenem Gerät aufnehmen (die Einwilligung ist genauso nötig), die Aufnahme auf dem eigenen Rechner in Text umwandeln und den Text in der Software laden.',
  'Wer online teilnimmt, kann nicht auf der Liste unterschreiben: Seine Einwilligung holst du vorher in Textform ein.']});
+
+/* ===================== VORGANGSKETTEN: Neuvermietung, Mahnlauf, Mieterhöhung · ÜBERGABEPROTOKOLL mit Unterschrift am Tablet =====================
+   Gleiches Muster wie die Kündigungskette: Schritte mit Terminen, Entwürfe statt Versand, ein Ticket zeigt den nächsten offenen Schritt.
+   Erledigt ist ein Schritt durch Haken, durch Freigabe seines Schreibens oder durch das, was er anstößt (Mietvertrag, Protokoll, Zahlung). */
+const KQ8=x=>esc(JSON.stringify(x));
+const KT_T={neuvermietung:'Neuvermietung',mahnung:'Mahnlauf',mieterhoehung:'Mieterhöhung'};
+const ktG=id=>L('ketten').find(x=>x.id==id);
+const ktRun=t=>L('ketten').filter(c=>KT_T[c.typ]&&(!t||c.typ==t)&&c.st=='läuft');
+// Monatsrechnung: JJJJ-MM plus n Monate, letzter Tag eines Monats, Datum plus n Monate (Tag wird begrenzt)
+const ymA=(ym,n)=>{let y=+ym.slice(0,4),m=+ym.slice(5,7)-1+n;y+=Math.floor(m/12);m=((m%12)+12)%12;return y+'-'+String(m+1).padStart(2,'0')};
+const ymL=ym=>ym+'-'+String(new Date(Date.UTC(+ym.slice(0,4),+ym.slice(5,7),0)).getUTCDate()).padStart(2,'0');
+const dAddM=(d,n)=>{const ym=ymA(d.slice(0,7),n),l=ymL(ym);return (ym+'-'+d.slice(8,10))>l?l:ym+'-'+d.slice(8,10)};
+const ktMax=(a,b)=>!a?b:!b?a:a>b?a:b;
+const ktDok=s=>s&&s.dok?dkG(s.dok):null;
+const ktZ=(obj,einh,name)=>L('zugaenge').find(z=>z.obj==obj&&z.rolle=='Mieter'&&nm(z.einh||'')==nm(einh||'')&&nm(z.name||'')==nm(name||''))||null;
+const ktObj=c=>L('objekte').find(o=>o.name==c.obj);
+const ktAk=c=>{const z=c.zi?L('zugaenge').find(x=>x.id==c.zi):null,o=ktObj(c);return z?'p:'+z.id:o?'o:'+o.id:'a:'};
+const ktEigAk=c=>{const o=ktObj(c);return o&&o.eig?'e:'+o.eig.trim():o?'o:'+o.id:'a:'};
+// Besondere Bedingungen, unter denen ein Schritt als erledigt gilt
+const KT_DONE={
+ 'neuvermietung.ueb':(s,c)=>{const u=s.ref&&L('uebergaben').find(x=>x.id==s.ref);return !!(u&&u.prot&&u.prot.fertig)},
+ 'neuvermietung.aus':(s,c)=>!!c.mieter,
+ 'neuvermietung.mv':(s,c)=>!!(c.mv&&L('mv').some(m=>m.id==c.mv)),
+ 'mieterhoehung.zug':(s,c)=>bkaOk(c.zug),
+ 'mieterhoehung.zus':(s,c)=>c.zus=='ja'||c.zus=='nein'};
+function ktIsDone(s,c){if(s.done||s.skip)return true;const d=ktDok(s);if(d&&d.st=='frei')return true;const f=KT_DONE[c.typ+'.'+s.k];return f?!!f(s,c):false}
+const ktNext=c=>c.steps.find(s=>!ktIsDone(s,c))||null;
+function ktDoneAt(s,c){if(s.done)return s.done;const d=ktDok(s);if(d&&d.st=='frei')return String(d.fam||d.datum||td()).slice(0,10);return s.dset||td()}
+// Ticket der Kette: eines je Kette, Titel und Wiedervorlage folgen dem nächsten offenen Schritt
+function ktTicket(c,nx,mk){let ch=false,t=c.tid?L('tickets').find(x=>x.id==c.tid):null;
+ if(!t&&mk&&c.st=='läuft'){t={id:uid(),titel:'',typ:'Vorgang',obj:c.obj,firma:'',st:'Offen',wv:td(),zu:me()||'',zuvon:me()||'',kid:c.zi||'',kette:c.id,seen:true};L('tickets').push(t);c.tid=t.id;tlog(t,'Vorgangskette „'+KT_T[c.typ]+'“ angelegt');ch=true}
+ if(!t)return ch;
+ if(c.st!='läuft'){if(t.st!='Erledigt'){t.st='Erledigt';tlog(t,c.st=='abgeschlossen'?'Alle Schritte erledigt'+(c.grund?' ('+c.grund+')':''):'Vorgangskette abgebrochen');ch=true}return ch}
+ const ti=KT_T[c.typ]+' '+(c.mieter||c.einh||'')+(c.mieter&&c.einh?', '+c.einh:'')+': '+nx.t;if(t.titel!=ti||t.wv!=nx.due){t.titel=ti;t.wv=nx.due;if(t.st=='Erledigt')t.st='Offen';ch=true}return ch}
+function ktSync(c,mk){let ch=false;if(c.st!='läuft')return ktTicket(c,null,mk);
+ const f=KT_SYNC[c.typ];if(f&&f(c))ch=true;if(c.st!='läuft')return ktTicket(c,null,mk)||ch;
+ // Wartezeit: Hängt ein Schritt am vorigen, rückt sein Termin hinter dessen Erledigung
+ c.steps.forEach((s,i)=>{if(!s.wait||i==0||ktIsDone(s,c))return;const p=c.steps[i-1];if(!ktIsDone(p,c))return;const due=ad(ktDoneAt(p,c),s.wait);if(due>s.due&&!s.fix){s.due=due;ch=true}});
+ // Schreiben entsteht, sobald sein Schritt an der Reihe ist
+ const nx=ktNext(c);if(nx&&nx.tpl&&!nx.dok&&KT_DRAFT[c.typ]){const d=KT_DRAFT[c.typ](c,nx);if(d){nx.dok=d.id;ch=true}}
+ if(!nx){c.st='abgeschlossen';c.fertig=td();ch=true}
+ if(ktTicket(c,nx,mk))ch=true;return ch}
+function ktSyncAll(){let ch=false;ktRun().forEach(c=>{try{if(ktSync(c))ch=true}catch(e){}});return ch}
+const ktDue=t=>ktRun(t).filter(c=>{const n=ktNext(c);return n&&n.due<=td()}).length;
+function ktStep(id,k,on){const c=ktG(id),s=c&&c.steps.find(x=>x.k==k);if(!s||c.st!='läuft')return;s.done=on?td():'';s.dvon=on?(me()||''):'';ktSync(c);sv();R()}
+function ktSetDue(id,k,v){const c=ktG(id),s=c&&c.steps.find(x=>x.k==k);if(!s||c.st!='läuft'||!bkaOk(v))return R();s.due=v;s.fix=1;ktSync(c);sv();R()}
+function ktStop(id){const c=ktG(id);if(!c||c.st!='läuft')return;ask(KT_T[c.typ]+' abbrechen?',`<p style="white-space:normal">Die Kette endet, das Ticket wird erledigt. Schreiben, Mietvertrag und Protokolle bleiben, wie sie sind.</p>`,()=>{c.st='abgebrochen';c.fertig=td();c.von_stop=me()||'';if(c.typ=='mieterhoehung')mhUndo(c);ktSync(c);sv();R()},'Abbrechen')}
+function ktRemove(id){const c=ktG(id);if(!c||c.st=='läuft')return;ask('Aus der Liste entfernen?','<p>Der Eintrag wird gelöscht. Schreiben, Verträge und Tickets bleiben.</p>',()=>{D.ketten=L('ketten').filter(x=>x.id!=id);sv();R()},'Entfernen')}
+function ktNew(typ,o){const c=Object.assign({id:uid(),typ,st:'läuft',am:td(),von:me()||'',steps:[]},o);L('ketten').push(c);ktSync(c,1);sv();return c}
+const ktStepsMk=(l,start)=>l.map(x=>Object.assign({due:start||td(),done:'',dok:''},x));
+
+/* ---------- Ansicht (gemeinsam) ---------- */
+function ktOne(c){const id=KQ8(c.id),t=td(),run=c.st=='läuft',H=KT_HEAD[c.typ];
+ return `<p><button class="btn" onclick="S.kt=null;R()">← Zurück</button></p><div class="card"><h3>${esc(KT_T[c.typ])}: ${esc([c.mieter,c.einh,c.obj].filter(Boolean).join(' · '))}</h3>
+ <p><span class="tag ${c.st=='abgeschlossen'?'g':run?'y':''}">${esc(c.st)}</span>${c.grund?' <span class="mu">'+esc(c.grund)+'</span>':''} · begonnen am ${esc(dD(c.am))}</p>${H?H(c):''}
+ ${tbl(['','Schritt','fällig','Stand',''],c.steps.map(s=>{const d=ktDok(s),done=ktIsDone(s,c),auto=done&&!s.done,k=KQ8(s.k),A=KT_ACT[c.typ];return `<tr><td><input type="checkbox" aria-label="${esc(s.t)}" ${done?'checked':''} ${run&&!auto&&!s.noman?'':'disabled'} onchange="ktStep(${id},${k},this.checked)"></td><td style="white-space:normal;min-width:260px">${done?`<span class="mu">${esc(s.t)}</span>`:`<b>${esc(s.t)}</b>`}${s.hint?`<br><span class="mu">${esc(s.hint)}</span>`:''}</td>
+  <td>${run&&!done?`<input type="date" aria-label="fällig am" value="${esc(s.due)}" onchange="ktSetDue(${id},${k},this.value)">`:esc(dD(s.due))}</td><td>${s.skip?'<span class="mu">entfällt</span>':done?`<span class="ok">erledigt${s.done?' am '+esc(dD(s.done)):''}</span>`:!run?'–':s.due<t?'<span class="w">überfällig</span>':s.due==t?'<span class="w">heute</span>':'offen'}${d?`<br><span class="mu">Schreiben: ${esc((DKS[d.st]||[d.st])[0])}</span>`:''}</td>
+  <td>${d?`<button class="btn" onclick="dkOpen(${KQ8(d.id)})">Schreiben öffnen</button> `:''}${A&&run?A(c,s,done):''}</td></tr>`}))}
+ <p>${run?`<button class="btn" onclick="ktStop(${id})">Kette abbrechen</button>`:`<button class="btn" onclick="ktRemove(${id})">Aus der Liste entfernen</button>`}</p></div>`}
+function ktList(typ,rows,empty){const all=L('ketten').filter(x=>x.typ==typ).slice().sort((a,b)=>(a.st=='läuft'?0:1)-(b.st=='läuft'?0:1)||(a.am<b.am?1:-1));
+ return `<div class="card"><h3>${esc(KT_T[typ])}: laufende und abgeschlossene Ketten</h3>${all.length?tbl(['Vorgang','Stand','nächster Schritt','fällig',''],all.map(c=>{const n=c.st=='läuft'?ktNext(c):null;return `<tr class="cl" onclick="S.kt=${KQ8(c.id)};R()"><td style="white-space:normal">${esc([c.mieter,c.einh,c.obj].filter(Boolean).join(' · '))}</td><td><span class="tag ${c.st=='abgeschlossen'?'g':c.st=='läuft'?'y':''}">${esc(c.st)}</span></td><td style="white-space:normal">${n?esc(n.t):'–'}</td><td>${n?`<span class="${n.due<=td()?'w':''}">${esc(dD(n.due))}</span>`:'–'}</td><td><button class="btn">Öffnen</button></td></tr>`})):`<p class="mu">${empty}</p>`}</div>`+(rows||'')}
+function ktView(typ,start,empty){const c=S.kt?ktG(S.kt):null;if(c&&c.typ==typ)return ktOne(c);if(c&&c.typ!=typ)S.kt=null;return (start||'')+ktList(typ,'',empty)}
+const KT_HEAD={},KT_ACT={},KT_SYNC={},KT_DRAFT={};
+
+/* ===================== NEUVERMIETUNG ===================== */
+const nvUnits=()=>{const out=[];L('objekte').filter(o=>!isW(o)).forEach(o=>{L('einheiten').filter(e=>e.obj==o.name&&e.einh).forEach(e=>out.push({obj:o.name,einh:e.einh,fl:fnum(e.flaeche)}))});return out};
+const nvMvAkt=(obj,einh,d)=>L('mv').find(m=>m.obj==obj&&nm(m.einh)==nm(einh)&&m.mieter&&(!m.beginn||m.beginn<=d)&&(!bkaOk(m.ende)||m.ende>=d));
+const NVX={};
+function nvNew(o){o=o||{};Object.assign(NVX,{obj:o.obj||'',einh:o.einh||'',ab:o.ab||ad(td(),30),miete:o.miete||'',nk:o.nk||'',kaution:o.kaution||'',kd:o.kd||''});nvShow()}
+function nvKeep(){['obj','einh','ab','miete','nk','kaution'].forEach(k=>{const e=$('nv_'+k);if(e)NVX[k]=e.value})}
+function nvShow(){const U=nvUnits(),os=[...new Set(U.map(u=>u.obj))],eh=U.filter(u=>u.obj==NVX.obj);
+ mo('Neuvermietung starten',`<div class="f wf"><label>Objekt<select id="nv_obj" style="width:280px" onchange="nvKeep();NVX.einh='';nvShow()"><option value="">wählen …</option>${os.map(x=>`<option ${x==NVX.obj?'selected':''}>${esc(x)}</option>`).join('')}</select></label>
+ <label>Einheit<select id="nv_einh" style="width:160px"><option value="">wählen …</option>${eh.map(u=>`<option ${u.einh==NVX.einh?'selected':''}>${esc(u.einh)}</option>`).join('')}</select></label><label>frei ab<input type="date" id="nv_ab" value="${esc(NVX.ab)}"></label></div>
+ <div class="f wf"><label>Kaltmiete €<input type="number" step="0.01" id="nv_miete" value="${esc(NVX.miete)}"></label><label>Nebenkosten-Vorauszahlung €<input type="number" step="0.01" id="nv_nk" value="${esc(NVX.nk)}"></label><label>Kaution €<input type="number" step="0.01" id="nv_kaution" value="${esc(NVX.kaution)}"></label></div>
+ ${U.length?'':'<p class="w">Es gibt keine Einheiten in Mietobjekten. Lege sie im Objekt unter „Verteilerschlüssel“ an.</p>'}
+ <p class="mu" style="white-space:normal">Kaution höchstens drei Monatskaltmieten, zahlbar in drei Raten (§ 551 BGB). In Gebieten mit Mietpreisbremse darf die neue Miete höchstens 10 % über der ortsüblichen Vergleichsmiete liegen (§ 556d BGB) – Ausnahmen etwa für Neubau und umfassende Modernisierung.</p>
+ <p id="nv_msg" class="w"></p><p><button class="btn p" onclick="nvGo()">Kette starten</button></p>`)}
+function nvGo(){nvKeep();const msg=t=>{const e=$('nv_msg');if(e)e.textContent=t};if(!NVX.obj||!NVX.einh)return msg('Bitte Objekt und Einheit wählen.');if(!bkaOk(NVX.ab))return msg('Bitte das Datum eintragen, ab dem die Wohnung frei ist.');
+ if(ktRun('neuvermietung').some(c=>c.obj==NVX.obj&&nm(c.einh)==nm(NVX.einh)))return msg('Für diese Einheit läuft schon eine Neuvermietung.');
+ const m=nvMvAkt(NVX.obj,NVX.einh,NVX.ab);if(m)return msg('Am '+dD(NVX.ab)+' läuft noch der Mietvertrag mit '+m.mieter+'. Trage zuerst das Mietende ein (oder erfasse die Kündigung).');
+ const k=fnum(NVX.kaution),mi=fnum(NVX.miete);if(k&&mi&&k>3*mi+0.005)return msg('Die Kaution ist höher als drei Monatskaltmieten (§ 551 Abs. 1 BGB).');
+ const c=nvStart({obj:NVX.obj,einh:NVX.einh,ab:NVX.ab,miete:mi,nk:fnum(NVX.nk),kaution:k,kd:NVX.kd});$('mo').innerHTML='';S.kt=c.id;S.t='Vermarktung';gP('Vermarktung','Neuvermietung')}
+function nvStart(o){const ab=o.ab,o0=L('objekte').find(x=>x.name==o.obj)||{},mess=o0.hkd&&o0.hkd!=HKKEIN,t=td();
+ const steps=[{k:'ins',t:'Inserat anlegen und veröffentlichen',act:'ins',due:t,hint:'Pflichtangaben aus dem Energieausweis gehören ins Inserat.'},
+  {k:'bes',t:'Besichtigungen durchführen',due:ad(t,14)},
+  {k:'aus',t:'Selbstauskunft prüfen und Mieter auswählen',act:'mieter',due:ad(t,21),hint:'Selbstauskunft unter Vermietung › Selbstauskunft. Nur fragen, was für die Entscheidung nötig ist.'},
+  {k:'mv',t:'Mietvertrag anlegen und als Entwurf erstellen',act:'mv',due:ad(t,24),hint:'Legt Mietvertrag und Mieterakte an und öffnet den Vertragstext aus der Vorlage.'},
+  {k:'vtr',t:'Mietvertrag von beiden Seiten unterschrieben',due:ad(t,30),hint:'Bei fester Laufzeit über ein Jahr: Schriftform (§ 550 BGB) – Papier oder qualifizierte elektronische Signatur.'},
+  {k:'kau',t:'Kaution (erste Rate) eingegangen und getrennt angelegt',due:bkaMaxD(ad(t,30),ab),hint:'Getrennt vom eigenen Vermögen anlegen (§ 551 Abs. 3 BGB); erste Rate zu Beginn des Mietverhältnisses fällig.'},
+  {k:'ueb',t:'Übergabe mit Protokoll und Unterschrift',act:'ueb',due:ab,hint:'Das Protokoll mit Zählerständen und Schlüsseln wird am Tablet unterschrieben.'},
+  {k:'wgb',t:'Wohnungsgeberbestätigung ausstellen',tpl:1,due:ab,hint:'Der Mieter braucht sie für die Anmeldung, innerhalb von zwei Wochen nach dem Einzug (§§ 17, 19 BMG).'},
+  {k:'soll',t:'Lastschriftmandat und Sollstellung prüfen',due:ab,hint:'Mieten & Bank › Mandate und Sollstellung.'}]
+  .concat(mess?[{k:'mess',t:'Messdienst über den Nutzerwechsel informieren',due:ab,hint:'Messdienst: '+o0.hkd}]:[])
+  .concat([{k:'eig',t:'Eigentümer über die Neuvermietung informieren',tpl:1,due:ad(ab,3)}]);
+ return ktNew('neuvermietung',{obj:o.obj,einh:o.einh,ab,miete:o.miete,nk:o.nk,kaution:o.kaution,kd:o.kd||'',mieter:'',zi:'',steps:ktStepsMk(steps)})}
+const bkaMaxD=(a,b)=>a>b?a:b;
+KT_HEAD.neuvermietung=c=>`<p>Frei ab <b>${esc(dD(c.ab))}</b> · Kaltmiete ${eur(c.miete)} · Nebenkosten ${eur(c.nk)} · Kaution ${eur(c.kaution)}${c.mieter?` · neuer Mieter <b>${esc(c.mieter)}</b>`:''}</p>`;
+KT_ACT.neuvermietung=(c,s,done)=>{const id=KQ8(c.id),k=KQ8(s.k);
+ if(s.act=='ins')return `<button class="btn" onclick="nvAct(${id},${k})">${s.ref?'Zum Inserat':'Inserat anlegen'}</button>`;
+ if(s.act=='mieter')return `<button class="btn" onclick="nvMieter(${id})">${c.mieter?'Mieter ändern':'Mieter eintragen'}</button>`;
+ if(s.act=='mv')return c.mieter?`<button class="btn" onclick="nvAct(${id},${k})">${c.mv?'Vertragstext öffnen':'Mietvertrag anlegen'}</button>`:'<span class="mu">erst Mieter eintragen</span>';
+ if(s.act=='ueb')return c.mv?`<button class="btn" onclick="nvAct(${id},${k})">${s.ref?'Protokoll öffnen':'Übergabe anlegen'}</button>`:'<span class="mu">erst Mietvertrag</span>';return ''};
+function nvAct(id,k){const c=ktG(id),s=c&&c.steps.find(x=>x.k==k);if(!s)return;
+ if(s.act=='ins'){if(!s.ref||!L('inserate').some(x=>x.id==s.ref)){const r={id:uid(),einh:c.einh,obj:c.obj,portal:'',miete:c.miete||'',st:'Leerstand'};L('inserate').push(r);s.ref=r.id;s.done=td();s.dvon=me()||'';ktSync(c);sv()}S.t='Vermarktung';gP('Vermarktung','Inserate');return}
+ if(s.act=='mv'){if(!c.mieter)return;let m=c.mv&&L('mv').find(x=>x.id==c.mv);if(!m){m={id:uid(),obj:c.obj,einh:c.einh,mieter:c.mieter,beginn:c.ab,miete:String(c.miete||''),nk:String(c.nk||''),kaution:String(c.kaution||''),mietart:'Normal'};L('mv').push(m);c.mv=m.id;
+   let z=ktZ(c.obj,c.einh,c.mieter);if(!z){z={id:uid(),name:c.mieter,rolle:'Mieter',obj:c.obj,einh:c.einh,mail:c.mail||'',tel:c.tel||''};L('zugaenge').push(z)}c.zi=z.id;
+   const ins=c.steps.find(x=>x.k=='ins'),r=ins&&ins.ref&&L('inserate').find(x=>x.id==ins.ref);if(r)r.st='Vermietet';ktSync(c);sv();R()}
+  xmvv(m.id);return}
+ if(s.act=='ueb'){let u=s.ref&&L('uebergaben').find(x=>x.id==s.ref);if(!u){u={id:uid(),einh:c.einh,obj:c.obj,mieter:c.mieter,typ:'Einzug',datum:c.ab};L('uebergaben').push(u);s.ref=u.id;sv()}ugOpen(u.id)}}
+function nvMieter(id){const c=ktG(id);if(!c)return;mo('Neuer Mieter',`<div class="f wf"><label>Name (alle Mieter)<input id="nvm_n" style="width:280px" value="${esc(c.mieter||'')}"></label><label>E-Mail<input id="nvm_m" style="width:220px" value="${esc(c.mail||'')}"></label><label>Telefon<input id="nvm_t" value="${esc(c.tel||'')}"></label></div><p id="nvm_msg" class="w"></p><p><button class="btn p" onclick="nvMieterOk(${KQ8(id)})">Übernehmen</button></p>`)}
+function nvMieterOk(id){const c=ktG(id);if(!c)return;const n=String($('nvm_n').value||'').trim();if(!n){$('nvm_msg').textContent='Bitte den Namen eintragen.';return}
+ if(c.mv){const m=L('mv').find(x=>x.id==c.mv);if(m&&m.mieter!=n){$('nvm_msg').textContent='Der Mietvertrag ist schon angelegt. Ändere den Namen dort (Vermietung › Mietverträge).';return}}
+ c.mieter=n;c.mail=String($('nvm_m').value||'').trim();c.tel=String($('nvm_t').value||'').trim();ktSync(c);sv();$('mo').innerHTML='';R()}
+KT_DRAFT.neuvermietung=(c,s)=>{const o=ktObj(c)||{},f=fi();
+ if(s.k=='wgb'){if(!c.mieter)return null;return dkMake({key:ktAk(c),art:'Schreiben',quelle:'Neuvermietung',text:fillT(getVl('Wohnungsgeberbestätigung'),bv({Name:c.mieter,Objekt:c.obj,Einheit:c.einh,Einzug:dD(c.ab),Eigentuemer:o.eig||'[Eigentümer]',EigentuemerAdresse:o.eigadr||'[Anschrift des Eigentümers]',Wohnungsgeber:(f.name||'')+(o.eig?' im Auftrag von '+o.eig:'')}))})}
+ if(s.k=='eig')return dkMake({key:ktEigAk(c),art:'Schreiben',quelle:'Neuvermietung',text:fillT(getVl('Info an Eigentümer'),bv({Name:o.eig||'[Name]',Objekt:c.obj,Inhalt:'die Wohnung '+c.einh+' ist ab dem '+dD(c.ab)+' neu vermietet'+(c.mieter?' an '+c.mieter:'')+'. Kaltmiete '+eur(c.miete)+', Nebenkosten-Vorauszahlung '+eur(c.nk)+', Kaution '+eur(c.kaution)+'.'}))});return null};
+DEFVL['Wohnungsgeberbestätigung']=`Betreff: Wohnungsgeberbestätigung nach § 19 Bundesmeldegesetz
+
+Hiermit bestätigen wir als Wohnungsgeber den Einzug in die folgende Wohnung:
+
+Anschrift der Wohnung: {{Objekt}}, {{Einheit}}
+Datum des Einzugs: {{Einzug}}
+Einziehende Person(en): {{Name}}
+
+Wohnungsgeber: {{Wohnungsgeber}}
+Eigentümer der Wohnung: {{Eigentuemer}}, {{EigentuemerAdresse}}
+
+Wir bestätigen, dass die genannte(n) Person(en) in die Wohnung eingezogen ist/sind. Es ist verboten, eine Wohnanschrift für eine Anmeldung anzubieten oder zur Verfügung zu stellen, obwohl ein tatsächlicher Bezug der Wohnung nicht stattfindet oder nicht beabsichtigt ist (§ 19 Abs. 6 BMG).
+
+{{Ort}}, {{Datum}}
+{{Absender}}`;
+if(typeof VKAT=='object'&&VKAT)VKAT['Wohnungsgeberbestätigung']='Vermietung';
+
+/* ===================== MAHNLAUF ===================== */
+const mlKey=s=>s.obj+'|'+s.einh+'|'+s.name;
+const mlOpen=c=>(c.soll||[]).map(id=>L('soll').find(s=>s.id==id)).filter(s=>s&&!s.bez);
+const mlMonat=c=>{const m=L('mv').find(v=>v.obj==c.obj&&nm(v.einh)==nm(c.einh)&&nm(v.mieter)==nm(c.mieter));if(m)return Math.round((fnum(m.miete)+fnum(m.nk))*100)/100;const l=(c.soll||[]).map(id=>L('soll').find(s=>s.id==id)).filter(s=>s&&s.art=='Miete');return l.length?Math.max(...l.map(s=>fnum(s.betrag))):0};
+// Prüfung nach § 543 Abs. 2 Satz 1 Nr. 3 BGB – nur als Hinweis, die Entscheidung trifft ein Anwalt
+function mlPruef(c){const o=mlOpen(c).filter(s=>s.art=='Miete').sort((a,b)=>a.monat<b.monat?-1:1),M=mlMonat(c),sum=o.reduce((a,s)=>a+fnum(s.betrag),0);let a=false;
+ for(let i=1;i<o.length;i++){if(ymA(o[i-1].monat,1)==o[i].monat&&fnum(o[i-1].betrag)+fnum(o[i].betrag)>M+0.005){a=true;break}}
+ const b=M>0&&sum>=2*M-0.005;return{M,sum,a,b,ok:a||b,n:o.length}}
+function mlStart(key){const g=mahnG().find(x=>mlKey(x.l[0])==key);if(!g)return plToast('Für diesen Zahler gibt es keinen Rückstand mehr.');const s0=g.l[0];
+ if(ktRun('mahnung').some(c=>c.key==key))return plToast('Für diesen Zahler läuft schon ein Mahnlauf.');
+ const z=ktZ(s0.obj,s0.einh,s0.name),cur=g.cur||0,t=td();
+ const steps=[{k:'er',t:'Zahlungserinnerung',tpl:'Zahlungserinnerung',st:1,due:t},{k:'m1',t:'Mahnung',tpl:'Mahnung',st:2,due:ad(t,14),wait:14},{k:'m2',t:'Letzte Mahnung',tpl:'Letzte Mahnung',st:3,due:ad(t,28),wait:14},
+  {k:'kpr',t:'Kündigung wegen Zahlungsverzugs prüfen',due:ad(t,35),wait:7,hint:'Die Software zeigt, ob die Grenzen des § 543 Abs. 2 Nr. 3 BGB erreicht sind. Ob und wie gekündigt wird, klärt der Anwalt.'},
+  {k:'anw',t:'Unterlagen an den Anwalt: Forderungsaufstellung und Mahnverlauf',tpl:'fa',due:ad(t,42),wait:7}];
+ steps.forEach(s=>{if(s.st&&s.st<=cur){s.skip=1;s.hint='bereits vor dem Mahnlauf verschickt'}});
+ const c=ktNew('mahnung',{key,obj:s0.obj,einh:s0.einh,mieter:s0.name,zi:z?z.id:'',soll:g.l.map(s=>s.id),steps:ktStepsMk(steps)});S.kt=c.id;R();return c}
+KT_SYNC.mahnung=c=>{let ch=false;const t=td();
+ // neue Rückstände desselben Zahlers kommen dazu
+ L('soll').forEach(s=>{if(!s.bez&&s.faellig&&s.faellig<t&&mlKey(s)==c.key&&!c.soll.includes(s.id)){c.soll.push(s.id);ch=true}});
+ // Mahnstufe erst mit der Freigabe des Schreibens vermerken
+ c.steps.forEach(s=>{if(!s.st||s.app)return;const d=ktDok(s);if(d&&d.st=='frei'){mlOpen(c).forEach(x=>{if((x.stufe||0)<s.st){x.stufe=s.st;x.mahnd=String(d.fam||td()).slice(0,10)}});s.app=1;ch=true}});
+ if(!mlOpen(c).length){c.st='abgeschlossen';c.fertig=t;c.grund='alles bezahlt';ch=true}return ch};
+KT_DRAFT.mahnung=(c,s)=>{const l=mlOpen(c);if(!l.length)return null;const s0=l[0],pos=l.map(x=>`- ${x.art} ${x.monat}: ${eur(x.betrag)} (fällig ${dt(x.faellig)})`).join('\n'),sum=l.reduce((a,x)=>a+fnum(x.betrag),0);
+ if(s.tpl=='fa'){const P=mlPruef(c),hist=c.steps.filter(x=>x.st).map(x=>{const d=ktDok(x);return x.skip?x.t+': vor dem Mahnlauf':d&&d.st=='frei'?x.t+': freigegeben am '+dD(String(d.fam||'').slice(0,10)):x.t+': nicht verschickt'});
+  const text=['Betreff: Forderungsaufstellung '+c.mieter+' – '+c.obj+', '+c.einh,'','Stand: '+dD(td()),'','#TABELLE 2,2,2r,2r','Monat | fällig am | Art | Betrag',...l.sort((a,b)=>a.monat<b.monat?-1:1).map(x=>[x.monat,dD(x.faellig),x.art,eur(x.betrag)].join(' | ')),'*Summe | | | '+eur(sum),'#ENDE','',
+   'Monatliche Miete einschließlich Vorauszahlungen: '+eur(P.M)+'.','Mahnverlauf:',...hist.map(h=>'- '+h),'',
+   'Grenzen der fristlosen Kündigung (§ 543 Abs. 2 Satz 1 Nr. 3 BGB) nach den Zahlen der Software: zwei aufeinanderfolgende Termine mit mehr als einer Monatsmiete im Rückstand – '+(P.a?'erreicht':'nicht erreicht')+'; Rückstand von zwei Monatsmieten – '+(P.b?'erreicht':'nicht erreicht')+'. Bitte rechtlich prüfen.','',
+   'Anlagen: Mietvertrag, Mahnschreiben, Kontoauszüge mit den Zahlungseingängen.'].join('\n');
+  return dkMake({key:ktAk(c),art:'Mahnung',quelle:'Mahnlauf',text})}
+ const text=fillT(getVl(s.tpl),bv({Name:s0.name,Objekt:s0.obj,Einheit:s0.einh,Positionen:pos,Summe:eur(sum),Frist:dt(ad(td(),s.st==2?10:7))}));return dkMake({key:ktAk(c),art:'Mahnung',quelle:'Mahnlauf',text})};
+KT_HEAD.mahnung=c=>{const l=mlOpen(c),P=mlPruef(c);return `<p>Offen: <b>${eur(l.reduce((a,s)=>a+fnum(s.betrag),0))}</b> in ${l.length} Position(en) · Monatsmiete ${eur(P.M)}</p>${l.length?tbl(['Monat','Art','fällig','Betrag','Mahnstufe'],l.map(s=>`<tr><td>${esc(s.monat)}</td><td>${esc(s.art)}</td><td>${esc(dD(s.faellig))}</td><td>${eur(s.betrag)}</td><td>${['–','Erinnerung','Mahnung','Letzte Mahnung'][s.stufe||0]}</td></tr>`)):''}
+ <div class="hint" style="white-space:normal">Fristlose Kündigung (§ 543 Abs. 2 Nr. 3 BGB): zwei aufeinanderfolgende Termine mit mehr als einer Monatsmiete im Rückstand – <b>${P.a?'erreicht':'nicht erreicht'}</b>; Rückstand von zwei Monatsmieten – <b>${P.b?'erreicht':'nicht erreicht'}</b>. Zahlt der Mieter nach einer solchen Kündigung den Rückstand innerhalb von zwei Monaten nach Zustellung der Räumungsklage, wird die fristlose Kündigung unwirksam (§ 569 Abs. 3 Nr. 2 BGB). Sobald alles bezahlt ist, endet der Mahnlauf von selbst.</div>`};
+{const _mv28=mahnView;mahnView=function(){const h=_mv28.apply(this,arguments);if(typeof h!='string')return h;const c=S.kt?ktG(S.kt):null;if(c&&c.typ=='mahnung')return ktOne(c);
+ const g=mahnG(),run=ktRun('mahnung');return `<div class="card"><h3>Mahnläufe</h3><p class="mu" style="white-space:normal">Ein Mahnlauf führt einen Rückstand von der Erinnerung über Mahnung und letzte Mahnung bis zur Übergabe an den Anwalt. Die Schreiben entstehen als Entwürfe, sobald ihr Schritt an der Reihe ist; die Mahnstufe gilt erst mit der Freigabe. Wird alles bezahlt, endet der Lauf von selbst.</p>
+ ${g.length?tbl(['Zahler','Einheit','Summe','Tage überfällig',''],g.map(x=>{const k=mlKey(x.l[0]),c=run.find(r=>r.key==k);return `<tr><td>${esc(x.l[0].name)}</td><td>${esc(x.l[0].einh)} <span class="mu">${esc(x.l[0].obj)}</span></td><td>${eur(x.sum)}</td><td class="w">${x.days}</td><td>${c?`<button class="btn" onclick="S.kt=${KQ8(c.id)};R()">Zum Mahnlauf</button>`:`<button class="btn p" onclick="mlStart(${KQ8(k)})">Mahnlauf starten</button>`}</td></tr>`})):'<p class="mu">Keine überfälligen Zahlungen.</p>'}</div>`+ktList('mahnung','','Noch kein Mahnlauf.')+h}}
+
+/* ===================== MIETERHÖHUNG (§§ 557a, 557b, 558–558b, 561 BGB) ===================== */
+const mhAktiv=o=>L('mv').some(m=>m.obj==o.name&&m.mieter&&(!m.beginn||m.beginn<=ad(td(),31))&&(!bkaOk(m.ende)||m.ende>=td()));
+const mhTab=o=>!!o&&!isW(o)&&mhAktiv(o);
+const MH_KAPP15=/\b(neu-ulm|ulm|senden|stuttgart|freiburg|heidelberg|karlsruhe|mannheim|tübingen|konstanz|münchen|augsburg)\b/i;
+const mhKapp=o=>{if(o&&(o.kapp==15||o.kapp==20||o.kapp=='15'||o.kapp=='20'))return{k:+o.kapp,src:'im Objekt eingestellt'};return o&&MH_KAPP15.test(o.name||'')?{k:15,src:'Vorschlag nach dem Ort – bitte im Objekt bestätigen'}:{k:20,src:'gesetzliche Grenze – prüfen, ob für den Ort eine Landesverordnung 15 % festlegt'}};
+// Kaltmiete an einem Tag: aus dem Verlauf der Erhöhungen; ohne Verlauf die heutige Miete
+function mhAt(m,d){const h=(m.mh||[]).filter(x=>bkaOk(x.ab)).sort((a,b)=>a.ab<b.ab?-1:1);if(m.mab&&m.mneu!=null&&m.mneu!==''&&d>=m.mab)return fnum(m.mneu);let r=null;for(const x of h){if(x.ab<=d)r=fnum(x.miete);else{if(r==null)r=fnum(x.alt);break}}return r==null?fnum(m.miete):r}
+const mhLetzt=m=>{const h=(m.mh||[]).filter(x=>bkaOk(x.ab)&&x.grund!='559'&&x.grund!='560').map(x=>x.ab);return [bkaOk(m.letzt)?m.letzt:'',...h].filter(Boolean).sort().pop()||''};
+// Prüft Fristen und Grenzen. i: {zug, neu, vgl (€/qm), base3, ia, in}
+function mhCalc(m,i){const o=L('objekte').find(x=>x.name==m.obj)||{},u=L('einheiten').find(e=>e.obj==m.obj&&nm(e.einh)==nm(m.einh)),fl=u?fnum(u.flaeche):0,alt=fnum(m.miete),err=[],warn=[],zug=bkaOk(i.zug)?i.zug:td();
+ const r={art:m.mietart||'Normal',alt,fl,zug,err,warn};
+ if(r.art=='Staffelmiete'){err.push('Staffelmiete: Die Miete steigt nur nach den vereinbarten Staffeln. Eine Erhöhung auf die Vergleichsmiete ist ausgeschlossen, solange die Staffeln laufen (§ 557a BGB).');return r}
+ const letzt=mhLetzt(m)||(bkaOk(m.beginn)?m.beginn:'');r.letzt=letzt;
+ if(r.art=='Indexmiete'){r.wirk=ymA(zug.slice(0,7),2)+'-01';if(letzt){const mn=dAddM(letzt,12);if(r.wirk<mn){err.push('Indexmiete: Die Miete muss mindestens ein Jahr unverändert bleiben (§ 557b Abs. 2 BGB). Wirksam frühestens am '+dD(mn)+'.');r.wirk=mn}}
+  const a=fnum(i.ia),n=fnum(i.in);if(!(a>0&&n>0))err.push('Bitte den Indexstand bei der letzten Anpassung und den aktuellen Stand eintragen (Verbraucherpreisindex des Statistischen Bundesamts).');else{r.neu=Math.round(alt*n/a*100)/100;r.proz=Math.round((n/a-1)*10000)/100;if(n<=a)warn.push('Der Index ist nicht gestiegen. Eine Erhöhung ist dann nicht möglich.')}
+  return r}
+ // § 558: Verlangen frühestens ein Jahr nach der letzten Erhöhung, wirksam ab dem dritten Monat nach Zugang und frühestens 15 Monate nach der letzten Erhöhung
+ if(letzt){r.frueh=dAddM(letzt,12);if(zug<r.frueh)err.push('Das Verlangen darf erst ein Jahr nach der letzten Erhöhung zugehen – frühestens am '+dD(r.frueh)+' (§ 558 Abs. 1 Satz 2 BGB).')}
+ r.wirk=ymA(zug.slice(0,7),3)+'-01';if(letzt){const mn=dAddM(letzt,15);if(r.wirk<mn)r.wirk=mn}
+ r.zfrist=ymL(ymA(zug.slice(0,7),2));r.kfrist=ymL(ymA(r.zfrist.slice(0,7),3));
+ const k=mhKapp(o);r.kapp=k.k;r.kappSrc=k.src;const d3=dAddM(r.wirk,-36);
+ const hasHist=(m.mh||[]).length>0,known=hasHist||!letzt||letzt<=d3||!m.letzt;r.base3=fnum(i.base3)||(known?mhAt(m,d3):0);if(!r.base3){err.push('Bitte die Kaltmiete vom '+dD(d3)+' eintragen – drei Jahre vor dem Wirksamwerden. Sie ist die Grundlage der Kappungsgrenze.');}
+ r.maxK=r.base3?Math.floor(r.base3*(100+r.kapp)+1e-6)/100:0;r.vgl=fnum(i.vgl);r.maxV=r.vgl&&fl?Math.round(r.vgl*fl*100)/100:0;
+ if(!fl)warn.push('Für die Einheit ist keine Wohnfläche eingetragen (Objekt › Verteilerschlüssel). Ohne sie lässt sich die Vergleichsmiete nicht umrechnen.');
+ if(!r.vgl)warn.push('Trage die ortsübliche Vergleichsmiete je Quadratmeter ein (zum Beispiel aus dem Mietspiegel). Sie ist die Obergrenze.');
+ r.max=r.maxV&&r.maxK?Math.min(r.maxV,r.maxK):(r.maxK||r.maxV||0);r.neu=fnum(i.neu);
+ if(r.neu){if(r.neu<=alt)err.push('Die neue Miete muss höher sein als die bisherige.');else if(r.max&&r.neu>r.max+0.004)err.push('Die neue Miete liegt über der Grenze von '+eur(r.max)+(r.maxK&&r.max==r.maxK?' (Kappungsgrenze '+r.kapp+' % in drei Jahren, § 558 Abs. 3 BGB)':' (ortsübliche Vergleichsmiete)')+'.')}
+ return r}
+const MHX={};
+function mhNew(mvId){const m=L('mv').find(x=>x.id==mvId);if(!m)return;if(ktRun('mieterhoehung').some(c=>c.mv==mvId))return plToast('Für diesen Mietvertrag läuft schon eine Mieterhöhung.');
+ Object.assign(MHX,{mv:mvId,zug:ad(td(),3),neu:'',vgl:'',base3:'',ia:'',in:'',iam:'',inm:'',bm:'Mietspiegel',bt:''});mhShow()}
+function mhKeep(){['zug','neu','vgl','base3','ia','in','iam','inm','bm','bt'].forEach(k=>{const e=$('mh_'+k);if(e)MHX[k]=e.value})}
+function mhShow(){const m=L('mv').find(x=>x.id==MHX.mv);if(!m)return;const r=mhCalc(m,MHX),ix=r.art=='Indexmiete',st=r.art=='Staffelmiete',inp=(k,l,w,t)=>`<label>${l}<input id="mh_${k}" ${t?'type="'+t+'"':''} step="any" style="width:${w||130}px" value="${esc(MHX[k])}" onchange="mhKeep();mhShow()"></label>`;
+ mo('Mieterhöhung – '+esc(m.mieter)+' · '+esc(m.einh),`<p>Mietart: <b>${esc(r.art)}</b> · Kaltmiete heute ${eur(r.alt)}${r.fl?' · '+String(r.fl).replace('.',',')+' qm ('+eur(r.alt/r.fl)+'/qm)':''}${r.letzt?' · letzte Erhöhung bzw. Vertragsbeginn '+esc(dD(r.letzt)):''}</p>
+ ${st?'':`<div class="f wf">${inp('zug','Zugang beim Mieter (voraussichtlich)',170,'date')}${ix?inp('ia','Index bei letzter Anpassung')+inp('iam','Stand (Monat/Jahr)',120)+inp('in','Index aktuell')+inp('inm','Stand (Monat/Jahr)',120):inp('neu','Neue Kaltmiete €',140,'number')+inp('vgl','Vergleichsmiete €/qm',140,'number')+inp('base3','Kaltmiete vor 3 Jahren €',160,'number')}</div>
+ ${ix?'':`<div class="f wf"><label>Begründung (§ 558a BGB)<select id="mh_bm" style="width:240px" onchange="mhKeep();mhShow()">${['Mietspiegel','Mietdatenbank','Gutachten eines Sachverständigen','drei Vergleichswohnungen'].map(x=>`<option ${x==MHX.bm?'selected':''}>${x}</option>`).join('')}</select></label><label>Angabe dazu<input id="mh_bt" style="width:420px;max-width:100%" placeholder="z. B. Mietspiegel Ulm 2025, Feld … / Anschriften der Vergleichswohnungen" value="${esc(MHX.bt)}" onchange="mhKeep();mhShow()"></label></div>`}`}
+ <div class="hint" style="white-space:normal">${st?'':ix?`Wirksam ab <b>${esc(dD(r.wirk))}</b> (Beginn des übernächsten Monats nach Zugang, § 557b Abs. 3 BGB).${r.neu?` Neue Miete <b>${eur(r.neu)}</b> (+${String(r.proz).replace('.',',')} %).`:''}`:
+ `Wirksam ab <b>${esc(dD(r.wirk))}</b> · Zustimmung bis <b>${esc(dD(r.zfrist))}</b> · Klage auf Zustimmung bis <b>${esc(dD(r.kfrist))}</b> (§ 558b BGB)<br>Kappungsgrenze ${r.kapp} % (${esc(r.kappSrc)}): höchstens ${r.maxK?eur(r.maxK):'–'}${r.maxV?` · Vergleichsmiete ${eur(r.vgl)}/qm × Fläche: höchstens ${eur(r.maxV)}`:''}${r.max?` · <b>zulässig bis ${eur(r.max)}</b>`:''}`}</div>
+ ${r.err.map(x=>`<p class="w" style="white-space:normal">${esc(x)}</p>`).join('')}${r.warn.map(x=>`<p class="mu" style="white-space:normal">⚠ ${esc(x)}</p>`).join('')}
+ <p class="mu" style="white-space:normal">Der Mieter darf nach Zugang bis zum Ablauf des zweiten Monats zum Ablauf des übernächsten Monats kündigen (§ 561 BGB). Erhöhungen wegen Modernisierung (§ 559) und Betriebskosten (§ 560) zählen bei Sperrfrist und Kappungsgrenze nicht mit.</p>
+ <p>${st?'':`<button class="btn p" ${r.err.length||!r.neu?'disabled':''} onclick="mhGo()">Kette starten – Schreiben als Entwurf</button>`}</p>`);moWide()}
+function mhGo(){mhKeep();const m=L('mv').find(x=>x.id==MHX.mv);if(!m)return;const r=mhCalc(m,MHX);if(r.err.length||!r.neu)return mhShow();const ix=r.art=='Indexmiete',z=ktZ(m.obj,m.einh,m.mieter),t=td();
+ const steps=[{k:'vl',t:ix?'Anpassungserklärung freigeben und zustellen':'Erhöhungsverlangen freigeben und zustellen',tpl:1,due:t,hint:'Textform genügt (§ 558a bzw. § 557b Abs. 3 BGB); den Zugang solltest du nachweisen können.'},
+  {k:'zug',t:'Zugang beim Mieter vermerken',due:r.zug,noman:1,hint:'Ab dem Zugang laufen alle Fristen.'}]
+  .concat(ix?[]:[{k:'zus',t:'Zustimmung des Mieters',due:r.zfrist,noman:1,hint:'Zustimmung bis zum Ablauf des zweiten Kalendermonats nach Zugang (§ 558b Abs. 1 und 2 BGB).'},{k:'kla',t:'Keine Zustimmung: Klage auf Zustimmung prüfen (Anwalt)',due:r.kfrist,hint:'Die Klage muss innerhalb von drei weiteren Monaten erhoben werden (§ 558b Abs. 2 BGB).'}])
+  .concat([{k:'eig',t:'Eigentümer informieren',tpl:1,due:ad(t,7)}]);
+ const c=ktNew('mieterhoehung',{mv:m.id,obj:m.obj,einh:m.einh,mieter:m.mieter,zi:z?z.id:'',art:r.art,alt:r.alt,neu:r.neu,zug:'',wirk:r.wirk,plan:Object.assign({},MHX),r:{zfrist:r.zfrist,kfrist:r.kfrist,kapp:r.kapp,maxK:r.maxK,maxV:r.maxV,base3:r.base3,vgl:r.vgl,fl:r.fl,proz:r.proz},steps:ktStepsMk(steps)});
+ $('mo').innerHTML='';S.kt=c.id;R();const d=ktDok(c.steps[0]);if(d)dkOpen(d.id)}
+KT_DRAFT.mieterhoehung=(c,s)=>{const m=L('mv').find(x=>x.id==c.mv)||{},o=ktObj(c)||{},p=c.plan||{},R_=c.r||{};
+ if(s.k=='vl'){if(c.art=='Indexmiete')return dkMake({key:ktAk(c),art:'Mieterhöhung',quelle:'Mieterhöhung',text:fillT(getVl('Indexanpassung § 557b'),bv({Name:c.mieter,Objekt:c.obj,Einheit:c.einh,AlteMiete:eur(c.alt),NeueMiete:eur(c.neu),Erhoehung:eur(c.neu-c.alt),IndexAlt:String(p.ia).replace('.',','),IndexAltMonat:p.iam||'[Monat/Jahr]',IndexNeu:String(p.in).replace('.',','),IndexNeuMonat:p.inm||'[Monat/Jahr]',Prozent:String(R_.proz).replace('.',','),Ab:dD(c.wirk)}))});
+  return dkMake({key:ktAk(c),art:'Mieterhöhung',quelle:'Mieterhöhung',text:fillT(getVl('Mieterhöhungsverlangen § 558'),bv({Name:c.mieter,Objekt:c.obj,Einheit:c.einh,AlteMiete:eur(c.alt),NeueMiete:eur(c.neu),Erhoehung:eur(c.neu-c.alt),Flaeche:R_.fl?String(R_.fl).replace('.',','):'[Wohnfläche]',QmAlt:R_.fl?eur(c.alt/R_.fl):'[€/qm]',QmNeu:R_.fl?eur(c.neu/R_.fl):'[€/qm]',Begruendungsmittel:p.bm||'Mietspiegel',Begruendung:p.bt||'[Angabe zur Begründung]',Vergleich:R_.vgl?eur(R_.vgl)+' je Quadratmeter':'[Vergleichsmiete]',Ab:dD(c.wirk),Zustimmungsfrist:'Ablauf des zweiten Kalendermonats nach Zugang dieses Schreibens',Kappung:String(R_.kapp)}))})}
+ if(s.k=='eig')return dkMake({key:ktEigAk(c),art:'Schreiben',quelle:'Mieterhöhung',text:fillT(getVl('Info an Eigentümer'),bv({Name:o.eig||'[Name]',Objekt:c.obj,Inhalt:'für die Wohnung '+c.einh+' ('+c.mieter+') haben wir '+(c.art=='Indexmiete'?'die Indexmiete angepasst':'eine Mieterhöhung verlangt')+': Kaltmiete bisher '+eur(c.alt)+', neu '+eur(c.neu)+' ab '+dD(c.wirk)+'.'+(c.art=='Indexmiete'?'':' Der Mieter muss zustimmen; wir melden uns, sobald die Antwort vorliegt.')}))});return null};
+KT_HEAD.mieterhoehung=c=>{const R_=c.r||{};return `<p>${esc(c.art=='Indexmiete'?'Indexmiete':'Vergleichsmiete')} · Kaltmiete ${eur(c.alt)} → <b>${eur(c.neu)}</b> ab <b>${esc(dD(c.wirk))}</b>${c.zug?' · Zugang '+esc(dD(c.zug)):''}${c.zus?' · Zustimmung: <b>'+esc(c.zus)+'</b>':''}${c.set?' · <span class="ok">im Mietvertrag vorgemerkt</span>':''}</p>${c.art=='Indexmiete'?'':`<p class="mu">Kappungsgrenze ${R_.kapp} %: höchstens ${eur(R_.maxK)}${R_.maxV?' · Vergleichsmiete: höchstens '+eur(R_.maxV):''}${c.zug?' · Zustimmung bis '+esc(dD(R_.zfrist))+' · Klage bis '+esc(dD(R_.kfrist)):''}</p>`}`};
+KT_ACT.mieterhoehung=(c,s,done)=>{const id=KQ8(c.id);if(s.k=='zug'&&!done)return `<input type="date" id="mhz_${esc(c.id)}" value="${esc(td())}" aria-label="Zugang am"> <button class="btn" onclick="mhZug(${id})">Zugang vermerken</button>`;
+ if(s.k=='zus'&&!done)return c.zug?`<button class="btn p" onclick="mhZus(${id},'ja')">Zugestimmt</button> <button class="btn" onclick="mhZus(${id},'nein')">Nicht zugestimmt</button>`:'<span class="mu">erst den Zugang vermerken</span>';return ''};
+function mhZug(id){const c=ktG(id),e=$('mhz_'+id.replace(/"/g,''))||$('mhz_'+(c&&c.id));if(!c)return;const v=e?e.value:td();if(!bkaOk(v)||v>td())return plToast('Bitte ein Datum bis heute eintragen.');const vl=c.steps.find(x=>x.k=='vl');if(!ktIsDone(vl,c))return plToast('Erst das Schreiben freigeben.');
+ c.zug=v;const m=L('mv').find(x=>x.id==c.mv);if(m){const r=mhCalc(m,Object.assign({},c.plan,{zug:v,neu:c.neu,base3:(c.r||{}).base3}));if(r.err.length&&c.art!='Indexmiete'){c.zug='';return mo('Frist nicht eingehalten',`<p style="white-space:normal">${r.err.map(esc).join('<br>')}</p><p class="mu">Das Schreiben ist mit diesem Zugang nicht wirksam. Brich die Kette ab und beginne neu, wenn die Frist erreicht ist.</p>`)}
+  if(r.wirk!=c.wirk)plToast('Hinweis: Mit diesem Zugang gilt die Erhöhung erst ab '+dD(r.wirk)+' – im Schreiben steht '+dD(c.wirk)+'.');c.wirk=r.wirk;if(c.art!='Indexmiete'){c.r.zfrist=r.zfrist;c.r.kfrist=r.kfrist;const zs=c.steps.find(x=>x.k=='zus'),kl=c.steps.find(x=>x.k=='kla');if(zs)zs.due=r.zfrist;if(kl)kl.due=r.kfrist}}
+ ktSync(c);sv();R()}
+function mhZus(id,v){const c=ktG(id);if(!c||!c.zug)return;c.zus=v;const kl=c.steps.find(x=>x.k=='kla');if(kl){if(v=='ja')kl.skip=1;else delete kl.skip}ktSync(c);sv();R();plToast(v=='ja'?'Zustimmung vermerkt – die neue Miete gilt ab '+dD(c.wirk)+'.':'Vermerkt – prüfe mit dem Anwalt die Klage bis '+dD(c.r.kfrist)+'.')}
+// Neue Miete im Mietvertrag vormerken: bei Indexmiete mit dem Zugang der Erklärung, sonst mit der Zustimmung
+KT_SYNC.mieterhoehung=c=>{if(c.set)return false;const ok=c.art=='Indexmiete'?bkaOk(c.zug)&&ktIsDone(c.steps[0],c):c.zus=='ja';if(!ok)return false;const m=L('mv').find(x=>x.id==c.mv);if(!m)return false;
+ m.mneu=c.neu;m.mab=c.wirk;m.mgr=c.art=='Indexmiete'?'557b':'558';c.set=td();mhRoll();return true};
+function mhUndo(c){const m=L('mv').find(x=>x.id==c.mv);if(m&&c.set&&m.mab==c.wirk&&fnum(m.mneu)==fnum(c.neu)){delete m.mneu;delete m.mab;delete m.mgr}}
+function mhRoll(){let ch=false;const t=td();L('mv').forEach(m=>{if(m.mab&&bkaOk(m.mab)&&m.mab<=t&&m.mneu!=null&&m.mneu!==''){m.mh=(m.mh||[]).concat([{ab:m.mab,miete:fnum(m.mneu),alt:fnum(m.miete),grund:m.mgr||'558'}]).slice(-20);m.miete=String(fnum(m.mneu));m.letzt=m.mab;delete m.mneu;delete m.mab;delete m.mgr;ch=true}});return ch}
+DEFVL['Mieterhöhungsverlangen § 558']=`Betreff: Mieterhöhungsverlangen nach § 558 BGB – {{Objekt}}, {{Einheit}}
+
+Guten Tag {{Name}},
+
+die monatliche Nettokaltmiete für Ihre Wohnung beträgt derzeit {{AlteMiete}} ({{QmAlt}} je Quadratmeter bei {{Flaeche}} Quadratmetern Wohnfläche). Wir bitten Sie, einer Erhöhung der Nettokaltmiete auf {{NeueMiete}} ({{QmNeu}} je Quadratmeter) zuzustimmen. Die Erhöhung beträgt {{Erhoehung}} monatlich und gilt ab dem {{Ab}}. Die Vorauszahlungen auf die Betriebskosten bleiben unverändert.
+
+Begründung: Die ortsübliche Vergleichsmiete für vergleichbaren Wohnraum beträgt {{Vergleich}}. Grundlage: {{Begruendungsmittel}} – {{Begruendung}}. Die verlangte Miete übersteigt die ortsübliche Vergleichsmiete nicht.
+
+Die Miete ist zum Zeitpunkt der Erhöhung seit mindestens 15 Monaten unverändert, abgesehen von Erhöhungen nach §§ 559 bis 560 BGB. Die Kappungsgrenze von {{Kappung}} Prozent innerhalb von drei Jahren (§ 558 Abs. 3 BGB) wird eingehalten.
+
+Bitte stimmen Sie der Erhöhung bis zum {{Zustimmungsfrist}} zu, am einfachsten durch Unterschrift auf der beigefügten Kopie dieses Schreibens oder in Textform.
+
+Mit freundlichen Grüßen
+{{Absender}}
+{{Telefon}} · {{Mail}}`;
+DEFVL['Indexanpassung § 557b']=`Betreff: Anpassung der Indexmiete nach § 557b BGB – {{Objekt}}, {{Einheit}}
+
+Guten Tag {{Name}},
+
+nach der Indexvereinbarung in Ihrem Mietvertrag richtet sich die Miete nach dem vom Statistischen Bundesamt ermittelten Verbraucherpreisindex für Deutschland.
+
+Bei der letzten Festlegung der Miete betrug der Index {{IndexAlt}} (Stand {{IndexAltMonat}}). Nach der zuletzt veröffentlichten Zahl beträgt er {{IndexNeu}} (Stand {{IndexNeuMonat}}). Das ist eine Änderung um {{Prozent}} Prozent.
+
+Die monatliche Nettokaltmiete erhöht sich entsprechend von {{AlteMiete}} um {{Erhoehung}} auf {{NeueMiete}}. Die geänderte Miete ist ab dem {{Ab}} zu zahlen (Beginn des übernächsten Monats nach Zugang dieser Erklärung, § 557b Abs. 3 BGB).
+
+Mit freundlichen Grüßen
+{{Absender}}
+{{Telefon}} · {{Mail}}`;
+if(typeof VKAT=='object'&&VKAT){VKAT['Mieterhöhungsverlangen § 558']='Miete';VKAT['Indexanpassung § 557b']='Miete'}
+function mhListe(on){const t=td(),l=L('mv').filter(m=>(!on||m.obj==on)&&m.mieter&&(!bkaOk(m.ende)||m.ende>=t)&&(!m.beginn||m.beginn<=ad(t,31))&&!isW(L('objekte').find(o=>o.name==m.obj)||{}));
+ if(!l.length)return '<div class="card mu">Kein laufender Mietvertrag mit Mieter – eine Mieterhöhung ist hier nicht möglich.</div>';
+ return `<div class="card"><h3>Mieterhöhung</h3>${tbl(['Mieter','Objekt','Mietart','Kaltmiete','letzte Erhöhung','Verlangen frühestens',''],l.map(m=>{const r=mhCalc(m,{zug:t}),c=ktRun('mieterhoehung').find(x=>x.mv==m.id),fr=r.art=='Staffelmiete'?'– (Staffeln)':r.art=='Indexmiete'?(r.letzt?dD(dAddM(r.letzt,10)):'sofort'):(r.frueh?dD(r.frueh):'sofort'),due=r.art!='Staffelmiete'&&(!r.frueh||r.frueh<=t);
+  return `<tr><td>${esc(m.mieter)} <span class="mu">${esc(m.einh)}</span></td><td>${esc(m.obj)}</td><td>${ed('mv',m,'mietart','select',MA)}</td><td>${eur(m.miete)}${m.mab?`<br><span class="mu">ab ${esc(dD(m.mab))}: ${eur(m.mneu)}</span>`:''}</td><td>${ed('mv',m,'letzt','date')}</td><td class="${due?'ok':'mu'}">${esc(fr)}</td><td>${c?`<button class="btn" onclick="S.kt=${KQ8(c.id)};R()">Zur Kette</button>`:r.art=='Staffelmiete'?'':`<button class="btn ${due?'p':''}" onclick="mhNew(${KQ8(m.id)})">Prüfen und starten</button>`}</td></tr>`}))}
+ <p class="mu" style="white-space:normal">Vergleichsmiete (§ 558 BGB): frühestens ein Jahr nach der letzten Erhöhung verlangen; wirksam ab dem dritten Monat nach Zugang, frühestens 15 Monate nach der letzten Erhöhung; höchstens bis zur ortsüblichen Vergleichsmiete und innerhalb der Kappungsgrenze. Indexmiete (§ 557b): mindestens ein Jahr unverändert, wirksam ab dem übernächsten Monat nach Zugang. Staffelmiete (§ 557a): keine Erhöhung außer den Staffeln. „Letzte Erhöhung“ ist der Tag, ab dem die bisher letzte Erhöhung galt.</p></div>`}
+function mhObjCard(o){const k=mhKapp(o);return `<div class="card"><div class="f wf"><label>Kappungsgrenze in diesem Ort<select style="width:280px" onchange="upd('objekte',${KQ8(o.id)},'kapp',this.value);R()"><option value="" ${!o.kapp?'selected':''}>nicht eingestellt (${k.k} %)</option><option value="15" ${o.kapp=='15'?'selected':''}>15 % (Landesverordnung)</option><option value="20" ${o.kapp=='20'?'selected':''}>20 % (gesetzlich)</option></select></label><span class="mu" style="white-space:normal">Gilt für den Ort eine Kappungsgrenzen-Verordnung, sind es 15 % in drei Jahren. Für Ulm und Neu-Ulm ist das laut Liste des Mieterbunds (Stand 11/2026) der Fall – bitte für jedes Objekt bestätigen.</span></div></div>`}
+XO['Mieterhöhung']=o=>{const c=S.kt?ktG(S.kt):null;if(c&&c.typ=='mieterhoehung'&&c.obj==o.name)return ktOne(c);return mhTab(o)?mhObjCard(o)+mhListe(o.name)+ktList('mieterhoehung','','Noch keine Mieterhöhung.').replace(/<tr class="cl"[\s\S]*?<\/tr>/g,r=>r.includes(esc(o.name))?r:''):'<div class="card mu">In diesem Objekt gibt es keinen laufenden Mietvertrag mit Mieter.</div>'};
+// Sollstellung: Kaltmiete und Vorauszahlung des jeweiligen Monats
+{const _xs28=xsoll;xsoll=function(art){if(art!='Miete')return _xs28.apply(this,arguments);let ch=false;try{ch=mhRoll()}catch(e){}if(ch)sv();
+ if(!L('mv').some(v=>v.mab||(v.mh&&v.mh.length)))return _xs28.apply(this,arguments);try{if(bkaNkRoll())sv()}catch(e){}
+ const m=S.sm||td().slice(0,7);let n=0;L('mv').filter(v=>!cob()||v.obj==cob()).forEach(v=>{if(!v.beginn||v.beginn>m+'-31'||(v.ende&&v.ende<m+'-01'))return;const b=Math.round((mhAt(v,m+'-01')+bkaNkAt(v,m))*100)/100;if(b>0)n+=addSoll({obj:v.obj||'',einh:v.einh,name:v.mieter,art:'Miete',monat:m,betrag:b})});
+ sv();R();mo('Sollstellung',`<p>${n} Sollstellung(en) für ${esc(m)} angelegt.</p>`)}}
+
+/* ===================== ÜBERGABEPROTOKOLL mit Unterschrift am Tablet ===================== */
+const UG_R=['Flur','Küche','Bad','WC','Wohnzimmer','Schlafzimmer','Kinderzimmer','Balkon / Terrasse','Keller'],UG_S=['Haustür','Wohnungstür','Briefkasten','Keller'];
+const ugG=id=>L('uebergaben').find(x=>x.id==id);
+function ugInit(r){if(r.prot)return r.prot;const z=[...new Map(L('zaehler').filter(x=>x.obj==r.obj&&nm(x.einh||'')==nm(r.einh||'')).map(x=>[x.nr,{nr:x.nr,art:x.art,stand:''}])).values()];
+ r.prot={raeume:UG_R.map(n=>({n,z:'',b:''})),zaehler:z.length?z:[{nr:'',art:'Strom',stand:''},{nr:'',art:'Wasser kalt',stand:''},{nr:'',art:'Wasser warm',stand:''}],schl:UG_S.map(a=>({a,n:''})),bem:'',teil:r.mieter||'',verw:me()||fi().name||'',ort:r.obj||'',datum:td(),sigM:null,sigV:null};return r.prot}
+function ugOpen(id){const r=ugG(id);if(!r)return;S.ug=id;const p=ugInit(r),f=!!p.fertig,q=KQ8(id),ro=f?'disabled':'';
+ const sel=(path,v)=>`<select ${ro} onchange="ugSet(${q},'${path}',this.value)"><option value="" ${!v?'selected':''}>–</option><option ${v=='ohne Mängel'?'selected':''}>ohne Mängel</option><option ${v=='Mängel'?'selected':''}>Mängel</option><option ${v=='nicht vorhanden'?'selected':''}>nicht vorhanden</option></select>`;
+ const inp=(path,v,w,t)=>`<input ${ro} ${t?'type="'+t+'"':''} style="width:${w||160}px" value="${esc(v)}" onchange="ugSet(${q},'${path}',this.value)">`;
+ mo('Übergabeprotokoll '+esc(r.typ||'')+' · '+esc(r.einh||'')+' · '+esc(r.obj||''),`${f?`<div class="hint"><b class="ok">Abgeschlossen und unterschrieben</b> am ${esc(dkDT(p.fertig))}. Das Protokoll lässt sich nicht mehr ändern.</div>`:''}
+ <div class="f wf"><label>Mieter${inp('teil',p.teil,240)}</label><label>für die Verwaltung${inp('verw',p.verw,200)}</label><label>Ort${inp('ort',p.ort,220)}</label><label>Datum${inp('datum',p.datum,150,'date')}</label></div>
+ <h3>Räume</h3>${tbl(['Raum','Zustand','Bemerkung / Mängel'],p.raeume.map((x,i)=>`<tr><td>${f?esc(x.n):inp('raeume.'+i+'.n',x.n,150)}</td><td>${sel('raeume.'+i+'.z',x.z)}</td><td style="white-space:normal">${inp('raeume.'+i+'.b',x.b,340)}</td></tr>`))}${f?'':`<p><button class="btn" onclick="ugAdd(${q},'raeume')">Raum hinzufügen</button></p>`}
+ <h3>Zählerstände</h3>${tbl(['Art','Zählernummer','Stand'],p.zaehler.map((x,i)=>`<tr><td>${inp('zaehler.'+i+'.art',x.art,140)}</td><td>${inp('zaehler.'+i+'.nr',x.nr,160)}</td><td>${inp('zaehler.'+i+'.stand',x.stand,120,'number')}</td></tr>`))}${f?'':`<p><button class="btn" onclick="ugAdd(${q},'zaehler')">Zähler hinzufügen</button></p>`}
+ <h3>Schlüssel</h3>${tbl(['Schlüssel','Anzahl'],p.schl.map((x,i)=>`<tr><td>${inp('schl.'+i+'.a',x.a,180)}</td><td>${inp('schl.'+i+'.n',x.n,80,'number')}</td></tr>`))}${f?'':`<p><button class="btn" onclick="ugAdd(${q},'schl')">Schlüssel hinzufügen</button></p>`}
+ <label style="display:block">Weitere Vereinbarungen und Bemerkungen<textarea ${ro} style="height:80px" onchange="ugSet(${q},'bem',this.value)">${esc(p.bem)}</textarea></label>
+ <h3>Unterschriften</h3><p class="mu" style="white-space:normal">Mit dem Finger oder Stift auf dem Tablet unterschreiben. Das Protokoll braucht keine besondere Form – die Unterschrift am Tablet ist als Nachweis üblich.</p>
+ <div class="f" style="align-items:flex-start">${['sigM','sigV'].map(k=>`<div><div class="mu">${k=='sigM'?'Mieter':'Verwaltung'}</div><canvas id="ug_${k}" width="600" height="180" style="width:300px;max-width:80vw;height:90px;border:1px solid var(--bd);border-radius:10px;background:#fff;touch-action:none"></canvas><br>${f?'':`<button class="btn" onclick="ugClr(${q},'${k}')">Löschen</button>`}</div>`).join('')}</div>
+ <p id="ug_msg" class="w"></p><p>${f?'':`<button class="btn p" onclick="ugDone(${q})">Abschließen</button> `}<button class="btn" onclick="ugPdf(${q})">PDF</button></p>`);moWide();['sigM','sigV'].forEach(k=>ugPad(id,k,f))}
+function ugSet(id,path,v){const r=ugG(id);if(!r||!r.prot||r.prot.fertig)return;const ks=path.split('.');let o=r.prot;for(let i=0;i<ks.length-1;i++)o=o[ks[i]];o[ks[ks.length-1]]=v;sv()}
+function ugAdd(id,k){const r=ugG(id);if(!r||!r.prot||r.prot.fertig)return;r.prot[k].push(k=='raeume'?{n:'',z:'',b:''}:k=='zaehler'?{nr:'',art:'',stand:''}:{a:'',n:''});sv();ugOpen(id)}
+function ugClr(id,k){const r=ugG(id);if(!r||!r.prot||r.prot.fertig)return;r.prot[k]=null;sv();ugPad(id,k,false,true)}
+// Unterschriftsfeld: zeichnet mit Maus, Finger oder Stift; gespeichert wird ein kleines JPEG-Bild
+function ugPad(id,k,ro,clear){const cv=$('ug_'+k);if(!cv)return;let x=null;try{x=cv.getContext('2d')}catch(e){}if(!x){cv.insertAdjacentHTML('afterend','<div class="mu">Unterschrift auf diesem Gerät nicht möglich.</div>');return}
+ const r=ugG(id),p=r&&r.prot;x.fillStyle='#fff';x.fillRect(0,0,cv.width,cv.height);x.strokeStyle='#123';x.lineWidth=3.2;x.lineCap='round';x.lineJoin='round';
+ if(p&&p[k]&&p[k].d&&!clear){const im=new Image();im.onload=()=>{try{x.drawImage(im,0,0,cv.width,cv.height)}catch(e){}};im.src=p[k].d}
+ if(ro||cv._ug)return;cv._ug=1;let on=false,n=0;const pos=e=>{const b=cv.getBoundingClientRect();return[(e.clientX-b.left)*cv.width/(b.width||cv.width),(e.clientY-b.top)*cv.height/(b.height||cv.height)]};
+ cv.addEventListener('pointerdown',e=>{const q=ugG(id);if(!q||!q.prot||q.prot.fertig)return;on=true;n=0;try{cv.setPointerCapture(e.pointerId)}catch(_){}const[a,b]=pos(e);x.beginPath();x.moveTo(a,b);e.preventDefault()});
+ cv.addEventListener('pointermove',e=>{if(!on)return;const[a,b]=pos(e);x.lineTo(a,b);x.stroke();n++;e.preventDefault()});
+ const up=()=>{if(!on)return;on=false;if(n<2)return;const q=ugG(id);if(!q||!q.prot||q.prot.fertig)return;try{q.prot[k]={d:cv.toDataURL('image/jpeg',0.75),w:cv.width,h:cv.height,am:dkNow()};sv()}catch(e){}};
+ cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);cv.addEventListener('pointerleave',up)}
+function ugDone(id){const r=ugG(id),p=r&&r.prot;if(!p||p.fertig)return;const msg=t=>{const e=$('ug_msg');if(e)e.textContent=t};
+ if(!String(p.teil).trim()||!bkaOk(p.datum))return msg('Bitte Mieter und Datum eintragen.');const ohne=p.raeume.filter(x=>String(x.n).trim()&&!x.z).map(x=>x.n);if(ohne.length)return msg('Bitte für jeden Raum den Zustand wählen (oder „nicht vorhanden“): '+ohne.join(', ')+'.');if(!p.sigM||!p.sigV)return msg('Es fehlen Unterschriften: '+[!p.sigM?'Mieter':'',!p.sigV?'Verwaltung':''].filter(Boolean).join(' und ')+'.');
+ if(p.raeume.some(x=>x.z=='Mängel'&&!String(x.b).trim()))return msg('Bei „Mängel“ bitte beschreiben, was festgestellt wurde.');
+ ask('Protokoll abschließen?','<p style="white-space:normal">Danach lässt sich nichts mehr ändern. Die Zählerstände werden in die Zählerliste übernommen.</p>',()=>{p.fertig=dkNow();p.fvon=me()||'';
+  p.zaehler.filter(z=>String(z.nr).trim()&&String(z.stand).trim()).forEach(z=>L('zaehler').push({id:uid(),nr:z.nr,obj:r.obj,einh:r.einh,art:z.art,stand:z.stand,datum:p.datum,quelle:'Übergabe '+(r.typ||'')}));
+  const l=UC[r.typ]||[];r.chk=r.chk||[];l.forEach((t,i)=>{if(/Übergabeprotokoll|Zählerstände|Schlüssel/.test(t))r.chk[i]=true});ktSyncAll();try{if(typeof kdSyncAll=='function')kdSyncAll()}catch(e){}sv();R();ugOpen(id);plToast('Protokoll abgeschlossen.')},'Abschließen')}
+const ugJ=d=>{const b=atob(String(d).split(',')[1]||''),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u};
+function ugPdfDoc(r){const p=r.prot,f=fi(),P=pdfDoc({title:'Übergabeprotokoll '+(r.typ||'')+' '+(r.einh||''),author:f.name||'',date:p.fertig||dkNow()}),LM=20,RM=190,W=RM-LM,BOT=275;let y=0;
+ const pg=()=>{P.page();y=22},need=h=>{if(y+h>BOT)pg()},line=(s,sz,b)=>{pdfWrap(s,W,sz,b).forEach(l=>{need(sz*0.5);P.text(LM,y,l,sz,b?{b:1}:undefined);y+=sz*0.46})};
+ const tab=(cols,rows)=>{const X=[];let x=LM;cols.forEach(c=>{X.push(x);x+=c[1]});need(14);cols.forEach((c,i)=>P.text(X[i]+1,y,c[0],8.5,{b:1,g:0.25}));y+=1.8;P.line(LM,y,RM,y,0.3,0.45);y+=4;
+  rows.forEach(rw=>{const cl=rw.map((v,i)=>pdfWrap(String(v==null?'':v),cols[i][1]-2,9).slice(0,4)),h=Math.max(1,...cl.map(c=>c.length))*4+1.6;need(h);cl.forEach((c,i)=>c.forEach((s,j)=>P.text(X[i]+1,y+j*4,s,9)));y+=h-2.2;P.line(LM,y,RM,y,0.15,0.8);y+=3.6});y+=2};
+ pg();P.text(LM,y,pdfCut(f.name||'',120,10,1),10,{b:1});y+=10;P.text(LM,y,'Übergabeprotokoll – '+(r.typ||''),16,{b:1});y+=8;
+ line((r.obj||'')+' · '+(r.einh||''),10.5);line('Mieter: '+p.teil+' · für die Verwaltung: '+p.verw+' · '+p.ort+', '+dD(p.datum),10);y+=3;
+ P.text(LM,y,'Räume',11,{b:1});y+=6;tab([['Raum',42],['Zustand',32],['Bemerkung / Mängel',96]],p.raeume.filter(x=>x.n).map(x=>[x.n,x.z||'–',x.b||'']));
+ P.text(LM,y,'Zählerstände',11,{b:1});y+=6;tab([['Art',50],['Zählernummer',60],['Stand',60]],p.zaehler.filter(z=>z.nr||z.stand).map(z=>[z.art,z.nr,z.stand]));
+ P.text(LM,y,'Schlüssel',11,{b:1});y+=6;tab([['Schlüssel',110],['Anzahl',60]],p.schl.filter(s=>s.a).map(s=>[s.a,s.n||'0']));
+ if(String(p.bem).trim()){P.text(LM,y,'Bemerkungen',11,{b:1});y+=6;line(p.bem,9.5);y+=3}
+ need(48);y+=4;line('Beide Seiten bestätigen den festgestellten Zustand und die übergebenen Schlüssel.',9.5);y+=4;
+ [['sigM','Mieter: '+p.teil],['sigV','Verwaltung: '+p.verw]].forEach((s,i)=>{const x0=LM+i*88,g=p[s[0]];if(g&&g.d){try{const im=P.jpeg(ugJ(g.d),g.w||600,g.h||180);P.img(im,x0,y,72,21.6)}catch(e){}}P.line(x0,y+23,x0+78,y+23,0.3,0.3);P.text(x0,y+27,pdfCut(s[1],78,8),8,{g:0.4});P.text(x0,y+31,g&&g.am?'unterschrieben '+dkDT(g.am):'nicht unterschrieben',7.5,{g:0.45})});
+ const n=P.n();for(let i=1;i<=n;i++){P.go(i);P.text(RM,287,'Seite '+i+' von '+n,8,{al:'r',g:0.4})}if(!p.fertig)P.mark('ENTWURF');return P.out()}
+function ugPdf(id){const r=ugG(id);if(!r||!r.prot)return;let u;try{u=ugPdfDoc(r)}catch(e){return plToast('Das PDF konnte nicht erzeugt werden.')}Promise.resolve(pdfShow(u,'Übergabeprotokoll '+fsn([r.typ,r.einh,r.mieter].filter(Boolean).join(' '),70)+'.pdf')).catch(()=>{})}
+
+/* ===================== Einbau ===================== */
+{const _c28=coll;coll=function(k,F,o){if(k=='uebergaben'){o=Object.assign({},o||{});o.a=(o.a||[]).concat([['Protokoll','ugOpen']]);o.note='„Protokoll“ öffnet das Übergabeprotokoll mit Räumen, Zählerständen, Schlüsseln und Unterschrift am Tablet. Die Checkliste begleitet den Ablauf.';
+  o.x=(o.x||[]).concat([['Protokoll',r=>r.prot&&r.prot.fertig?'<span class="ok">unterschrieben</span>':r.prot?'<span class="mu">begonnen</span>':'–']])}return _c28(k,F,o)}}
+{const i=GR.Vermarktung.findIndex(e=>e[0]=='Inserate');GR.Vermarktung.splice(i<0?0:i,0,['Neuvermietung','KettenN',null]);const j=GR.Vermarktung.findIndex(e=>e[0]=='Kündigungen');GR.Vermarktung.splice(j<0?GR.Vermarktung.length:j+1,0,['Mieterhöhungen','KettenM',null]);if(GC.Vermarktung){delete GC.Vermarktung.Inserate;GC.Vermarktung.Neuvermietung='Neuvermietung'}}
+XV.KettenN=()=>ktView('neuvermietung',`<div class="card"><div class="f"><button class="btn p" onclick="nvNew()">+ Neuvermietung starten</button><span class="mu" style="white-space:normal">Vom Inserat bis zur Wohnungsgeberbestätigung: Schritte mit Terminen, Mietvertrag, Übergabe mit Unterschrift am Tablet.</span></div></div>`,'Noch keine Neuvermietung.');
+XV.KettenM=()=>{const c=S.kt?ktG(S.kt):null;if(c&&c.typ=='mieterhoehung')return ktOne(c);return mhListe('')+ktList('mieterhoehung','','Noch keine Mieterhöhung.')};
+{const _rs28=XO.Rundschreiben;XO.Rundschreiben=o=>{if(S.rsub=='Mieterhöhung')S.rsub='Rundschreiben';const h=_rs28(o);return typeof h=='string'?h.replace(/<button class="[^"]*" onclick="S\.rsub='Mieterhöhung';R\(\)">Mieterhöhung<\/button>/,''):h}}
+// Aus der Kündigung direkt in die Neuvermietung; der Schritt „Nachmieter“ der Kündigung folgt dem Mietvertrag der Neuvermietung
+{const _ko28=kdOne;kdOne=function(c){const h=_ko28.apply(this,arguments),nv=L('ketten').find(x=>x.typ=='neuvermietung'&&x.kd==c.id);return typeof h=='string'?h+`<div class="card"><div class="f">${nv?`<button class="btn" onclick="S.kt=${KQ8(nv.id)};S.t='Vermarktung';gP('Vermarktung','Neuvermietung')">Zur Neuvermietung</button>`:`<button class="btn p" onclick="kdNv(${KQ8(c.id)})">Neuvermietung starten</button>`}<span class="mu">Die Wohnung ist ab ${esc(dD(ad(c.ende,1)))} frei.</span></div></div>`:h}}
+function kdNv(id){const c=kdG(id);if(!c)return;const m=kdMv(c);nvNew({obj:c.obj,einh:c.einh,ab:ad(c.ende,1),miete:m?m.miete:'',nk:m?m.nk:'',kaution:m?m.kaution:'',kd:c.id})}
+{const _kid28=kdIsDone;kdIsDone=function(s,c){if(_kid28.apply(this,arguments))return true;if(s.k=='neu'){const nv=L('ketten').find(x=>x.typ=='neuvermietung'&&x.kd==c.id);if(nv){const v=nv.steps.find(x=>x.k=='vtr');return !!(v&&ktIsDone(v,nv))}}if(s.k=='ueb'&&s.ref){const u=L('uebergaben').find(x=>x.id==s.ref);if(u&&u.prot&&u.prot.fertig)return true}return false}}
+{const _fa28=fa;fa=function(){const n=_fa28.apply(this,arguments);try{let ch=mhRoll();if(ktSyncAll())ch=true;if(ch)sv()}catch(e){}return n}}
+{const _df28=dkFrei;dkFrei=function(){const r=_df28.apply(this,arguments);try{if(ktSyncAll())sv()}catch(e){}return r}}
+{const _b28=bdg;bdg=function(){const r=_b28();const add=(lab,n)=>{if(!n)return;for(const g in GR){if((GR[g]||[]).some(e=>e[0]==lab)){r.B[g]=(r.B[g]||0)+n;r.SB[g+'|'+lab]=(r.SB[g+'|'+lab]||0)+n;return}}};try{add('Neuvermietung',ktDue('neuvermietung'));add('Mieterhöhungen',ktDue('mieterhoehung'));add('Mahnwesen',ktDue('mahnung'))}catch(e){}return r}}
+{const _xt28=XV.Tickets;XV.Tickets=s=>{const h=_xt28?_xt28(s):null;if(s!='Heute'||h==null)return h;let n=0;try{n=ktDue()}catch(e){}return n?`<div class="hint">🔗 Vorgangsketten (Neuvermietung, Mahnlauf, Mieterhöhung): ${n} ${n==1?'Schritt ist':'Schritte sind'} fällig – siehe die Tickets.</div>`+h:h}}
+SCH.Vermarktung=(SCH.Vermarktung||'')+' Neuvermietung und Mieterhöhungen laufen als Ketten mit Terminen; die Übergabe hat ein Protokoll mit Unterschrift am Tablet.';
+WT.push({c:'Aktuell',t:'Mieterhöhung: Fristen, Grenzen und was die Software prüft',r:'§§ 557a, 557b, 558, 558a, 558b, 561 BGB',b:[
+ 'Vergleichsmiete (§ 558 BGB): Das Verlangen darf frühestens ein Jahr nach der letzten Erhöhung zugehen. Die erhöhte Miete gilt ab dem dritten Kalendermonat nach Zugang und frühestens, wenn die Miete 15 Monate unverändert war. Erhöhungen nach Modernisierung (§ 559) und bei den Betriebskosten (§ 560) zählen nicht mit.',
+ 'Obergrenzen: die ortsübliche Vergleichsmiete und die Kappungsgrenze – höchstens 20 % in drei Jahren, 15 % in Orten mit Landesverordnung. Ulm und Neu-Ulm stehen laut Liste des Mieterbunds (Stand 11/2026) auf diesen Listen.',
+ 'Begründung (§ 558a BGB) in Textform: Mietspiegel, Mietdatenbank, Gutachten oder drei vergleichbare Wohnungen. Gibt es einen qualifizierten Mietspiegel, muss das Schreiben seine Werte nennen, auch wenn es sich auf etwas anderes stützt.',
+ 'Zustimmung (§ 558b BGB): Der Mieter hat bis zum Ablauf des zweiten Kalendermonats nach Zugang Zeit. Stimmt er nicht zu, muss die Klage auf Zustimmung innerhalb von drei weiteren Monaten erhoben werden.',
+ 'Sonderkündigung (§ 561 BGB): Der Mieter kann bis zum Ablauf des zweiten Monats nach Zugang zum Ablauf des übernächsten Monats kündigen; dann tritt die Erhöhung nicht ein.',
+ 'Indexmiete (§ 557b BGB): Erklärung in Textform mit alter und neuer Indexzahl und dem neuen Betrag; die Miete muss mindestens ein Jahr unverändert sein; wirksam ab dem übernächsten Monat nach Zugang. Keine Zustimmung nötig.',
+ 'Staffelmiete (§ 557a BGB): keine Erhöhung auf die Vergleichsmiete, solange die Staffeln laufen.',
+ 'In der Software: Die Mieterhöhung steht nur in Objekten mit laufendem Mietvertrag. Die neue Miete wird mit der Zustimmung (bei Indexmiete mit dem Zugang) im Mietvertrag vorgemerkt; die Sollstellung nimmt sie ab dem Monat des Wirksamwerdens.']});
+WT.push({c:'Aktuell',t:'Mahnlauf: Zahlungsverzug bis zur Kündigung',r:'§§ 286, 288, 543, 569, 573 BGB',b:[
+ 'Die Miete ist bis zum dritten Werktag des Monats fällig (§ 556b BGB). Mit Ablauf des Fälligkeitstags ist der Mieter ohne Mahnung im Verzug (§ 286 Abs. 2 Nr. 1 BGB); Erinnerung und Mahnung dienen der Klarheit und dem Nachweis.',
+ 'Fristlose Kündigung (§ 543 Abs. 2 Satz 1 Nr. 3 BGB): wenn der Mieter für zwei aufeinanderfolgende Termine mit mehr als einer Monatsmiete im Rückstand ist oder über einen längeren Zeitraum mit zwei Monatsmieten. Die Software zeigt beides an.',
+ 'Schonfrist (§ 569 Abs. 3 Nr. 2 BGB): Zahlt der Mieter oder eine öffentliche Stelle bis zwei Monate nach Zustellung der Räumungsklage, wird die fristlose Kündigung unwirksam. Eine hilfsweise ordentliche Kündigung bleibt davon nach der Rechtsprechung des BGH unberührt.',
+ 'Verzugszinsen: fünf Prozentpunkte über dem Basiszinssatz (§ 288 Abs. 1 BGB). Mahngebühren nur, wenn vereinbart oder als konkreter Schaden.',
+ 'In der Software: Die Mahnstufe gilt erst, wenn das Schreiben freigegeben ist. Neue Rückstände desselben Mieters kommen dazu; ist alles bezahlt, endet der Lauf von selbst. Am Ende entsteht eine Forderungsaufstellung für den Anwalt.']});
+WT.push({c:'Aktuell',t:'Neuvermietung: von der Anzeige bis zur Wohnungsgeberbestätigung',r:'§§ 550, 551, 556d BGB · §§ 17, 19 BMG',b:[
+ 'Mietpreisbremse (§ 556d BGB): In ausgewiesenen Gebieten darf die neue Miete höchstens 10 % über der ortsüblichen Vergleichsmiete liegen; Ausnahmen etwa für Neubau und nach umfassender Modernisierung.',
+ 'Kaution (§ 551 BGB): höchstens drei Nettokaltmieten, zahlbar in drei Monatsraten; getrennt vom eigenen Vermögen anlegen.',
+ 'Schriftform (§ 550 BGB): Ein Vertrag mit fester Laufzeit über ein Jahr braucht sie, sonst gilt er als auf unbestimmte Zeit geschlossen.',
+ 'Wohnungsgeberbestätigung (§ 19 BMG): Der Wohnungsgeber bestätigt den Einzug, damit der Mieter sich innerhalb von zwei Wochen anmelden kann (§ 17 BMG). Die Software entwirft sie.',
+ 'Übergabe: Protokoll mit Räumen, Zählerständen und Schlüsseln, unterschrieben am Tablet von Mieter und Verwaltung. Das Protokoll braucht keine besondere Form; nach dem Abschließen ist es nicht mehr änderbar.']});
 
 if(!D.seed1){D.seed1=1;L('objekte').push({id:uid(),name:'Musterstraße 1',art:'WEG',eig:'WEG Musterstraße 1'});['Max Mustermann','Max Musterfrau'].forEach(n=>L('zugaenge').push({id:uid(),name:n,rolle:'Eigentümer',obj:'Musterstraße 1'}));sv()}
 R();
