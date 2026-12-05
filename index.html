@@ -6015,7 +6015,7 @@ XO.Vermögensbericht=function(o){
  if(!isW(o))return '<div class="card mu">Vermögensbericht nur für WEG-Objekte.</div>';
  return '<div class="card"><h3>Vermögensbericht</h3><div class="f"><button class="btn p" onclick="vbGen(\''+esc(o.name)+'\')">Vermögensbericht erstellen</button></div><p class="mu">Pflicht seit WEG-Reform 2020 (§ 28 Abs. 4 WEG). Zeigt Aktiva, Passiva und Rücklage der WEG.</p></div>'};
 
-if(typeof SU!='undefined'&&SU.Vermietung&&!SU.Vermietung.some(function(s){return s=='Indexmieterhöhung'}))SU.Vermietung.push('Indexmieterhöhung');
+if(GR.Vermarktung&&!GR.Vermarktung.some(function(e){return e[0]=='Indexmieterhöhung'}))GR.Vermarktung.push(['Indexmieterhöhung','Indexmieterhöhung',null]);
 XV.Indexmieterhöhung=function(){return idxCalc()};
 
 {var _ueOrig=XV['Einzug/Auszug']||null;
