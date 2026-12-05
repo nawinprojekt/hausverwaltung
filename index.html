@@ -6028,6 +6028,360 @@ if(typeof OF!='undefined'){
 
 Object.assign(SCH,{Abrechnung:(SCH.Abrechnung||'')+' §35a-Bescheinigung: haushaltsnahe Dienstleistungen und Handwerkerleistungen für die Steuererklärung. CO2-Kostenaufteilung: Stufenmodell nach CO2KostAufG. Leerstandskosten: nicht umlagefähige Kosten bei Leerstand. Vermögensbericht: Aktiva, Passiva, Rücklage der WEG (§ 28 WEG). Indexmieterhöhung: Mietanpassung nach Verbraucherpreisindex. Kautionsabrechnung: automatische Abrechnung bei Mietende. Übergabeprotokoll: druckbares Protokoll mit Zählerständen und Schlüsseln. Wohnungsgeberbestätigung: §19 BMG.'});
 
+/* ==================== 11. MAHN-WORKFLOW ==================== */
+function mahnStufe(s){return fnum(s.stufe)||0}
+function mahnNext(sid){
+ var s=L('soll').find(function(x){return x.id==sid});
+ if(!s)return;
+ var offen=sOpen?sOpen(s):fnum(s.betrag);
+ if(offen<0.01)return mo('Hinweis','Keine offene Forderung.');
+ var stufe=mahnStufe(s)+1;
+ s.stufe=stufe;
+ var arten={1:'Zahlungserinnerung',2:'1. Mahnung',3:'2. Mahnung',4:'Letzte Mahnung vor Kündigung'};
+ var art=arten[stufe]||('Mahnung '+stufe);
+ var frist=stufe<=2?14:7;
+ var text=fillT(getVl('Mahnung'),bv({Name:s.name||'',Objekt:s.obj||'',Art:art,Betrag:eur(offen),Frist:dt(ad(td(),frist)),Stufe:String(stufe)}));
+ dkMake({key:'mahn|'+sid+'|'+stufe,art:'Mahnung',quelle:art,text:text});
+ sv();R();mo(art,'<p>'+art+' als Entwurf erzeugt (Büro › Schreiben). Frist: '+frist+' Tage.</p>'+(stufe>=3?'<p class="w">Bei weiterem Zahlungsverzug: fristlose Kündigung nach § 543 Abs. 2 Nr. 3 BGB prüfen (2 Monate Rückstand).</p>':''))}
+DEFVL['Mahnung']='Betreff: {{Art}} – {{Objekt}}\n\nSehr geehrte/r {{Name}},\n\ntrotz Fälligkeit ist folgende Forderung noch offen:\n\nOffener Betrag: {{Betrag}}\n\nBitte überweisen Sie den Betrag bis zum {{Frist}} auf das Ihnen bekannte Konto.\n\nMit freundlichen Grüßen\n{{Absender}}';
+if(typeof VKAT=='object')VKAT['Mahnung']='Mahnung';
+
+function mahnView(){
+ var offene=L('soll').filter(function(s){var o=sOpen?sOpen(s):fnum(s.betrag);return o>0.01});
+ if(!offene.length)return '<div class="card"><h3>Mahnwesen</h3><p class="ok">Keine offenen Forderungen.</p></div>';
+ return '<div class="card"><h3>Mahnwesen</h3>'+
+  tbl(['Mieter','Objekt','Art','Betrag','Fällig','Mahnstufe','Aktion'],offene.map(function(s){
+   var o=sOpen?sOpen(s):fnum(s.betrag);
+   var stufe=mahnStufe(s);
+   var stufeT=stufe==0?'–':stufe==1?'Erinnerung':stufe==2?'1. Mahnung':stufe==3?'2. Mahnung':'Letzte';
+   return '<tr><td>'+esc(s.name||'')+'</td><td>'+esc(s.obj||'')+'</td><td>'+esc(s.art||'')+'</td><td>'+eur(o)+'</td><td>'+(s.faellig?dt(s.faellig):'–')+'</td><td>'+stufeT+'</td><td><button class="btn" onclick="mahnNext(\''+esc(s.id)+'\')">Nächste Mahnstufe</button></td></tr>'}))+
+  '<p class="mu">Zahlungserinnerung → 1. Mahnung (14 Tage) → 2. Mahnung (14 Tage) → Letzte Mahnung (7 Tage). Ab 2 Monaten Rückstand: fristlose Kündigung möglich (§ 543 Abs. 2 Nr. 3 BGB).</p></div>'}
+
+/* ==================== 12. STAFFELMIETERHÖHUNG (§557a BGB) ==================== */
+function staffelCalc(){
+ var smv=L('mv').filter(function(m){return m.staffel&&(!m.ende||m.ende>=td())});
+ if(!smv.length)return '<div class="card mu">Keine Staffelmietverträge. Trage im Mietvertrag das Feld „Staffel" ein (z. B. JSON-Array der Stufen).</div>';
+ var html='<div class="card"><h3>Staffelmietverträge</h3>'+
+  tbl(['Mieter','Objekt','Aktuelle Miete','Nächste Stufe','Aktion'],smv.map(function(m){
+   var stufen=[];
+   try{stufen=JSON.parse(m.staffel)}catch(e){stufen=[]}
+   var naechste=stufen.find(function(s){return s.ab&&s.ab>td()});
+   return '<tr><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td>'+eur(fnum(m.miete))+'</td><td>'+(naechste?dt(naechste.ab)+': '+eur(fnum(naechste.miete)):'keine weitere')+'</td><td><button class="btn" onclick="staffelApply(\''+esc(m.id)+'\')">Fällige Stufen anwenden</button></td></tr>'}))+
+  '<p class="mu">Staffelmiete (§ 557a BGB): Die Miete erhöht sich zu festgelegten Zeitpunkten um einen bestimmten Betrag. Trage Staffelstufen als JSON im MV-Feld „Staffel" ein: [{\"ab\":\"2025-01-01\",\"miete\":\"650\"}]</p></div>';
+ return html}
+function staffelApply(mvid){
+ var m=L('mv').find(function(x){return x.id==mvid});
+ if(!m||!m.staffel)return;
+ var stufen=[];try{stufen=JSON.parse(m.staffel)}catch(e){return}
+ var alt=fnum(m.miete),angewendet=0;
+ stufen.forEach(function(s){if(s.ab&&s.ab<=td()&&fnum(s.miete)>alt){m.miete=String(fnum(s.miete));angewendet++}});
+ if(!angewendet)return mo('Staffelmiete','Keine fällige Stufe gefunden.');
+ sv();R();mo('Staffelmiete','<p>Miete von '+eur(alt)+' auf '+eur(fnum(m.miete))+' aktualisiert.</p>')}
+
+/* ==================== 13. MODERNISIERUNGSUMLAGE (§559 BGB) ==================== */
+function modUmlage(obj){
+ var kosten=fnum(prompt('Modernisierungskosten (netto) in €:')||'0');
+ if(!kosten)return;
+ var foerder=fnum(prompt('Abzüglich Fördermittel/Zuschüsse in €:')||'0');
+ var netto=kosten-foerder;
+ var umlage8=Math.round(netto*0.08*100)/100;
+ var mieter=L('mv').filter(function(m){return m.obj==obj&&(!m.ende||m.ende>=td())});
+ var sk=nkSchluessel(obj);
+ mo('Modernisierungsumlage – '+esc(obj),
+  '<h3>Modernisierungsumlage (§ 559 BGB)</h3>'+
+  '<table><tr><td>Modernisierungskosten</td><td>'+eur(kosten)+'</td></tr>'+
+  '<tr><td>./. Fördermittel</td><td>-'+eur(foerder)+'</td></tr>'+
+  '<tr><td><b>Umlagefähig</b></td><td><b>'+eur(netto)+'</b></td></tr>'+
+  '<tr><td>8 % p.a.</td><td><b>'+eur(umlage8)+'</b></td></tr>'+
+  '<tr><td>Monatlich gesamt</td><td><b>'+eur(Math.round(umlage8/12*100)/100)+'</b></td></tr></table>'+
+  (mieter.length?'<h4>Verteilung auf Mieter (nach Fläche)</h4>'+
+  tbl(['Mieter','Einheit','Fläche','Anteil','Erhöhung/Monat'],mieter.map(function(m){
+   var e=sk.es.find(function(x){return nm(x.einh)==nm(m.einh)})||{};
+   var anteil=sk.total.flaeche>0?(fnum(e.flaeche)/sk.total.flaeche):0;
+   var erh=Math.round(umlage8/12*anteil*100)/100;
+   return '<tr><td>'+esc(m.mieter)+'</td><td>'+esc(m.einh)+'</td><td>'+String(fnum(e.flaeche)).replace('.',',')+'</td><td>'+String(Math.round(anteil*10000)/100).replace('.',',')+' %</td><td>'+eur(erh)+'</td></tr>'})):'')+
+  '<p class="mu">§ 559 BGB: Max. 8 % der Modernisierungskosten p.a. auf die Miete umlegen. Kappungsgrenze: max. 3 €/m² in 6 Jahren (bei Miete unter 7 €/m²: max. 2 €/m²). Instandhaltungsanteil ist abzuziehen. Ankündigung 3 Monate vorher (§ 555c BGB).</p>')}
+
+/* ==================== 14. MIETSPIEGELABGLEICH (§558 BGB) ==================== */
+function mietspiegelView(){
+ var mvs=L('mv').filter(function(m){return !m.ende||m.ende>=td()});
+ if(!mvs.length)return '<div class="card mu">Keine aktiven Mietverträge.</div>';
+ return '<div class="card"><h3>Mietspiegelabgleich (§ 558 BGB)</h3>'+
+  tbl(['Mieter','Objekt','Einheit','Fläche','Ist-Miete/m²','Vergleichsmiete/m²','Differenz','Aktion'],mvs.map(function(m){
+   var e=L('einheiten').find(function(x){return x.obj==m.obj&&x.einh==m.einh})||{};
+   var fl=fnum(e.flaeche)||1;
+   var istQm=Math.round(fnum(m.miete)/fl*100)/100;
+   var vgl=fnum(m.vglmiete)||0;
+   var diff=vgl?Math.round((vgl-istQm)*100)/100:0;
+   return '<tr><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td>'+esc(m.einh)+'</td><td>'+String(fl).replace('.',',')+'</td><td>'+eur(istQm)+'</td><td>'+(vgl?eur(vgl):'<span class="w">eintragen</span>')+'</td><td class="'+(diff>0?'ok':'')+'">'+eur(diff)+'</td><td>'+(diff>0.01?'<button class="btn" onclick="mspErhoehung(\''+esc(m.id)+'\')">Erhöhung</button>':'–')+'</td></tr>'}))+
+  '<p class="mu">Trage im Mietvertrag das Feld „Vergleichsmiete" (€/m²) ein. Mieterhöhung bis zur ortsüblichen Vergleichsmiete: max. 20 % in 3 Jahren (Kappungsgrenze, §558 Abs. 3 BGB). Zustimmungsfrist: 2 Monate.</p></div>'}
+function mspErhoehung(mvid){
+ var m=L('mv').find(function(x){return x.id==mvid});
+ if(!m)return;
+ var e=L('einheiten').find(function(x){return x.obj==m.obj&&x.einh==m.einh})||{};
+ var fl=fnum(e.flaeche)||1;
+ var vgl=fnum(m.vglmiete);
+ var neueMiete=Math.round(vgl*fl*100)/100;
+ var kapp20=Math.round(fnum(m.miete)*1.2*100)/100;
+ if(neueMiete>kapp20)neueMiete=kapp20;
+ var text=fillT(getVl('Mieterhöhung §558'),bv({Name:m.mieter,Objekt:m.obj,Einheit:m.einh,AlteMiete:eur(fnum(m.miete)),NeueMiete:eur(neueMiete),QmMiete:eur(vgl),Frist:dt(ad(td(),60))}));
+ dkMake({key:'msp|'+mvid+'|'+td(),art:'Mieterhöhung',quelle:'Mietspiegelerhöhung',text:text});
+ sv();R();mo('Mieterhöhungsverlangen','<p>Schreiben als Entwurf erzeugt. Neue Miete: '+eur(neueMiete)+' (ggf. durch Kappungsgrenze begrenzt).</p>')}
+DEFVL['Mieterhöhung §558']='Betreff: Mieterhöhungsverlangen – {{Objekt}}, {{Einheit}}\n\nSehr geehrte/r {{Name}},\n\nich verlange die Zustimmung zur Erhöhung der Nettokaltmiete auf die ortsübliche Vergleichsmiete:\n\nBisherige Miete: {{AlteMiete}}\nNeue Miete: {{NeueMiete}}\nOrtsübliche Vergleichsmiete: {{QmMiete}}/m²\n\nIch bitte um Ihre Zustimmung bis zum {{Frist}}.\n\n§ 558 BGB\n{{Absender}}';
+if(typeof VKAT=='object')VKAT['Mieterhöhung §558']='Mieterhöhung';
+
+/* ==================== 15. EIGENTÜMERABRECHNUNG WEG ==================== */
+function eigAbr(obj,jahr){
+ if(!isW(L('objekte').find(function(o){return o.name==obj})))return mo('Hinweis','Nur für WEG-Objekte.');
+ var es=L('einheiten').filter(function(e){return e.obj==obj});
+ var totalMea=es.reduce(function(a,e){return a+fnum(e.mea)},0);
+ var kosten=nkKosten(obj,jahr),gesamtK=0;
+ Object.values(kosten).forEach(function(v){gesamtK+=v});
+ var o=L('objekte').find(function(x){return x.name==obj});
+ var rl=fnum(o&&o.rl)||0;
+ var eigs=L('zugaenge').filter(function(z){return z.obj==obj&&z.rolle&&/eigentümer/i.test(z.rolle)});
+ var html='<h3>Eigentümerabrechnung '+esc(jahr)+' – '+esc(obj)+'</h3>'+
+  '<p>Gesamtkosten: '+eur(gesamtK)+' · Rücklage Soll: '+eur(rl)+'/Jahr</p>'+
+  tbl(['Eigentümer','Einheit(en)','MEA','Anteil','Kosten','Rücklage','Hausgeld Soll','Hausgeld Ist','Saldo'],
+  eigs.map(function(eig){
+   var eigEs=es.filter(function(e){var z=L('zugaenge').find(function(z){return z.obj==obj&&z.einh==e.einh&&z.rolle&&/eigentümer/i.test(z.rolle)});return z&&z.name==eig.name});
+   var mea=eigEs.reduce(function(a,e){return a+fnum(e.mea)},0);
+   var anteil=totalMea>0?mea/totalMea:0;
+   var kAnteil=Math.round(gesamtK*anteil*100)/100;
+   var rlAnteil=Math.round(rl*anteil*100)/100;
+   var sollHG=Math.round((kAnteil+rlAnteil)*100)/100;
+   var istHG=0;
+   L('buchungen').filter(function(b){return b.obj==obj&&(b.datum||'').startsWith(jahr)&&b.konto&&/hausgeld/i.test(b.konto)&&b.name==eig.name}).forEach(function(b){istHG+=Math.abs(fnum(b.betrag))});
+   var saldo=Math.round((istHG-sollHG)*100)/100;
+   return '<tr><td>'+esc(eig.name)+'</td><td>'+eigEs.map(function(e){return esc(e.einh)}).join(', ')+'</td><td>'+mea+'</td><td>'+String(Math.round(anteil*10000)/100).replace('.',',')+' %</td><td>'+eur(kAnteil)+'</td><td>'+eur(rlAnteil)+'</td><td>'+eur(sollHG)+'</td><td>'+eur(istHG)+'</td><td class="'+(saldo>=0?'ok':'w')+'">'+eur(saldo)+'</td></tr>'}))+
+  '<p class="mu">Eigentümerabrechnung nach § 28 Abs. 2 WEG. Die Verteilung erfolgt nach Miteigentumsanteilen (MEA). Hausgeld = Bewirtschaftungskosten + Erhaltungsrücklage.</p>';
+ mo('Eigentümerabrechnung',html)}
+
+/* ==================== 16. BESCHLUSSSAMMLUNG (§24 Abs. 7 WEG) ==================== */
+function beschlView(){
+ var bs=L('beschluesse')||[];
+ var obj=cob()||'';if(!obj){var os=L('objekte').filter(function(o){return isW(o)});if(os.length)obj=os[0].name}
+ var gefiltert=bs.filter(function(b){return b.obj==obj});
+ return '<div class="card"><h3>Beschlusssammlung – '+esc(obj)+'</h3>'+
+  '<div class="f"><select onchange="S.bsObj=this.value;R()">'+L('objekte').filter(function(o){return isW(o)}).map(function(o){return '<option '+(o.name==obj?'selected':'')+'>'+esc(o.name)+'</option>'}).join('')+'</select>'+
+  '<button class="btn p" onclick="beschlNeu(\''+esc(obj)+'\')">+ Beschluss erfassen</button></div>'+
+  (gefiltert.length?tbl(['Nr.','Datum','TOP','Beschluss','Ergebnis','Status'],gefiltert.map(function(b,i){
+   return '<tr><td>'+(i+1)+'</td><td>'+dt(b.datum||'')+'</td><td>'+esc(b.top||'')+'</td><td>'+esc(b.text||'')+'</td><td>'+esc(b.ergebnis||'')+'</td><td>'+esc(b.status||'gültig')+'</td></tr>'})):'<p class="mu">Noch keine Beschlüsse erfasst.</p>')+
+  '<p class="mu">Die Beschlusssammlung ist Pflicht nach § 24 Abs. 7 WEG. Jeder Eigentümer hat Einsichtsrecht.</p></div>'}
+function beschlNeu(obj){
+ D.beschluesse=D.beschluesse||[];
+ var datum=prompt('Datum der ETV (JJJJ-MM-TT):')||td();
+ var top=prompt('TOP-Nummer:')||'';
+ var text=prompt('Beschlusstext:')||'';
+ var ergebnis=prompt('Ergebnis (z. B. "einstimmig", "Mehrheit 5:2"):')||'';
+ D.beschluesse.push({id:uid(),obj:obj,datum:datum,top:top,text:text,ergebnis:ergebnis,status:'gültig'});
+ sv();R();mo('Beschluss erfasst','<p>Beschluss in der Beschlusssammlung gespeichert.</p>')}
+
+/* ==================== 17. ETV-PROTOKOLL ==================== */
+function etvProtokoll(obj){
+ var o=L('objekte').find(function(x){return x.name==obj});
+ if(!o||!isW(o))return mo('Hinweis','Nur für WEG-Objekte.');
+ var bs=(D.beschluesse||[]).filter(function(b){return b.obj==obj});
+ var letzte=bs.length?bs[bs.length-1].datum:'';
+ var etvBs=letzte?bs.filter(function(b){return b.datum==letzte}):[];
+ var eigs=L('zugaenge').filter(function(z){return z.obj==obj&&z.rolle&&/eigentümer/i.test(z.rolle)});
+ var text='PROTOKOLL DER EIGENTÜMERVERSAMMLUNG\n\n'+
+  'WEG: '+obj+'\nDatum: '+(letzte||dt(td()))+'\n'+
+  'Versammlungsleiter: [Name]\nProtokollführer: [Name]\n\n'+
+  'Anwesend / Vertreten:\n'+eigs.map(function(e){return '☐ '+e.name+' (MEA: __)'}).join('\n')+'\n\n'+
+  'Beschlussfähigkeit: ☐ ja  ☐ nein\n\n'+
+  '--- TAGESORDNUNG ---\n\n'+
+  (etvBs.length?etvBs.map(function(b,i){return 'TOP '+(b.top||(i+1))+': '+b.text+'\nErgebnis: '+b.ergebnis+'\n'}).join('\n'):'TOP 1: [Thema]\nErgebnis: [Abstimmung]\n')+
+  '\n--- ENDE ---\n\n'+
+  'Unterschrift Versammlungsleiter: ___________________\n'+
+  'Unterschrift Protokollführer: ___________________\n\n'+
+  'Datum: '+dt(td());
+ dkMake({key:'etv|'+obj+'|'+td(),art:'Protokoll',quelle:'ETV-Protokoll',text:text});
+ sv();R();mo('ETV-Protokoll','<p>Protokoll als Entwurf erzeugt (Büro › Schreiben). Enthält '+(etvBs.length?etvBs.length+' Beschlüsse vom '+dt(letzte):'keine Beschlüsse – bitte manuell ergänzen')+'.</p>')}
+
+/* ==================== 18. RAUCHWARNMELDER-PRÜFPROTOKOLL ==================== */
+function rwmView(){
+ var obj=cob()||'';if(!obj){var os=L('objekte').map(function(o){return o.name});if(os.length)obj=os[0]}
+ var rwm=L('rwm')||[];
+ var objRwm=rwm.filter(function(r){return r.obj==obj});
+ return '<div class="card"><h3>Rauchwarnmelder – '+esc(obj)+'</h3>'+
+  '<div class="f"><select onchange="S.rwmObj=this.value;R()">'+L('objekte').map(function(o){return '<option '+(o.name==obj?'selected':'')+'>'+esc(o.name)+'</option>'}).join('')+'</select>'+
+  '<button class="btn p" onclick="rwmNeu(\''+esc(obj)+'\')">+ Melder erfassen</button>'+
+  '<button class="btn" onclick="rwmProtokoll(\''+esc(obj)+'\')">Prüfprotokoll erzeugen</button></div>'+
+  (objRwm.length?tbl(['Einheit','Raum','Melder-Nr.','Letzte Prüfung','Status','Aktion'],objRwm.map(function(r){
+   var ueberfaellig=r.pruefung&&ad(r.pruefung,365)<td();
+   return '<tr class="'+(ueberfaellig?'w':'')+'"><td>'+esc(r.einh||'')+'</td><td>'+esc(r.raum||'')+'</td><td>'+esc(r.nr||'')+'</td><td>'+(r.pruefung?dt(r.pruefung):'nie')+'</td><td>'+(ueberfaellig?'<b>überfällig</b>':'OK')+'</td><td><button class="btn" onclick="rwmPruef(\''+esc(r.id)+'\')">Geprüft</button></td></tr>'})):'<p class="mu">Keine Melder erfasst.</p>')+
+  '<p class="mu">Rauchwarnmelder: jährliche Funktionsprüfung Pflicht (Landesbauordnung). Zuständig: Mieter (Betriebsbereitschaft) oder Vermieter (je nach Bundesland).</p></div>'}
+function rwmNeu(obj){
+ D.rwm=D.rwm||[];
+ var einh=prompt('Einheit:')||'';
+ var raum=prompt('Raum (z. B. Schlafzimmer, Flur):')||'';
+ var nr=prompt('Melder-Nr./Seriennummer:')||'';
+ D.rwm.push({id:uid(),obj:obj,einh:einh,raum:raum,nr:nr,pruefung:null});
+ sv();R()}
+function rwmPruef(rid){
+ var r=(D.rwm||[]).find(function(x){return x.id==rid});
+ if(r){r.pruefung=td();sv();R()}}
+function rwmProtokoll(obj){
+ var rwm=(D.rwm||[]).filter(function(r){return r.obj==obj});
+ var text='PRÜFPROTOKOLL RAUCHWARNMELDER\n\nObjekt: '+obj+'\nPrüfdatum: '+dt(td())+'\n\n'+
+  rwm.map(function(r){return 'Einheit: '+(r.einh||'–')+' · Raum: '+(r.raum||'–')+' · Nr.: '+(r.nr||'–')+'\n  ☐ optischer Alarm ausgelöst  ☐ Batterie OK  ☐ Melder verschmutzt/defekt'}).join('\n\n')+
+  '\n\nPrüfer: ___________________\nUnterschrift: ___________________';
+ dkMake({key:'rwm|'+obj+'|'+td(),art:'Protokoll',quelle:'RWM-Prüfprotokoll',text:text});
+ sv();R();mo('RWM-Prüfprotokoll','<p>Protokoll für '+rwm.length+' Melder als Entwurf erzeugt.</p>')}
+
+/* ==================== 19. LEGIONELLENPRÜFUNG ==================== */
+function legioView(){
+ var obj=cob()||'';if(!obj){var os=L('objekte').map(function(o){return o.name});if(os.length)obj=os[0]}
+ var o=L('objekte').find(function(x){return x.name==obj})||{};
+ var letztePruef=o.legioPruef||null;
+ var naechste=letztePruef?ad(letztePruef,1095):null;
+ var ueberfaellig=naechste&&naechste<td();
+ return '<div class="card"><h3>Legionellenprüfung – '+esc(obj)+'</h3>'+
+  '<table><tr><td>Letzte Prüfung</td><td>'+(letztePruef?dt(letztePruef):'<span class="w">nicht erfasst</span>')+'</td></tr>'+
+  '<tr><td>Nächste Prüfung</td><td>'+(naechste?'<span class="'+(ueberfaellig?'w':'ok')+'">'+dt(naechste)+(ueberfaellig?' – ÜBERFÄLLIG':'')+'</span>':'–')+'</td></tr>'+
+  '<tr><td>Intervall</td><td>alle 3 Jahre</td></tr></table>'+
+  '<div class="f"><button class="btn p" onclick="legioDone(\''+esc(obj)+'\')">Prüfung dokumentieren</button></div>'+
+  '<p class="mu">Trinkwasserverordnung (TrinkwV): Großanlagen zur Trinkwassererwärmung (>400 l Speicher oder >3 l Leitungsvolumen) müssen alle 3 Jahre auf Legionellen untersucht werden. Meldepflicht bei >100 KBE/100 ml ans Gesundheitsamt.</p></div>'}
+function legioDone(obj){
+ var o=L('objekte').find(function(x){return x.name==obj});
+ if(o){o.legioPruef=td();sv();R();mo('Legionellen','<p>Prüfung dokumentiert. Nächste Prüfung: '+dt(ad(td(),1095))+'</p>')}}
+
+/* ==================== 20. GRUNDSTEUER-UMLAGE ==================== */
+function grstView(){
+ var obj=cob()||'';if(!obj){var os=L('objekte').map(function(o){return o.name});if(os.length)obj=os[0]}
+ var o=L('objekte').find(function(x){return x.name==obj})||{};
+ var grst=fnum(o.grundsteuer)||0;
+ var es=L('einheiten').filter(function(e){return e.obj==obj});
+ var sk=nkSchluessel(obj);
+ var mieter=L('mv').filter(function(m){return m.obj==obj&&(!m.ende||m.ende>=td())});
+ return '<div class="card"><h3>Grundsteuer-Umlage – '+esc(obj)+'</h3>'+
+  '<div class="f"><select onchange="S.grstObj=this.value;R()">'+L('objekte').map(function(x){return '<option '+(x.name==obj?'selected':'')+'>'+esc(x.name)+'</option>'}).join('')+'</select></div>'+
+  '<table><tr><td>Grundsteuer/Jahr</td><td>'+(grst?eur(grst):'<span class="w">(im Objekt eintragen!)</span>')+'</td></tr>'+
+  '<tr><td>Monatlich gesamt</td><td>'+eur(Math.round(grst/12*100)/100)+'</td></tr></table>'+
+  (grst&&mieter.length?'<h4>Verteilung auf Mieter</h4>'+
+  tbl(['Mieter','Einheit','Fläche','Anteil','Grundsteuer/Monat'],mieter.map(function(m){
+   var e=sk.es.find(function(x){return nm(x.einh)==nm(m.einh)})||{};
+   var anteil=sk.total.flaeche>0?(fnum(e.flaeche)/sk.total.flaeche):0;
+   var gm=Math.round(grst/12*anteil*100)/100;
+   return '<tr><td>'+esc(m.mieter)+'</td><td>'+esc(m.einh)+'</td><td>'+String(fnum(e.flaeche)).replace('.',',')+'</td><td>'+String(Math.round(anteil*10000)/100).replace('.',',')+' %</td><td>'+eur(gm)+'</td></tr>'})):'')+
+  '<p class="mu">Grundsteuer ist nach § 2 Nr. 1 BetrKV auf Mieter umlagefähig, wenn im Mietvertrag vereinbart. Trage den jährlichen Grundsteuerbetrag im Objekt unter Stammdaten ein (Feld „Grundsteuer").</p></div>'}
+OF.push({k:'grundsteuer',l:'Grundsteuer (€/Jahr)',t:'number'});
+
+/* ==================== 21. MIETKAUTIONS-ZINSBESCHEINIGUNG ==================== */
+function kautZinsBeschn(){
+ var mvs=L('mv').filter(function(m){return fnum(m.kaution)>0&&(!m.ende||m.ende>=td())});
+ if(!mvs.length)return mo('Hinweis','Keine aktiven Mietverträge mit Kaution.');
+ var n=0;
+ mvs.forEach(function(m){
+  var kaution=fnum(m.kaution),zinsen=KZ(m);
+  var text='Betreff: Mitteilung über die Mietkaution – '+m.obj+', '+m.einh+'\n\n'+
+   'Sehr geehrte/r '+m.mieter+',\n\n'+
+   'hiermit teile ich Ihnen den Stand Ihrer Mietkaution mit:\n\n'+
+   'Eingezahlte Kaution: '+eur(kaution)+'\n'+
+   'Aufgelaufene Zinsen (geschätzt): '+eur(zinsen)+'\n'+
+   'Gesamtstand: '+eur(kaution+zinsen)+'\n\n'+
+   'Die Kaution wird gemäß § 551 BGB getrennt vom Vermögen des Vermieters auf einem Kautionskonto angelegt.\n'+
+   (m.kbank?'Kautionskonto: '+m.kbank+'\n':'')+
+   '\nMit freundlichen Grüßen\n';
+  dkMake({key:'kzb|'+m.id+'|'+td().slice(0,4),art:'Bescheinigung',quelle:'Kautionszinsen',text:text});n++});
+ sv();R();mo('Kautionszinsen','<p>'+n+' Zinsbescheinigung(en) als Entwurf erzeugt.</p>')}
+
+/* ==================== 22. DSGVO-AUSKUNFT (Art. 15 DSGVO) ==================== */
+function dsgvoAuskunft(name){
+ if(!name){name=prompt('Name der Person für DSGVO-Auskunft:');if(!name)return}
+ var daten={};
+ daten.zugaenge=L('zugaenge').filter(function(z){return z.name==name});
+ daten.mv=L('mv').filter(function(m){return m.mieter==name});
+ daten.soll=L('soll').filter(function(s){return s.name==name});
+ daten.buchungen=L('buchungen').filter(function(b){return b.name==name||b.empf==name});
+ daten.rechnungen=L('rechnungen').filter(function(r){return r.lief==name});
+ var text='AUSKUNFT NACH ART. 15 DSGVO\n\n'+
+  'Betroffene Person: '+name+'\nDatum: '+dt(td())+'\n\n'+
+  '1. STAMMDATEN\n'+
+  (daten.zugaenge.length?daten.zugaenge.map(function(z){return 'Rolle: '+(z.rolle||'–')+' · Objekt: '+(z.obj||'–')+' · Einheit: '+(z.einh||'–')+' · Tel: '+(z.tel||'–')+' · E-Mail: '+(z.email||'–')}).join('\n'):'Keine Stammdaten gespeichert.')+'\n\n'+
+  '2. MIETVERTRÄGE\n'+
+  (daten.mv.length?daten.mv.map(function(m){return 'Objekt: '+m.obj+' · Einheit: '+m.einh+' · Beginn: '+(m.beginn||'–')+' · Ende: '+(m.ende||'unbefristet')+' · Miete: '+eur(fnum(m.miete))}).join('\n'):'Keine Mietverträge.')+'\n\n'+
+  '3. FORDERUNGEN/GUTSCHRIFTEN\n'+
+  (daten.soll.length?daten.soll.map(function(s){return s.art+': '+eur(fnum(s.betrag))+' ('+s.monat+')'}).join('\n'):'Keine.')+'\n\n'+
+  '4. BUCHUNGEN\n'+
+  (daten.buchungen.length?daten.buchungen.length+' Buchung(en) gespeichert.':'Keine.')+'\n\n'+
+  '5. RECHNUNGEN/ÜBERWEISUNGEN\n'+
+  (daten.rechnungen.length?daten.rechnungen.length+' Eintrag/Einträge gespeichert.':'Keine.')+'\n\n'+
+  'Verantwortlicher: [Name des Verwalters]\n'+
+  'Zweck der Verarbeitung: Verwaltung von Mietverhältnissen und Wohneigentum\n'+
+  'Rechtsgrundlage: Art. 6 Abs. 1 lit. b DSGVO (Vertragserfüllung)\n'+
+  'Speicherdauer: Daten werden nach Beendigung des Vertragsverhältnisses und Ablauf der gesetzlichen Aufbewahrungsfristen gelöscht.\n\n'+
+  'Sie haben das Recht auf Berichtigung (Art. 16), Löschung (Art. 17), Einschränkung (Art. 18) und Datenübertragbarkeit (Art. 20 DSGVO).';
+ dkMake({key:'dsgvo|'+name+'|'+td(),art:'DSGVO',quelle:'DSGVO-Auskunft',text:text});
+ sv();R();mo('DSGVO-Auskunft','<p>Auskunft für „'+esc(name)+'" als Entwurf erzeugt mit allen gespeicherten Daten (Büro › Schreiben).</p>')}
+
+/* ==================== 23. VERSICHERUNGSSCHÄDEN-WORKFLOW ==================== */
+function versSchadenView(){
+ var vs=L('versschaeden')||[];
+ return '<div class="card"><h3>Versicherungsschäden</h3>'+
+  '<button class="btn p" onclick="versSchadenNeu()">+ Schaden melden</button>'+
+  (vs.length?tbl(['Datum','Objekt','Art','Versicherung','Schadensnr.','Status','Betrag','Aktion'],vs.map(function(v){
+   return '<tr><td>'+dt(v.datum||'')+'</td><td>'+esc(v.obj||'')+'</td><td>'+esc(v.art||'')+'</td><td>'+esc(v.versicherung||'')+'</td><td>'+esc(v.snr||'')+'</td><td>'+esc(v.status||'gemeldet')+'</td><td>'+(v.betrag?eur(fnum(v.betrag)):'–')+'</td><td><button class="btn" onclick="versSchadenUpdate(\''+esc(v.id)+'\')">Status</button></td></tr>'})):'<p class="mu">Keine Versicherungsschäden erfasst.</p>')+
+  '<p class="mu">Workflow: Schaden melden → Versicherung informieren → Gutachter beauftragen → Regulierung → Abschluss. Frist für Schadenmeldung beachten (meist 1 Woche)!</p></div>'}
+function versSchadenNeu(){
+ D.versschaeden=D.versschaeden||[];
+ var obj=prompt('Objekt:')||'';
+ var art=prompt('Schadensart (z. B. Leitungswasser, Feuer, Sturm):')||'';
+ var versicherung=prompt('Versicherung:')||'';
+ D.versschaeden.push({id:uid(),obj:obj,art:art,versicherung:versicherung,datum:td(),status:'gemeldet',snr:'',betrag:''});
+ sv();R();mo('Versicherungsschaden','<p>Schaden erfasst. Bitte Schadenmeldung an die Versicherung senden.</p>')}
+function versSchadenUpdate(vid){
+ var v=(D.versschaeden||[]).find(function(x){return x.id==vid});
+ if(!v)return;
+ var stufen=['gemeldet','Gutachter beauftragt','in Regulierung','reguliert','abgeschlossen'];
+ var idx=stufen.indexOf(v.status);
+ if(idx<stufen.length-1){v.status=stufen[idx+1]}
+ if(v.status=='reguliert'&&!v.betrag){v.betrag=prompt('Regulierungsbetrag in €:')||''}
+ if(v.status=='gemeldet'&&!v.snr){v.snr=prompt('Schadensnummer der Versicherung:')||''}
+ sv();R();mo('Status aktualisiert','<p>Neuer Status: '+v.status+'</p>')}
+
+/* ==================== NAVIGATION EINBAUEN ==================== */
+if(SU['Mieten & Bank']&&!SU['Mieten & Bank'].some(function(s){return s=='Mahnwesen'}))SU['Mieten & Bank'].push('Mahnwesen');
+XV.Mahnwesen=function(){return mahnView()};
+
+if(GR.Vermarktung&&!GR.Vermarktung.some(function(e){return e[0]=='Staffelmiete'}))GR.Vermarktung.push(['Staffelmiete','Staffelmiete',null]);
+XV.Staffelmiete=function(){return staffelCalc()};
+if(GR.Vermarktung&&!GR.Vermarktung.some(function(e){return e[0]=='Mietspiegelabgleich'}))GR.Vermarktung.push(['Mietspiegelabgleich','Mietspiegelabgleich',null]);
+XV.Mietspiegelabgleich=function(){return mietspiegelView()};
+if(GR.Vermarktung&&!GR.Vermarktung.some(function(e){return e[0]=='Modernisierung'}))GR.Vermarktung.push(['Modernisierung','ModernView',null]);
+XV.ModernView=function(){
+ var obj=cob()||L('objekte')[0]&&L('objekte')[0].name||'';
+ return '<div class="card"><h3>Modernisierungsumlage (§ 559 BGB)</h3><div class="f"><select onchange="S.modObj=this.value">'+L('objekte').map(function(o){return '<option '+(o.name==obj?'selected':'')+'>'+esc(o.name)+'</option>'}).join('')+'</select><button class="btn p" onclick="modUmlage(S.modObj||\''+esc(obj)+'\')">Umlage berechnen</button></div><p class="mu">Berechnet die Mieterhöhung nach § 559 BGB (8 % der Modernisierungskosten p.a.).</p></div>'};
+
+if(!GR.Abrechnung.some(function(e){return e[0]=='Eigentümerabrechnung'}))GR.Abrechnung.push(['Eigentümerabrechnung','EigAbrV',null]);
+XV.EigAbrV=function(){
+ var obj=cob()||L('objekte').filter(function(o){return isW(o)})[0]&&L('objekte').filter(function(o){return isW(o)})[0].name||'';
+ var j=S.eaj||String(new Date().getFullYear()-1);S.eaj=j;
+ return '<div class="card"><h3>Eigentümerabrechnung</h3><div class="f"><select onchange="S.eaObj=this.value;R()">'+L('objekte').filter(function(o){return isW(o)}).map(function(o){return '<option '+(o.name==obj?'selected':'')+'>'+esc(o.name)+'</option>'}).join('')+'</select><input type="number" value="'+esc(j)+'" style="max-width:100px" onchange="S.eaj=this.value;R()"><button class="btn p" onclick="eigAbr(\''+esc(obj)+'\',\''+esc(j)+'\')">Abrechnung erstellen</button></div></div>'};
+
+if(!GR.Abrechnung.some(function(e){return e[0]=='Beschlusssammlung'}))GR.Abrechnung.push(['Beschlusssammlung','BeschlV',null]);
+XV.BeschlV=function(){return beschlView()};
+
+if(!GR.Abrechnung.some(function(e){return e[0]=='Rauchwarnmelder'}))GR.Abrechnung.push(['Rauchwarnmelder','RwmV',null]);
+XV.RwmV=function(){return rwmView()};
+if(!GR.Abrechnung.some(function(e){return e[0]=='Legionellen'}))GR.Abrechnung.push(['Legionellen','LegioV',null]);
+XV.LegioV=function(){return legioView()};
+if(!GR.Abrechnung.some(function(e){return e[0]=='Grundsteuer'}))GR.Abrechnung.push(['Grundsteuer','GrstV',null]);
+XV.GrstV=function(){return grstView()};
+
+if(GR.Dienstleister&&!GR.Dienstleister.some(function(e){return e[0]=='Versicherungsschäden'}))GR.Dienstleister.push(['Versicherungsschäden','VersSchadV',null]);
+XV.VersSchadV=function(){return versSchadenView()};
+
+if(GR.Büro&&!GR.Büro.some(function(e){return e[0]=='DSGVO-Auskunft'}))GR.Büro.push(['DSGVO-Auskunft','DsgvoV',null]);
+XV.DsgvoV=function(){
+ return '<div class="card"><h3>DSGVO-Auskunft (Art. 15)</h3><div class="f"><button class="btn p" onclick="dsgvoAuskunft()">Auskunft erstellen</button></div><p class="mu">Erstellt eine Zusammenstellung aller gespeicherten Daten einer Person zur Vorlage gemäß Art. 15 DSGVO. Frist: 1 Monat.</p></div>'};
+if(GR.Büro&&!GR.Büro.some(function(e){return e[0]=='Kautionszinsen'}))GR.Büro.push(['Kautionszinsen','KautZinsV',null]);
+XV.KautZinsV=function(){
+ return '<div class="card"><h3>Kautionszins-Bescheinigungen</h3><div class="f"><button class="btn p" onclick="kautZinsBeschn()">Bescheinigungen erzeugen</button></div><p class="mu">Erzeugt für alle aktiven Mietverträge mit Kaution eine jährliche Zinsbescheinigung (§ 551 BGB).</p></div>'};
+
+Object.assign(SCH,{Abrechnung:(SCH.Abrechnung||'')+' Mahnwesen Staffelmiete Modernisierungsumlage Mietspiegelabgleich Eigentümerabrechnung Beschlusssammlung ETV-Protokoll Rauchwarnmelder Legionellen Grundsteuer Kautionszinsen DSGVO Versicherungsschäden'});
+
 if(!D.seed1){D.seed1=1;L('objekte').push({id:uid(),name:'Musterstraße 1',art:'WEG',eig:'WEG Musterstraße 1'});['Max Mustermann','Max Musterfrau'].forEach(n=>L('zugaenge').push({id:uid(),name:n,rolle:'Eigentümer',obj:'Musterstraße 1'}));sv()}
 R();
 </script></body></html>
