@@ -48,5 +48,7 @@
 
   "totpAdmin": true,
   "filesBackupDir": "/mnt/storagebox/hausverwaltung",
-  "bankDir": ""
+  "bankDir": "",
+  "fintsProduct": "",
+  "bankEveryHours": 6
 }

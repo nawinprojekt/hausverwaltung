@@ -18,6 +18,7 @@ const vm = require('vm');
 const zlib = require('zlib');
 const os = require('os');
 const Core = require('./core.js');
+const Bank = require('./bank.js');
 
 const VERSION = '1.0';
 const DIR = __dirname;
@@ -27,7 +28,7 @@ const CFG_FILE = process.env.HV_CONFIG || path.join(DIR, 'config.json');
 const DEF = {
   port: 8080, host: '127.0.0.1', dataDir: './data', appFile: '../index.html', name: 'Hausverwaltung',
   publicUrl: '', maxUploadMB: 500, nightly: '03:00', backupsKeep: 30, trustProxy: true, sessionDays: 14,
-  mail: { type: 'aus' }, calendar: { graph: false }, inbox: { type: 'aus' }, totpAdmin: false, filesBackupDir: '', bankDir: ''
+  mail: { type: 'aus' }, calendar: { graph: false }, inbox: { type: 'aus' }, totpAdmin: false, filesBackupDir: '', bankDir: '', fintsProduct: '', bankEveryHours: 6
 };
 let CFG = Object.assign({}, DEF);
 try { if (fs.existsSync(CFG_FILE)) CFG = Object.assign({}, DEF, JSON.parse(fs.readFileSync(CFG_FILE, 'utf8'))); }
@@ -65,6 +66,7 @@ const SECRET = (() => {
   let ch = false;
   if (!s.calToken) { s.calToken = rnd(20); ch = true; }
   if (!s.setupCode) { s.setupCode = rnd(4); ch = true; }
+  if (!s.bankKey) { s.bankKey = rnd(32); ch = true; }
   if (ch) writeJson(P.secret, s);
   return s;
 })();
@@ -237,6 +239,7 @@ ${needTotp(u) ? '<p class="w"><b>Bitte zuerst die Zwei-Faktor-Anmeldung einricht
 ${adm ? `<h3 style="margin-top:28px">Benutzer</h3><div id="ul">…</div>
 <h4>Neuer Benutzer</h4><label>Name<input id="nn"></label><label>Anmeldename<input id="nl"></label><label>Rolle<select id="nr"><option value="mitarbeiter">Mitarbeiter (lesen und schreiben)</option><option value="lesen">Nur lesen</option><option value="admin">Admin (alles, auch Einstellungen)</option></select></label>
 <button onclick="add()">Anlegen</button> <span id="ar"></span><p class="mu">Das Startpasswort wird einmal angezeigt. Gib es persönlich weiter; die Person ändert es danach hier selbst.<br>In der Software ordnet der Admin neue Personen anschließend unter Einstellungen › Mitarbeiter und Zugänge zu.</p>
+<h3 style="margin-top:28px">Bankzugänge</h3><p>Kontoumsätze automatisch per EBICS, FinTS oder finAPI abholen: <a href="/bank">Bankzugänge verwalten</a></p>
 <h3 style="margin-top:28px">Server</h3><div id="st">…</div><button onclick="run()">Fristen jetzt prüfen</button> <span id="rr"></span>
 <h3 style="margin-top:28px">Kalender abonnieren</h3><p>Diese Adresse in Outlook, Apple Kalender, Google Kalender oder Thunderbird als <b>Internetkalender abonnieren</b>. Sie enthält alle offenen Fristen, Termine und Eigentümerversammlungen und aktualisiert sich selbst.</p>
 <p><code id="ics">${esc((base || '') + '/kalender/' + CAL_TOKEN + '.ics')}</code></p><p class="mu">Wer diese Adresse kennt, sieht die Termine. Nicht weitergeben.</p>` : ''}
@@ -771,12 +774,85 @@ function scanBankDir() {
     if (!/\.(xml|csv|txt|sta)$/i.test(f) || !fs.statSync(p).isFile()) continue;
     const data = fs.readFileSync(p), a = attItems([{ n: f, typ: /\.xml$/i.test(f) ? 'application/xml' : 'text/csv', data }], 'Kontoauszug-Ordner')[0];
     if (a && !a.text) a.text = decodeCharset(data, 'utf-8');
+    /* MT940 (.sta, .txt) in CAMT umwandeln, damit die App es lesen kann */
+    if (a && /:61:/.test(a.text || '') && !/<Ntry/.test(a.text)) { const cx = Bank.mt940ToCamt(decodeCharset(data, 'windows-1252')); if (cx.length) a.text = cx.join('').replace(/<\/Document><\?xml[^>]*><Document[^>]*>/g, ''); }
     inboxAdd([{ id: 'k' + sha(data).slice(0, 24), quelle: 'datei', datum: today(), von: '', name: 'Kontoauszug-Ordner', betr: 'Kontoauszug ' + f, text: '', att: a ? [a] : [] }]);
     fs.renameSync(p, path.join(P.bank, 'erledigt', today() + '-' + f)); n++;
   }
   if (n) scheduleInbox(500);
   return n;
 }
+/* ---- Bankzugänge: EBICS, FinTS, finAPI (nur Umsätze abrufen) ---- */
+const BANK = Bank.create({
+  file: path.join(DATA, 'bank.json'), secret: SECRET.bankKey, product: CFG.fintsProduct, log,
+  deliver(c, label, xml) {
+    const a = attItems([{ n: 'kontoauszug-' + label.replace(/[^\w.-]+/g, '_') + '.xml', typ: 'application/xml', data: Buffer.from(xml, 'utf8') }], 'Bankabruf')[0];
+    inboxAdd([{ id: 'b' + sha(xml).slice(0, 24), quelle: 'bank', datum: today(), von: '', name: c.name, betr: 'Kontoauszug ' + label, text: '', att: a ? [a] : [] }]);
+    audit('Server', 'bankabruf', c.name + ' ' + label);
+    scheduleInbox(500);
+  },
+  notify(c, msg) {
+    inboxAdd([{ id: 'bn' + c.id + today(), quelle: 'hinweis', datum: today(), von: '', name: 'Bankzugang ' + c.name, betr: 'Bankzugang „' + c.name + '“: Freigabe nötig', text: msg + '\n\n' + ((CFG.publicUrl || '').replace(/\/$/, '') + '/bank') }]);
+    scheduleInbox(500);
+  }
+});
+function bankPage() {
+  return page('Bankzugänge – ' + CFG.name, `<h1>Bankzugänge</h1><p><a href="/">← zur Hausverwaltung</a> · <a href="/benutzer">Benutzer und Server</a></p>
+<p class="mu">Der Server holt die Kontoumsätze selbst ab (alle ${esc(String(CFG.bankEveryHours || 6))} Stunden) und gibt nur neue Buchungen an die Software weiter. Dort werden sie wie ein eingelesener Kontoauszug den Sollstellungen zugeordnet. Zahlungen löst der Server nie aus.</p>
+<div id="bl">Lädt …</div><div id="job"></div>
+<h3 style="margin-top:28px">Neuen Bankzugang anlegen</h3>
+<label>Art<select id="ty" onchange="form()"><option value="ebics">EBICS – Firmenkunden-Zugang (empfohlen, Vertrag mit der Bank)</option><option value="fints">FinTS – Online-Banking mit PIN und TAN</option><option value="finapi">finAPI – Kontodienst (Vertrag mit finAPI)</option></select></label>
+<div id="ff"></div><button onclick="add()">Anlegen</button> <span id="ar" class="w"></span>
+<script>
+const H={'Content-Type':'application/json','X-HV':'1'},$=i=>document.getElementById(i),E=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function api(m,u,b){const r=await fetch(u,{method:m,headers:H,body:b?JSON.stringify(b):undefined});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error((j.error&&j.error.message)||r.status);return j}
+const F={ebics:[['name','Bezeichnung','z. B. Sparkasse – alle Objektkonten'],['url','EBICS-Adresse der Bank','https://…'],['host','Host-ID'],['partner','Kunden-ID (Partner-ID)'],['user','Teilnehmer-ID (User-ID)'],['userName','Name des Teilnehmers (für den Brief)'],['firma','Firma (für das Zertifikat)'],['ver','Version','H005 = EBICS 3.0, H004 = EBICS 2.5','sel:H005,H004']],
+ fints:[['name','Bezeichnung'],['blz','Bankleitzahl','8 Ziffern'],['url','FinTS-Adresse (PIN/TAN)','steht auf der Website der Bank, z. B. https://…/fints30'],['user','Anmeldename / Legitimations-ID'],['kunde','Kunden-ID','nur falls abweichend, sonst leer'],['pin','PIN','wird verschlüsselt auf dem Server gespeichert','pw'],['ibans','Nur diese IBANs abrufen','leer = alle Konten; mehrere mit Komma']],
+ finapi:[['name','Bezeichnung'],['env','Umgebung','','sel:sandbox,live'],['clientId','Client-ID von finAPI'],['clientSecret','Client-Secret von finAPI','','pw'],['redirect','Rücksprung-Adresse','nur falls finAPI eine verlangt']]};
+function form(){$('ff').innerHTML=F[$('ty').value].map(f=>'<label>'+E(f[1])+(f[3]&&f[3].startsWith('sel:')?'<select id="f_'+f[0]+'">'+f[3].slice(4).split(',').map(o=>'<option>'+o+'</option>').join('')+'</select>':'<input id="f_'+f[0]+'"'+(f[3]=='pw'?' type="password" autocomplete="new-password"':'')+' placeholder="'+E(f[2]||'')+'">')+'</label>').join('')}
+async function add(){const j={typ:$('ty').value};F[j.typ].forEach(f=>j[f[0]]=$('f_'+f[0]).value);try{await api('POST','/api/bank',j);$('ar').textContent='';form();load()}catch(e){$('ar').textContent=e.message}}
+const ST={neu:'Neu – noch nicht verbunden',bereit:'Verbunden – erster Abruf steht aus',brief:'Wartet auf Freischaltung durch die Bank',pruefen:'Bankschlüssel bitte prüfen',formular:'Wartet auf das finAPI-Formular',aktiv:'Aktiv'};
+const dt=s=>s?new Date(s).toLocaleString('de-DE',{dateStyle:'short',timeStyle:'short'}):'–';
+const b=(t,f,cl)=>'<button class="s'+(cl?' '+cl:'')+'" onclick="'+f+'">'+t+'</button>';
+function card(c){let h='<div style="border:1px solid #e3e6ec;border-radius:10px;padding:14px 16px;margin:12px 0"><b>'+E(c.name)+'</b> <span class="mu">'+E(c.typName)+'</span><br>Status: <b>'+E(ST[c.st]||c.st)+'</b> · letzter Abruf: '+dt(c.lastOk)+(c.lastOk?' ('+c.neu+' neu)':'');
+ if(c.need)h+='<p class="w">'+E(c.need)+'</p>';if(c.err)h+='<p class="w">Fehler: '+E(c.err)+'</p>';h+='<p>';const q="'"+c.id+"'";
+ if(c.typ=='fints'){if(c.st=='neu'||!c.methods)h+=b('Mit der Bank verbinden','act('+q+',\\'verbinden\\')');
+  else{h+='TAN-Verfahren: <select id="sf_'+c.id+'">'+c.methods.map(m=>'<option value="'+E(m.sf)+'"'+(m.sf==c.sf?' selected':'')+'>'+E(m.name)+(m.decoupled?' (Freigabe in der App)':'')+'</option>').join('')+'</select> TAN-Medium: <input id="md_'+c.id+'" value="'+E(c.medium||'')+'" style="width:160px" placeholder="nur falls verlangt"> '+b('Speichern','act('+q+',\\'verfahren\\',{sf:$(\\'sf_'+c.id+'\\').value,medium:$(\\'md_'+c.id+'\\').value})')+'<br>';
+   h+=b('Jetzt abrufen','go('+q+')');}
+  h+=b('PIN ändern','pin('+q+')');}
+ if(c.typ=='ebics'){if(c.st=='neu')h+=b('Schlüssel erzeugen und an die Bank senden','act('+q+',\\'senden\\')');
+  if(c.iniOk)h+='<a href="/bank/brief/'+c.id+'" target="_blank">Initialisierungsbrief öffnen</a> ';
+  if(c.st=='brief')h+='<br><span class="mu">Brief ausdrucken, unterschreiben, an die Bank schicken. Sobald die Bank den Zugang freigeschaltet hat:</span><br>'+b('Bankschlüssel holen','act('+q+',\\'bankschluessel\\')');
+  if(c.st=='pruefen')h+='<br>Bitte mit den Angaben der Bank vergleichen (Brief oder Online-Banking):<br>Authentifikation X002: <code>'+E(c.bankXhex)+'</code><br>Verschlüsselung E002: <code>'+E(c.bankEhex)+'</code><br>'+b('Stimmt überein – freischalten','act('+q+',\\'bestaetigen\\')')+b('Neu holen','act('+q+',\\'bankschluessel\\')');
+  if(c.st=='aktiv')h+=b('Jetzt abrufen','go('+q+')');
+  if(c.iniOk)h+=b('Neue Schlüssel (alles neu einrichten)','if(confirm(\\'Die bisherigen Schlüssel werden gelöscht. Danach ist ein neuer Initialisierungsbrief nötig.\\'))act('+q+',\\'neu\\',{sicher:1})');}
+ if(c.typ=='finapi'){if(c.st!='aktiv')h+=b('Konto verbinden','fa('+q+',\\'verbinden\\')');
+  if(c.formUrl)h+='<a href="'+E(c.formUrl)+'" target="_blank">Formular öffnen</a> '+b('Fertig – Status prüfen','act('+q+',\\'formstatus\\')');
+  if(c.st=='aktiv')h+=b('Jetzt abrufen','go('+q+')')+b('Zugang erneuern','fa('+q+',\\'erneuern\\')');}
+ h+='</p><label style="font-weight:400;display:inline"><input type="checkbox" style="width:auto"'+(c.auto?' checked':'')+' onchange="upd('+q+',{auto:this.checked})"> automatisch abrufen</label> '+b('Löschen','del('+q+')')+'</div>';return h}
+async function load(){const r=await api('GET','/api/bank');$('bl').innerHTML=(r.product?'':'<p class="w">Für FinTS fehlt noch die Produkt-Registrierungsnummer (<code>fintsProduct</code> in config.json), siehe LIESMICH. EBICS und finAPI gehen ohne.</p>')+(r.conns.length?r.conns.map(card).join(''):'<p>Noch kein Bankzugang angelegt.</p>')}
+async function act(id,a,j){try{const r=await api('POST','/api/bank/'+id+'/'+a,j||{});if(r.url)window.open(r.url,'_blank');load()}catch(e){alert(e.message);load()}}
+const fa=(id,a)=>act(id,a);
+async function upd(id,j){try{await api('PATCH','/api/bank/'+id,j);load()}catch(e){alert(e.message)}}
+async function del(id){if(!confirm('Bankzugang löschen? Bereits übernommene Buchungen bleiben erhalten.'))return;await api('DELETE','/api/bank/'+id);load()}
+async function pin(id){const p=prompt('Neue PIN');if(p)upd(id,{pin:p})}
+let JT=null;
+async function go(id){try{const r=await api('POST','/api/bank/'+id+'/abruf');poll(r.job)}catch(e){alert(e.message)}}
+async function poll(jid){clearTimeout(JT);let r;try{r=await api('GET','/api/bank/job/'+jid)}catch(e){$('job').innerHTML='';return}
+ let h='<div style="border:2px solid #2f5bd3;border-radius:10px;padding:14px 16px;margin:12px 0">';
+ if(r.state=='läuft')h+='Verbindung zur Bank läuft …';
+ if(r.state=='app')h+='<b>Bitte jetzt in der Banking-App freigeben.</b>'+(r.ch&&r.ch.challenge?'<br>'+E(r.ch.challenge):'')+'<br>'+b('Abbrechen','stop(\\''+jid+'\\')');
+ if(r.state=='tan')h+='<b>TAN eingeben</b><br>'+E(r.ch&&r.ch.challenge||'')+(r.ch&&r.ch.img?'<br><img src="'+E(r.ch.img)+'" style="max-width:240px">':'')+'<label>TAN<input id="tan" autocomplete="one-time-code"></label><button onclick="tan(\\''+jid+'\\')">Senden</button> '+b('Abbrechen','stop(\\''+jid+'\\')');
+ if(r.state=='fertig')h+='<span class="ok">✓ '+E(r.msg)+'</span>';
+ if(r.state=='fehler')h+='<span class="w">'+E(r.msg)+'</span>';
+ $('job').innerHTML=h+'</div>';if(r.state=='fertig'||r.state=='fehler'){load();return}
+ if(r.state!='tan')JT=setTimeout(()=>poll(jid),2000)}
+async function tan(jid){try{await api('POST','/api/bank/job/'+jid+'/tan',{tan:$('tan').value});poll(jid)}catch(e){alert(e.message)}}
+async function stop(jid){await api('POST','/api/bank/job/'+jid+'/abbrechen').catch(()=>{});poll(jid)}
+form();load();
+</script>`);
+}
+
 /* ---- Fotos, Videos und Sicherungen an einen zweiten Ort kopieren ---- */
 function filesBackup() {
   if (!CFG.filesBackupDir) return 0;
@@ -891,6 +967,10 @@ function scheduler() {
   const every = Math.max(1, +CFG.inbox.everyMin || 5) * 60e3;
   setInterval(() => { pollMail().catch(() => {}); try { scanBankDir(); } catch (e) { log('Kontoauszug-Ordner: ' + e.message); } }, every).unref();
   setTimeout(() => { pollMail().catch(() => {}); try { scanBankDir(); } catch (e) { /* weiter */ } if (INBOX.length) scheduleInbox(1000); }, 15000).unref();
+  /* Bankzugänge: stündlich nachsehen, ob ein Abruf fällig ist */
+  const bankRun = () => BANK.runAll(Math.max(1, +CFG.bankEveryHours || 6) - 0.1).catch(e => log('Bankabruf: ' + e.message));
+  setInterval(bankRun, 3600e3).unref();
+  setTimeout(bankRun, 60e3).unref();
   setInterval(() => { const n = Date.now(); for (const [k, v] of PEND) if (v.exp < n) PEND.delete(k); for (const [k, v] of RESETS) if (v.exp < n) RESETS.delete(k); if (PMELD.size > 5000) PMELD.clear(); }, 10 * 60e3).unref();
 }
 
@@ -1044,6 +1124,13 @@ async function handle(req, res) {
   }
   if ((p === '/' || p === '/index.html') && M === 'GET') return serveApp(req, res, u);
   if (p === '/benutzer' && M === 'GET') return send(res, 200, usersPage(u), 'text/html; charset=utf-8');
+  if (p === '/bank' && M === 'GET') return u.role === 'admin' ? send(res, 200, bankPage(), 'text/html; charset=utf-8') : send(res, 403, 'Nur für Admins.');
+  const bbm = /^\/bank\/brief\/([a-f0-9]{12})$/.exec(p);
+  if (bbm && M === 'GET') {
+    if (u.role !== 'admin') return send(res, 403, 'Nur für Admins.');
+    const h = BANK.letter(bbm[1], CFG.name);
+    return h ? send(res, 200, h, 'text/html; charset=utf-8') : send(res, 404, 'Nicht gefunden');
+  }
   if (!p.startsWith('/api/')) return send(res, 404, 'Nicht gefunden');
 
   /* ab hier: Programmschnittstelle */
@@ -1123,6 +1210,22 @@ async function handle(req, res) {
   }
   if (!admin) return fail(res, 403, 'permission_denied', 'Nur für Admins.');
   if (p === '/api/pruefen' && M === 'POST') return json(res, 200, await nightlyCheck('manuell'));
+  /* Bankzugänge */
+  if (p.startsWith('/api/bank')) {
+    try {
+      if (p === '/api/bank' && M === 'GET') return json(res, 200, { conns: BANK.list(), product: !!CFG.fintsProduct, every: CFG.bankEveryHours });
+      if (p === '/api/bank' && M === 'POST') { const r = BANK.add(await bodyJson(req, 16384)); audit(u.name, 'bankzugang angelegt', r.name + ' (' + r.typ + ')'); return json(res, 200, r); }
+      const jm = /^\/api\/bank\/job\/([a-f0-9]{16})(?:\/(tan|abbrechen))?$/.exec(p);
+      if (jm && M === 'GET' && !jm[2]) { const s = BANK.jobState(jm[1]); return s ? json(res, 200, s) : fail(res, 404, 'not_found'); }
+      if (jm && M === 'POST' && jm[2] === 'tan') { BANK.jobTan(jm[1], (await bodyJson(req, 4096)).tan); return json(res, 200, { ok: true }); }
+      if (jm && M === 'POST' && jm[2] === 'abbrechen') { BANK.jobCancel(jm[1]); return json(res, 200, { ok: true }); }
+      const bm = /^\/api\/bank\/([a-f0-9]{12})(?:\/([a-z]+))?$/.exec(p);
+      if (bm && !bm[2] && M === 'PATCH') { const r = BANK.update(bm[1], await bodyJson(req, 16384)); audit(u.name, 'bankzugang geändert', r.name); return json(res, 200, r); }
+      if (bm && !bm[2] && M === 'DELETE') { BANK.remove(bm[1]); audit(u.name, 'bankzugang gelöscht', bm[1]); return json(res, 200, { ok: true }); }
+      if (bm && bm[2] && M === 'POST') { const r = await BANK.action(bm[1], bm[2], await bodyJson(req, 16384)); audit(u.name, 'bank ' + bm[2], bm[1]); return json(res, 200, r); }
+    } catch (e) { return fail(res, 400, 'bank_error', e.message); }
+    return fail(res, 404, 'not_found');
+  }
   if (p === '/api/users' && M === 'GET') return json(res, 200, USERS.map(x => ({ id: x.id, name: x.name, login: x.login, role: x.role, disabled: !!x.disabled, totpOn: !!x.totpOn })));
   if (p === '/api/users' && M === 'POST') {
     const j = await bodyJson(req, 4096), pw = genPw();
@@ -1169,6 +1272,7 @@ async function cli(a) {
   if (c === 'benutzer-liste') { USERS.forEach(u => console.log(u.login.padEnd(24) + u.role.padEnd(13) + (u.disabled ? 'gesperrt  ' : '') + u.name)); return true; }
   if (c === 'pruefen') { const r = await nightlyCheck('befehl'); console.log(JSON.stringify(r, null, 1)); return true; }
   if (c === 'sicherung') { backup(); filesBackup(); return true; }
+  if (c === 'bank') { const n = await BANK.runAll(0); console.log(n + ' neue Buchungen abgerufen.'); if (n) { const r = await processInbox(); console.log(r.n + ' Einträge verarbeitet.'); } return true; }
   if (c === 'postfach') { const n = await pollMail(); scanBankDir(); console.log(n + ' neue E-Mail(s) abgeholt, ' + INBOX.length + ' Einträge warten.'); const r = await processInbox(); console.log(r.n + ' verarbeitet.'); return true; }
   if (c) { console.error('Unbekannter Befehl: ' + c); process.exitCode = 1; return true; }
   return false;

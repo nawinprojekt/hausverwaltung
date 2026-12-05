@@ -223,7 +223,31 @@ Unter `…/benutzer` › Zwei-Faktor-Anmeldung lässt sich eine Authenticator-Ap
 - **Zweitkopie:** Mit `"filesBackupDir"` in `config.json` kopiert der Server jede Nacht alle neuen Dateien und die Sicherungen in einen zweiten Ordner. Das kann eine eingebundene Hetzner Storage Box sein, ein NAS oder ein zweites Laufwerk. Am besten zusätzlich die Server-Backups beim Anbieter einschalten (Hetzner: 20 % Aufpreis).
 - `server/data/audit.log` hält fest, wer wann was gespeichert, versendet oder gelöscht hat.
 
-## 10. Aktualisieren
+## 10. Bankzugänge (Kontoauszüge direkt von der Bank)
+
+Unter `…/bank` (nur Admins) holt der Server Kontoauszüge selbst ab, standardmäßig alle 6 Stunden (`"bankEveryHours"` in `config.json`). Neue Buchungen landen als camt-Auszug im Posteingang und werden dort wie hochgeladene Auszüge zugeordnet. Bereits abgerufene Buchungen erkennt der Server und übernimmt sie nicht doppelt. **Es werden nur Umsätze gelesen. Der Server kann keine Überweisungen auslösen.**
+
+Drei Wege stehen zur Wahl:
+
+**EBICS** (empfohlen für Geschäftskonten, läuft ohne TAN)
+1. Bei der Bank einen EBICS-Vertrag abschließen (meist 5–15 € im Monat). Die Bank schickt Host-ID, Partner-ID, Teilnehmer-ID und die EBICS-Adresse.
+2. Unter `…/bank` „EBICS“ wählen, die Daten eintragen, dann „Schlüssel erzeugen und an die Bank senden“. Danach den Initialisierungsbrief öffnen, ausdrucken, unterschreiben und an die Bank schicken.
+3. Nach der Freischaltung „Bankschlüssel holen“ klicken. Die angezeigten Prüfsummen mit dem Schreiben der Bank vergleichen und nur bei Übereinstimmung „Stimmt überein – freischalten“ klicken.
+4. Version: H005 (EBICS 3.0) ist voreingestellt, H004 (EBICS 2.5) lässt sich wählen. Abgerufen wird camt.053 (Tagesauszug) über BTD EOP/DE/camt.053, bei H004 über C53.
+
+**FinTS / HBCI** (fast jede deutsche Bank, auch Privatkonten)
+1. Voraussetzung ist eine kostenlose Produktregistrierung bei der Deutschen Kreditwirtschaft (Formular auf hbci-zka.de, Bearbeitung dauert einige Wochen). Die erhaltene Produkt-ID in `config.json` als `"fintsProduct"` eintragen.
+2. Unter `…/bank` „FinTS“ wählen: FinTS-Adresse der Bank (steht oft auf der Website der Bank oder bei hbci-zka.de), BLZ, Anmeldename und PIN. Dann „Mit der Bank verbinden“ klicken und das TAN-Verfahren wählen. Am bequemsten ist die Freigabe in der Banking-App.
+3. Die Banken verlangen alle 90 bis 180 Tage eine neue Freigabe. Ist sie fällig, erscheint ein Hinweis im Posteingang. Dann unter `…/bank` „Jetzt abrufen“ klicken und in der App freigeben oder die TAN eintragen.
+
+**finAPI** (Dienstleister mit Zugang zu fast allen Banken in Deutschland und Österreich)
+1. Einen Vertrag mit finAPI abschließen. Man erhält Client-ID und Client-Secret, zuerst für die Sandbox und später für Live.
+2. Unter `…/bank` „finAPI“ wählen, die Zugangsdaten eintragen, „Konto verbinden“ klicken, im finAPI-Formular die Bank auswählen und danach „Fertig – Status prüfen“ klicken. Bankzugangsdaten gibt man nur dort ein, sie kommen nie auf den eigenen Server.
+3. Muss die Verbindung erneuert werden, erscheint ein Hinweis, und „Zugang erneuern“ öffnet das Formular wieder.
+
+PIN, Schlüssel und Secrets liegen verschlüsselt in `server/data/bank.json`. Der Schlüssel dazu steht in `server/data/secret.json`. **Beide Dateien gehören zusammen in die Sicherung**, denn ohne `secret.json` lässt sich `bank.json` nicht mehr lesen.
+
+## 11. Aktualisieren
 
 ```bash
 cd /home/hv/hausverwaltung && sudo -u hv git pull && sudo systemctl restart hausverwaltung
@@ -242,6 +266,7 @@ node server.js pruefen                                   Prüfung einmal ausfüh
 node server.js sicherung                                 Sicherung und Zweitkopie jetzt schreiben
 node server.js postfach                                  Postfach und Kontoauszug-Ordner jetzt abholen
 node server.js 2fa-aus <login>                           Zwei-Faktor-Anmeldung eines Benutzers abschalten
+node server.js bank                                      alle aktiven Bankzugänge jetzt abrufen
 ```
 
 ## Erster Test (lokal oder auf dem Server)
