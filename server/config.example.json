@@ -1,0 +1,37 @@
+{
+  "name": "Hausverwaltung Mustermann",
+  "publicUrl": "https://verwaltung.example.de",
+  "port": 8080,
+  "host": "127.0.0.1",
+  "dataDir": "./data",
+  "appFile": "../index.html",
+  "maxUploadMB": 500,
+  "nightly": "03:00",
+  "backupsKeep": 30,
+  "trustProxy": true,
+  "sessionDays": 14,
+
+  "mail": {
+    "type": "smtp",
+    "host": "smtp.ionos.de",
+    "port": 587,
+    "secure": false,
+    "user": "verwaltung@example.de",
+    "pass": "HIER-PASSWORT",
+    "from": "verwaltung@example.de",
+    "fromName": "Hausverwaltung Mustermann",
+    "replyTo": "",
+    "maxPerHour": 300
+  },
+
+  "mail_beispiel_outlook_microsoft365": {
+    "type": "graph",
+    "tenant": "VERZEICHNIS-ID (Mandanten-ID) aus Entra ID",
+    "clientId": "ANWENDUNGS-ID",
+    "clientSecret": "GEHEIMER-CLIENTSCHLUESSEL",
+    "from": "verwaltung@example.de",
+    "fromName": "Hausverwaltung Mustermann"
+  },
+
+  "calendar": { "graph": false }
+}

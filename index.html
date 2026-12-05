@@ -54,6 +54,55 @@ span.w{background:color-mix(in srgb,#e5484d 13%,transparent);color:#e5484d;paddi
 <header><nav id="nav"></nav><button class="gear" onclick="S.set=!S.set;R()" title="Einstellungen">⚙</button></header>
 <main id="m"></main><div id="mo"></div>
 <script>
+/* ===== Servermodus: Läuft die Software auf dem eigenen Server (server/server.js), setzt dieser window.HV_SERVER.
+   Dann stellt dieser Adapter dieselbe Schnittstelle bereit wie die Plattform: Datenbank, Benutzer, E-Mail und Kalender. ===== */
+(function(){var S=window.HV_SERVER;if(!S)return;
+ var H={'Content-Type':'application/json','X-HV':'1'};
+ function E(code,msg,srv){var e=new Error(msg||code);e.code=code;if(srv)e.server=srv;return e}
+ async function api(m,u,b,srv){var r;try{r=await fetch(u,{method:m,headers:H,credentials:'same-origin',body:b===undefined?undefined:JSON.stringify(b)})}catch(e){throw E('unavailable','Server nicht erreichbar',srv)}
+  if(r.status==401){location.href='/login';throw E('unauthenticated','Bitte neu anmelden',srv)}
+  var j=await r.json().catch(function(){return{}});if(!r.ok){var x=j.error||{};throw E(x.code||('http_'+r.status),x.message||String(r.status),srv)}return j}
+ var cl=function(v){return v==null?v:JSON.parse(JSON.stringify(v))};
+ var K={c:new Map(),d:new Map()},SUB={c:new Set(),d:new Set()},ini=null,es=null,last='';
+ function snap(ch){return{docChanges:function(){return ch},metadata:{fromCache:false}}}
+ function chg(t,id,b){return{type:t,doc:{id:id,data:function(){return cl(b)}}}}
+ function emit(col,ch){if(!ch.length)return;SUB[col].forEach(function(f){try{f.cb(snap(ch))}catch(e){console.error(e)}})}
+ function apply(col,id,b){if(!K[col])return;var had=K[col].has(id);if(b==null){if(had){K[col].delete(id);emit(col,[chg('removed',id)])}return}
+  if(had&&JSON.stringify(K[col].get(id))===JSON.stringify(b))return;K[col].set(id,b);emit(col,[chg(had?'modified':'added',id,b)])}
+ async function fetchAll(){var a=await api('GET','/api/col?c=c'),b=await api('GET','/api/col?c=d');return{c:a,d:b,seq:a.seq<b.seq?a.seq:b.seq}}
+ async function resync(){try{var r=await fetchAll();['c','d'].forEach(function(col){var seen={};r[col].docs.forEach(function(x){seen[x.id]=1;apply(col,x.id,x.data)});Array.from(K[col].keys()).forEach(function(id){if(!seen[id])apply(col,id,null)})})}catch(e){}}
+ function openES(since){if(es)try{es.close()}catch(e){}
+  es=new EventSource('/api/events?since='+encodeURIComponent(since||''));
+  es.onmessage=function(ev){if(ev.lastEventId)last=ev.lastEventId;try{var m=JSON.parse(ev.data);apply(m.c,m.id,m.b)}catch(e){}};
+  es.addEventListener('reset',function(){resync()});
+  es.onerror=function(){if(es.readyState===2){setTimeout(function(){api('GET','/api/me').then(function(){openES(last||since);resync()}).catch(function(){})},5000)}}}
+ function start(){if(ini)return ini;ini=fetchAll().then(function(r){['c','d'].forEach(function(col){r[col].docs.forEach(function(x){K[col].set(x.id,x.data)})});last=r.seq;openES(r.seq)});return ini}
+ var db={
+  doc:function(p){var q='/api/doc?p='+encodeURIComponent(p);return{
+   get:async function(){var r=await api('GET',q);return{exists:!!r.exists,data:function(){return cl(r.b)}}},
+   set:async function(b){await api('PUT',q,{b:b});if(K[p.split('/')[0]])apply(p.split('/')[0],p.slice(2),cl(b))},
+   delete:async function(){await api('DELETE',q);if(K[p.split('/')[0]])apply(p.split('/')[0],p.slice(2),null)},
+   acquire:async function(o){o=o||{};return api('POST','/api/lease',{p:p,holder:o.holder||'',ttlMs:o.ttlMs||3000})}}},
+  collection:function(col){return{onSnapshot:function(cb,ecb){var f={cb:cb},live=true;
+   start().then(function(){if(!live)return;var ch=[];K[col].forEach(function(b,id){ch.push(chg('added',id,b))});SUB[col].add(f);cb(snap(ch))}).catch(function(e){if(ecb)ecb(e)});
+   return function(){live=false;SUB[col].delete(f)}}}}};
+ var me=null;
+ var user={me:async function(){me=me||await api('GET','/api/me');return{id:me.id,name:me.name,isOwner:me.isOwner,canEdit:me.canEdit}},
+  can:async function(w){var m=await user.me();return w=='data.write'?!!(me&&me.canWrite):true},
+  profiles:async function(ids){return api('GET','/api/profiles?ids='+encodeURIComponent((ids||[]).join(',')))}};
+ var nm=function(s){return s=='Gmail'?(S.mail||'E-Mail'):'Kalender'};
+ var mcp={listTools:function(){return api('GET','/api/mcp/tools')},
+  callTool:function(s,t,i){return api('POST','/api/mcp',{server:s,tool:t,input:i},nm(s))}};
+ window.claude={use:async function(n){return n=='db'?db:n=='user'?user:n=='mcp'?mcp:null}};
+ /* Dateien (Fotos, Videos) auf den Server laden */
+ window.hvUpload=function(file,onp){return new Promise(function(res,rej){var x=new XMLHttpRequest();x.open('POST','/api/files');x.setRequestHeader('X-HV','1');x.setRequestHeader('X-Filename',encodeURIComponent(file.name||'datei'));x.setRequestHeader('Content-Type',file.type||'application/octet-stream');
+  if(onp&&x.upload)x.upload.onprogress=function(e){if(e.lengthComputable)onp(e.loaded/e.total)};
+  x.onload=function(){var j={};try{j=JSON.parse(x.responseText)}catch(e){}if(x.status==401){location.href='/login';return rej(E('unauthenticated'))}if(x.status>=200&&x.status<300)res(j);else rej(E((j.error&&j.error.code)||'upload',(j.error&&j.error.message)||('Fehler '+x.status)))};
+  x.onerror=function(){rej(E('unavailable','Server nicht erreichbar'))};x.send(file)})};
+ window.hvFileDel=function(id){return api('DELETE','/api/files/'+encodeURIComponent(id))};
+})();
+</script>
+<script>
 const T=['Verwaltungsvertrag','Objekte','ETV','Handwerker','Vermietung','Rechnungen','E-Mails','Termine','Tickets','Portal','Auswertung','Zeiterfassung','Checkliste'];
 const AR=['WEG','WEG light','SEV','MV','GM'],MOD=['Verwaltungsvertrag','Objekte','ETV','Handwerker','Vermietung','Rechnungen','E-Mails','Termine','Tickets','Portal','Auswertung','Zeiterfassung'];
 const SU={Verwaltungsvertrag:['WEG','Mietverwaltung','Klauseln','Warteliste'],ETV:['Planung','Tagesordnung','Beschluss-Sammlung'],Tickets:['Kalender','Liste'],Portal:['Zugänge','Vorschau'],Handwerker:['Kartei','Einsätze'],Vermietung:['Inserate','Anfragen','Mietverträge'],Termine:['Termine','Räume'],Auswertung:['Kosten & Erlöse','Verträge & Honorare','Organigramm','Sitzplan'],Zeiterfassung:['Arbeitszeit','Urlaub','Personal']};
@@ -2730,7 +2779,7 @@ function tcSet(k,v){if(!plAdm())return;const c=Object.assign({},cfg().tel||{});c
 function tcChk(k,v){if(!plAdm())return;const c=Object.assign({},cfg().tel||{});c.chk=Object.assign({},c.chk||{});c.chk[k]=v?td():'';cfgSet('tel',c);R()}
 const TANL=['Schaden / Mangel','Notfall','Miete / Zahlung','Abrechnung','Vertrag / Kündigung','Vermietung / Besichtigung','Handwerker / Termin','Eigentümer-Anliegen','Sonstiges'];
 const KTQ='subject:(Anrufprotokoll OR Anrufzusammenfassung OR Gesprächszusammenfassung OR "Neuer Anruf" OR "Verpasster Anruf") newer_than:14d';
-const inV=()=>typeof window.claude!='undefined'&&!!window.claude;
+const inV=()=>typeof window.claude!='undefined'&&!!window.claude&&!window.HV_SERVER;
 const nowHM=()=>new Date().toTimeString().slice(0,5);
 /* Abteilungen als Rufgruppen, Abwesenheit und Vertretung */
 const telAbt=()=>[...new Set(L('ma').map(m=>(m.abt||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'de'));
@@ -5378,7 +5427,7 @@ function ugOpen(id){const r=ugG(id);if(!r)return;S.ug=id;const p=ugInit(r),f=!!p
  const inp=(path,v,w,t)=>`<input ${ro} ${t?'type="'+t+'"':''} style="width:${w||160}px" value="${esc(v)}" onchange="ugSet(${q},'${path}',this.value)">`;
  mo('Übergabeprotokoll '+esc(r.typ||'')+' · '+esc(r.einh||'')+' · '+esc(r.obj||''),`${f?`<div class="hint"><b class="ok">Abgeschlossen und unterschrieben</b> am ${esc(dkDT(p.fertig))}. Das Protokoll lässt sich nicht mehr ändern.</div>`:''}
  <div class="f wf"><label>Mieter${inp('teil',p.teil,240)}</label><label>für die Verwaltung${inp('verw',p.verw,200)}</label><label>Ort${inp('ort',p.ort,220)}</label><label>Datum${inp('datum',p.datum,150,'date')}</label></div>
- <h3>Räume</h3>${tbl(['Raum','Zustand','Bemerkung / Mängel'],p.raeume.map((x,i)=>`<tr><td>${f?esc(x.n):inp('raeume.'+i+'.n',x.n,150)}</td><td>${sel('raeume.'+i+'.z',x.z)}</td><td style="white-space:normal">${inp('raeume.'+i+'.b',x.b,340)}</td></tr>`))}${f?'':`<p><button class="btn" onclick="ugAdd(${q},'raeume')">Raum hinzufügen</button></p>`}
+ <h3>Räume</h3>${f?'':`<p class="mu" style="white-space:normal">Fotos und Videos je Raum mit „+ Foto/Video“ aufnehmen oder auswählen. ${window.HV_SERVER?'Sie werden auf dem Server gespeichert.':'Ohne eigenen Server bleiben sie auf diesem Gerät; im PDF erscheinen die Fotos trotzdem.'}</p>`}${tbl(['Raum','Zustand','Bemerkung / Mängel','Fotos / Videos'],p.raeume.map((x,i)=>`<tr><td>${f?esc(x.n):inp('raeume.'+i+'.n',x.n,150)}</td><td>${sel('raeume.'+i+'.z',x.z)}</td><td style="white-space:normal">${inp('raeume.'+i+'.b',x.b,300)}</td><td style="white-space:normal">${ugMedCell(id,i,x,f)}</td></tr>`))}${f?'':`<p><button class="btn" onclick="ugAdd(${q},'raeume')">Raum hinzufügen</button></p>`}
  <h3>Zählerstände</h3>${tbl(['Art','Zählernummer','Stand'],p.zaehler.map((x,i)=>`<tr><td>${inp('zaehler.'+i+'.art',x.art,140)}</td><td>${inp('zaehler.'+i+'.nr',x.nr,160)}</td><td>${inp('zaehler.'+i+'.stand',x.stand,120,'number')}</td></tr>`))}${f?'':`<p><button class="btn" onclick="ugAdd(${q},'zaehler')">Zähler hinzufügen</button></p>`}
  <h3>Schlüssel</h3>${tbl(['Schlüssel','Anzahl'],p.schl.map((x,i)=>`<tr><td>${inp('schl.'+i+'.a',x.a,180)}</td><td>${inp('schl.'+i+'.n',x.n,80,'number')}</td></tr>`))}${f?'':`<p><button class="btn" onclick="ugAdd(${q},'schl')">Schlüssel hinzufügen</button></p>`}
  <label style="display:block">Weitere Vereinbarungen und Bemerkungen<textarea ${ro} style="height:80px" onchange="ugSet(${q},'bem',this.value)">${esc(p.bem)}</textarea></label>
@@ -5404,7 +5453,7 @@ function ugDone(id){const r=ugG(id),p=r&&r.prot;if(!p||p.fertig)return;const msg
   p.zaehler.filter(z=>String(z.nr).trim()&&String(z.stand).trim()).forEach(z=>L('zaehler').push({id:uid(),nr:z.nr,obj:r.obj,einh:r.einh,art:z.art,stand:z.stand,datum:p.datum,quelle:'Übergabe '+(r.typ||'')}));
   const l=UC[r.typ]||[];r.chk=r.chk||[];l.forEach((t,i)=>{if(/Übergabeprotokoll|Zählerstände|Schlüssel/.test(t))r.chk[i]=true});ktSyncAll();try{if(typeof kdSyncAll=='function')kdSyncAll()}catch(e){}sv();R();ugOpen(id);plToast('Protokoll abgeschlossen.')},'Abschließen')}
 const ugJ=d=>{const b=atob(String(d).split(',')[1]||''),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u};
-function ugPdfDoc(r){const p=r.prot,f=fi(),P=pdfDoc({title:'Übergabeprotokoll '+(r.typ||'')+' '+(r.einh||''),author:f.name||'',date:p.fertig||dkNow()}),LM=20,RM=190,W=RM-LM,BOT=275;let y=0;
+function ugPdfDoc(r,media){const p=r.prot,f=fi(),P=pdfDoc({title:'Übergabeprotokoll '+(r.typ||'')+' '+(r.einh||''),author:f.name||'',date:p.fertig||dkNow()}),LM=20,RM=190,W=RM-LM,BOT=275;let y=0;
  const pg=()=>{P.page();y=22},need=h=>{if(y+h>BOT)pg()},line=(s,sz,b)=>{pdfWrap(s,W,sz,b).forEach(l=>{need(sz*0.5);P.text(LM,y,l,sz,b?{b:1}:undefined);y+=sz*0.46})};
  const tab=(cols,rows)=>{const X=[];let x=LM;cols.forEach(c=>{X.push(x);x+=c[1]});need(14);cols.forEach((c,i)=>P.text(X[i]+1,y,c[0],8.5,{b:1,g:0.25}));y+=1.8;P.line(LM,y,RM,y,0.3,0.45);y+=4;
   rows.forEach(rw=>{const cl=rw.map((v,i)=>pdfWrap(String(v==null?'':v),cols[i][1]-2,9).slice(0,4)),h=Math.max(1,...cl.map(c=>c.length))*4+1.6;need(h);cl.forEach((c,i)=>c.forEach((s,j)=>P.text(X[i]+1,y+j*4,s,9)));y+=h-2.2;P.line(LM,y,RM,y,0.15,0.8);y+=3.6});y+=2};
@@ -5416,8 +5465,50 @@ function ugPdfDoc(r){const p=r.prot,f=fi(),P=pdfDoc({title:'Übergabeprotokoll '
  if(String(p.bem).trim()){P.text(LM,y,'Bemerkungen',11,{b:1});y+=6;line(p.bem,9.5);y+=3}
  need(48);y+=4;line('Beide Seiten bestätigen den festgestellten Zustand und die übergebenen Schlüssel.',9.5);y+=4;
  [['sigM','Mieter: '+p.teil],['sigV','Verwaltung: '+p.verw]].forEach((s,i)=>{const x0=LM+i*88,g=p[s[0]];if(g&&g.d){try{const im=P.jpeg(ugJ(g.d),g.w||600,g.h||180);P.img(im,x0,y,72,21.6)}catch(e){}}P.line(x0,y+23,x0+78,y+23,0.3,0.3);P.text(x0,y+27,pdfCut(s[1],78,8),8,{g:0.4});P.text(x0,y+31,g&&g.am?'unterschrieben '+dkDT(g.am):'nicht unterschrieben',7.5,{g:0.45})});
+ const ms=[];p.raeume.forEach(x=>(x.m||[]).forEach(m=>ms.push([x.n,m])));
+ if(ms.length){pg();P.text(LM,y,'Fotos und Videos',13,{b:1});y+=5;line(ms.length+' Aufnahmen. Videos sind mit einem Standbild abgebildet und in der Hausverwaltung vollständig abrufbar.',8.5);y+=3;let col=0;
+  ms.forEach(([rn,m],k)=>{const BW=82,BH=60,x0=LM+col*88;if(col==0)need(BH+12);
+   const im=(media&&media[m.id])||(m.th?{u8:ugJ(m.th),w:m.tw||320,h:m.thh||240}:null);
+   if(im&&im.w&&im.h){try{const s=Math.min(BW/im.w,BH/im.h),w=im.w*s,h=im.h*s;P.img(P.jpeg(im.u8,im.w,im.h),x0,y,w,h)}catch(e){P.text(x0,y+8,'(Bild nicht darstellbar)',8,{g:0.5})}}else P.text(x0,y+8,m.t=='v'?'(Video ohne Standbild)':'(Bild fehlt)',8,{g:0.5});
+   P.text(x0,y+BH+4,pdfCut((k+1)+'. '+(rn||'Raum')+(m.t=='v'?' · Video'+(m.dur?' '+Math.round(m.dur)+' s':''):'')+(m.am?' · '+dkDT(m.am):''),BW,8),8,{b:1});P.text(x0,y+BH+8,pdfCut(m.n||'',BW,7.5),7.5,{g:0.45});
+   col++;if(col==2){col=0;y+=BH+13}});if(col)y+=BH+13}
  const n=P.n();for(let i=1;i<=n;i++){P.go(i);P.text(RM,287,'Seite '+i+' von '+n,8,{al:'r',g:0.4})}if(!p.fertig)P.mark('ENTWURF');return P.out()}
-function ugPdf(id){const r=ugG(id);if(!r||!r.prot)return;let u;try{u=ugPdfDoc(r)}catch(e){return plToast('Das PDF konnte nicht erzeugt werden.')}Promise.resolve(pdfShow(u,'Übergabeprotokoll '+fsn([r.typ,r.einh,r.mieter].filter(Boolean).join(' '),70)+'.pdf')).catch(()=>{})}
+async function ugPdf(id){const r=ugG(id);if(!r||!r.prot)return;const media={},fs=[];r.prot.raeume.forEach(x=>(x.m||[]).forEach(m=>{if(m.t=='f')fs.push(m)}));
+ if(fs.length){plToast('Fotos werden für das PDF vorbereitet …');for(const m of fs){try{const b=await medBlob(m);if(b){const j=await medJpeg(b,1400);if(j)media[m.id]=j}}catch(e){}}}
+ let u;try{u=ugPdfDoc(r,media)}catch(e){return plToast('Das PDF konnte nicht erzeugt werden.')}Promise.resolve(pdfShow(u,'Übergabeprotokoll '+fsn([r.typ,r.einh,r.mieter].filter(Boolean).join(' '),70)+'.pdf')).catch(()=>{})}
+/* ---------- Fotos und Videos: auf dem eigenen Server (window.HV_SERVER) oder ohne Server im Gerätespeicher (IndexedDB) ---------- */
+const MDB={p:null,open(){return this.p||(this.p=new Promise((res,rej)=>{if(!window.indexedDB)return rej(new Error('kein Gerätespeicher'));const q=indexedDB.open('hvmedia',1);q.onupgradeneeded=()=>q.result.createObjectStore('f');q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)}))},
+ async tx(mode,fn){const d=await this.open();return new Promise((res,rej)=>{const t=d.transaction('f',mode),s=t.objectStore('f'),q=fn(s);t.oncomplete=()=>res(q&&q.result);t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error)})},
+ put(k,v){return this.tx('readwrite',s=>s.put(v,k))},get(k){return this.tx('readonly',s=>s.get(k))},del(k){return this.tx('readwrite',s=>s.delete(k))}};
+async function medBlob(m){if(m.url){const r=await fetch(m.url,{credentials:'same-origin'});return r.ok?r.blob():null}return (await MDB.get(m.id))||null}
+function medImg(blob){return new Promise((res,rej)=>{const u=URL.createObjectURL(blob),im=new Image();im.onload=()=>res([im,u]);im.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('Bild nicht lesbar'))};im.src=u})}
+function medCanvas(el,W,H,max){const s=Math.min(1,max/Math.max(W,H)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(W*s));c.height=Math.max(1,Math.round(H*s));const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(el,0,0,c.width,c.height);return c}
+async function medJpeg(blob,max){const[im,u]=await medImg(blob);try{const c=medCanvas(im,im.naturalWidth,im.naturalHeight,max);return{u8:ugJ(c.toDataURL('image/jpeg',0.82)),w:c.width,h:c.height}}finally{URL.revokeObjectURL(u)}}
+function medThumb(file){return new Promise(res=>{const u=URL.createObjectURL(file);let fin=0;const done=o=>{if(fin)return;fin=1;URL.revokeObjectURL(u);res(o)};
+ const draw=(el,W,H,dur)=>{try{const c=medCanvas(el,W,H,320);done({th:c.toDataURL('image/jpeg',0.72),tw:c.width,thh:c.height,dur})}catch(e){done({th:'',dur})}};
+ if(/^video\//.test(file.type)){const v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='metadata';setTimeout(()=>done({th:'',dur:v.duration||0}),9000);
+  v.onloadedmetadata=()=>{try{v.currentTime=Math.min(1,(v.duration||2)/2)}catch(e){done({th:'',dur:v.duration||0})}};v.onseeked=()=>draw(v,v.videoWidth,v.videoHeight,v.duration||0);v.onerror=()=>done({th:'',dur:0});v.src=u}
+ else medImg(file).then(([im,u2])=>{draw(im,im.naturalWidth,im.naturalHeight,0);URL.revokeObjectURL(u2)}).catch(()=>done({th:''}))})}
+function ugMedCell(id,i,x,f){const q=KQ8(id),l=x.m||[];
+ return '<div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center">'+l.map((m,j)=>'<span style="position:relative;display:inline-block"><button type="button" onclick="ugMedShow('+q+','+i+','+j+')" title="'+esc((m.t=='v'?'Video: ':'Foto: ')+(m.n||''))+'" style="padding:0;border:1px solid var(--bd);border-radius:6px;background:#eee;width:54px;height:42px;overflow:hidden;cursor:pointer">'+(m.th?'<img src="'+esc(m.th)+'" alt="" style="width:100%;height:100%;object-fit:cover">':'<span style="font-size:20px">'+(m.t=='v'?'🎬':'🖼')+'</span>')+(m.t=='v'?'<span style="position:absolute;left:3px;bottom:2px;color:#fff;font-size:11px;text-shadow:0 0 3px #000">▶</span>':'')+'</button>'+(f?'':'<button type="button" onclick="ugMedDel('+q+','+i+','+j+')" title="Entfernen" style="position:absolute;top:-6px;right:-6px;width:18px;height:18px;border-radius:9px;border:0;background:#b3261e;color:#fff;font-size:11px;line-height:18px;padding:0;cursor:pointer">×</button>')+'</span>').join('')+
+  (f?'':'<label class="btn" style="margin:0;cursor:pointer">+ Foto/Video<input type="file" accept="image/*,video/*" multiple style="display:none" onchange="ugMedAdd('+q+','+i+',this)"></label>')+(!l.length&&f?'<span class="mu">–</span>':'')+'</div>'}
+async function ugMedAdd(id,i,inp){const r=ugG(id),fl=[...(inp.files||[])];inp.value='';if(!r||!r.prot||r.prot.fertig||!fl.length)return;const room=r.prot.raeume[i];if(!room)return;
+ const srv=window.HV_SERVER,max=(srv&&srv.maxUploadMB||500)*1048576;let ok=0;
+ for(const file of fl){if(!/^(image|video)\//.test(file.type||'')){plToast(file.name+': nur Fotos und Videos.');continue}if(file.size>max){plToast(file.name+': größer als '+Math.round(max/1048576)+' MB.');continue}
+  const t=file.type.startsWith('video')?'v':'f',th=await medThumb(file),m={id:uid()+uid(),t,n:file.name||'',am:dkNow(),sz:file.size,th:th.th||'',tw:th.tw||0,thh:th.thh||0,dur:Math.round(th.dur||0)};
+  try{if(srv&&window.hvUpload){const up=await hvUpload(file,p=>plToast(file.name+': '+Math.round(p*100)+' % hochgeladen'));m.id=up.id;m.url=up.url}else{await MDB.put(m.id,file);m.loc=1}}
+  catch(e){plToast(file.name+': '+(e&&e.message||'konnte nicht gespeichert werden'));continue}
+  const rr=ugG(id);if(!rr||!rr.prot||rr.prot.fertig)break;(rr.prot.raeume[i].m=rr.prot.raeume[i].m||[]).push(m);ok++;sv()}
+ if(ok){plToast(ok+(ok==1?' Aufnahme':' Aufnahmen')+' gespeichert.');if(S.ug==id&&document.querySelector('#mo .card'))ugOpen(id)}}
+function ugMedDel(id,i,j){const r=ugG(id);if(!r||!r.prot||r.prot.fertig)return;const l=(r.prot.raeume[i]||{}).m||[],m=l[j];if(!m)return;l.splice(j,1);sv();
+ if(m.url&&window.hvFileDel)hvFileDel(m.id).catch(()=>{});else if(m.loc)MDB.del(m.id).catch(()=>{});plToast('Aufnahme entfernt.');ugOpen(id)}
+async function ugMedShow(id,i,j){const r=ugG(id),m=r&&r.prot&&((r.prot.raeume[i]||{}).m||[])[j];if(!m)return;let src=m.url||'',rev='';
+ if(!src){try{const b=await MDB.get(m.id);if(b){src=rev=URL.createObjectURL(b)}}catch(e){}}
+ const ov=document.createElement('div');ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px';
+ const close=()=>{ov.remove();if(rev)URL.revokeObjectURL(rev)};ov.onclick=e=>{if(e.target===ov)close()};
+ const cap=esc((r.prot.raeume[i].n||'')+' · '+(m.t=='v'?'Video':'Foto')+' · '+(m.n||'')+(m.am?' · '+dkDT(m.am):''));
+ ov.innerHTML=(src?(m.t=='v'?'<video controls autoplay playsinline style="max-width:96vw;max-height:82vh;background:#000"></video>':'<img alt="" style="max-width:96vw;max-height:82vh;object-fit:contain">'):(m.th?'<img alt="" style="max-width:96vw;max-height:70vh">':'')+'<p style="color:#fff">Die Originaldatei liegt auf einem anderen Gerät. Hier ist nur das Vorschaubild verfügbar.</p>')+'<div style="color:#fff;margin-top:10px;font-size:14px">'+cap+' <button class="btn" style="margin-left:10px">Schließen</button></div>';
+ const el=ov.querySelector('video,img');if(el)el.src=src||m.th;ov.querySelector('button').onclick=close;document.body.appendChild(ov)}
 
 /* ===================== Einbau ===================== */
 {const _c28=coll;coll=function(k,F,o){if(k=='uebergaben'){o=Object.assign({},o||{});o.a=(o.a||[]).concat([['Protokoll','ugOpen']]);o.note='„Protokoll“ öffnet das Übergabeprotokoll mit Räumen, Zählerständen, Schlüsseln und Unterschrift am Tablet. Die Checkliste begleitet den Ablauf.';
@@ -7215,9 +7306,77 @@ grAdd('Dienstleister',[['Wartungsverträge','WartungsV']]);
 grAdd('Auswertung',[['Darlehen','DarlehenV'],['Grundbuch','GrundbuchV'],['Steuer & Heizung','SteuerV']]);
 grAdd('Abrechnung',[['Hausgeld-Abrechnung','HausgeldV']]);
 grAdd('Büro',[['Forderungen','FordV']]);
+/* ---------- 13. Monatliche Verbrauchsinformation (§ 6a HeizkostenV) aus den Daten des Messdienstes ---------- */
+function vbMon(s){s=String(s||'').trim();var m;if((m=/^(\d{4})-(\d{1,2})/.exec(s)))return m[1]+'-'+m[2].padStart(2,'0');if((m=/^\d{1,2}\.(\d{1,2})\.(\d{4})/.exec(s)))return m[2]+'-'+m[1].padStart(2,'0');if((m=/^(\d{1,2})[./-](\d{4})$/.exec(s)))return m[2]+'-'+m[1].padStart(2,'0');return ''}
+function vbAdd(ym,n){var y=+ym.slice(0,4),m=+ym.slice(5,7)-1+n;y+=Math.floor(m/12);m=((m%12)+12)%12;return y+'-'+String(m+1).padStart(2,'0')}
+function vbName(ym){try{return new Date(ym+'-15T12:00:00').toLocaleDateString('de-DE',{month:'long',year:'numeric'})}catch(e){return ym}}
+var VBF=[['heiz','Heizung','kWh'],['ww','Warmwasser','m³'],['kw','Kaltwasser','m³']];
+function vbS(){S.vb=S.vb||{};var ol=L('objekte').map(function(o){return o.name});if(!S.vb.obj||ol.indexOf(S.vb.obj)<0)S.vb.obj=ol[0]||'';var ms=L('verbrauch').filter(function(x){return x.obj==S.vb.obj}).map(function(x){return x.monat}).sort();if(!S.vb.monat)S.vb.monat=ms[ms.length-1]||vbAdd(td().slice(0,7),-1);return S.vb}
+function vbSet(k,v){vbS()[k]=v;if(k=='obj')S.vb.monat='';R()}
+async function vbImport(inp){var f=inp.files&&inp.files[0];inp.value='';if(!f)return;var s=vbS();if(!s.obj)return plToast('Bitte zuerst ein Objekt anlegen.');
+ var buf=await f.arrayBuffer(),t=new TextDecoder('utf-8').decode(buf);if(t.indexOf('�')>=0)t=new TextDecoder('windows-1252').decode(buf);
+ var rows=csv(t);if(rows.length<2)return mo('Import','<p>Die Datei enthält keine Datenzeilen.</p>');
+ var h=rows[0].map(function(x){return String(x).toLowerCase().trim()}),col=function(rx){for(var i=0;i<h.length;i++)if(rx.test(h[i]))return i;return -1};
+ var cE=col(/nutzeinheit|^einheit|wohnung|whg|^lage|ne-?nr|nutzer-?nr/),cM=col(/monat|zeitraum|periode|ablesedatum|stichtag|datum/),cH=col(/heiz|wärme|waerme|hkv/),cW=col(/warmwasser|^ww\b/),cK=col(/kaltwasser|^kw\b/);
+ if(cE<0||cM<0||(cH<0&&cW<0&&cK<0))return mo('Import','<p>Spalten nicht erkannt. Die Datei braucht eine Kopfzeile mit <b>Einheit</b> (oder Nutzeinheit, Wohnung), <b>Monat</b> (oder Zeitraum, Datum) und mindestens einer der Spalten <b>Heizung</b>, <b>Warmwasser</b>, <b>Kaltwasser</b>.</p><p class="mu">Gefunden: '+esc(rows[0].join(' | '))+'</p>');
+ var n=0,neu=0,bad=0;rows.slice(1).forEach(function(r){var e=String(r[cE]||'').trim(),m=vbMon(r[cM]);if(!e||!m){bad++;return}
+  var x=L('verbrauch').find(function(z){return z.obj==s.obj&&nm(z.einh)==nm(e)&&z.monat==m});if(!x){x={id:uid(),obj:s.obj,einh:e,monat:m};L('verbrauch').push(x);neu++}
+  [['heiz',cH],['ww',cW],['kw',cK]].forEach(function(p){if(p[1]>=0&&String(r[p[1]]||'').trim()!=='')x[p[0]]=String(fnum(r[p[1]]))});x.quelle=f.name;n++});
+ sv();var ms=L('verbrauch').filter(function(z){return z.obj==s.obj}).map(function(z){return z.monat}).sort();S.vb.monat=ms[ms.length-1]||S.vb.monat;R();
+ mo('Import abgeschlossen','<p>'+n+' Zeilen übernommen ('+neu+' neu)'+(bad?', '+bad+' Zeilen ohne Einheit oder Monat übersprungen':'')+'.</p><p class="mu">Bitte die Zuordnung der Einheiten prüfen: Die Bezeichnungen müssen denen im Objekt entsprechen, damit die Mieter gefunden werden.</p>')}
+function vbMieter(obj,einh,ym){var a=ym+'-01',b=vbAdd(ym,1)+'-01';return L('mv').filter(function(v){return v.obj==obj&&nm(v.einh||'')==nm(einh||'')&&(!v.beginn||v.beginn<b)&&(!v.ende||v.ende>=a)}).sort(function(x,y){return (y.beginn||'')<(x.beginn||'')?-1:1})[0]||null}
+function vbMail(obj,einh,name){var z=L('zugaenge').filter(function(x){return x.mail&&x.obj==obj});var m=z.find(function(x){return x.einh&&nm(x.einh)==nm(einh)&&/mieter/i.test(x.rolle||'')})||z.find(function(x){return name&&nm(x.name)==nm(name)});return m?m.mail:''}
+function vbText(obj,r){var ym=r.monat,L0=L('verbrauch').filter(function(x){return x.obj==obj}),g=function(e,m){return L0.find(function(x){return nm(x.einh)==nm(e)&&x.monat==m})},pv=g(r.einh,vbAdd(ym,-1)),ly=g(r.einh,vbAdd(ym,-12)),all=L0.filter(function(x){return x.monat==ym});
+ var E=L('einheiten').filter(function(x){return x.obj==obj}),fl=function(e){var u=E.find(function(x){return nm(x.einh)==nm(e)});return u?fnum(u.flaeche):0},f0=fl(r.einh);
+ var fz=function(v){return (Math.round(v*10)/10).toLocaleString('de-DE')},pc=function(a,b){if(!(b>0))return '';var p=Math.round((a/b-1)*100);return ' ('+(p>0?'+':'')+p+' %)'};
+ var mv=vbMieter(obj,r.einh,ym),name=mv?mv.mieter:'',out=[];
+ VBF.forEach(function(k){if(r[k[0]]==null||r[k[0]]==='')return;var v=fnum(r[k[0]]);out.push(k[1]+': '+fz(v)+' '+k[2]);
+  if(pv&&pv[k[0]]!=null&&pv[k[0]]!=='')out.push('  Vormonat ('+vbName(vbAdd(ym,-1))+'): '+fz(fnum(pv[k[0]]))+' '+k[2]+pc(v,fnum(pv[k[0]])));
+  if(ly&&ly[k[0]]!=null&&ly[k[0]]!=='')out.push('  Vorjahresmonat ('+vbName(vbAdd(ym,-12))+'): '+fz(fnum(ly[k[0]]))+' '+k[2]+pc(v,fnum(ly[k[0]])));
+  var vs=all.filter(function(x){return x[k[0]]!=null&&x[k[0]]!==''});if(vs.length>1){var sf=vs.reduce(function(a,x){return a+fl(x.einh)},0);
+   if(f0>0&&sf>0&&vs.every(function(x){return fl(x.einh)>0})){var d=vs.reduce(function(a,x){return a+fnum(x[k[0]])},0)/sf*f0;out.push('  Durchschnitt im Haus, umgerechnet auf Ihre Wohnfläche ('+fz(f0)+' m²): '+fz(d)+' '+k[2]+pc(v,d))}
+   else{var d2=vs.reduce(function(a,x){return a+fnum(x[k[0]])},0)/vs.length;out.push('  Durchschnitt aller Wohnungen im Haus: '+fz(d2)+' '+k[2]+pc(v,d2))}}});
+ var fm=fi();
+ return {name:name,to:vbMail(obj,r.einh,name),subj:'Ihre Verbrauchsinformation '+vbName(ym)+' – '+obj+(r.einh?', '+r.einh:''),
+  body:'Guten Tag'+(name?' '+name:'')+',\n\nnach § 6a der Heizkostenverordnung erhalten Sie Ihre monatliche Verbrauchsinformation für '+vbName(ym)+' ('+obj+(r.einh?', '+r.einh:'')+'):\n\n'+out.join('\n')+
+  '\n\nDie Werte stammen aus den fernablesbaren Messgeräten Ihrer Wohnung. Sie dienen Ihrer Information; abgerechnet wird wie bisher mit der jährlichen Heizkostenabrechnung. Unterschiedliche Werte zwischen Wohnungen entstehen auch durch Lage, Größe und Nutzung.\n\nTipps zum Energiesparen und eine unabhängige Energieberatung bietet die Verbraucherzentrale (verbraucherzentrale-energieberatung.de, Telefon 0800 809 802 400).\n\nMit freundlichen Grüßen\n'+(fm.name||'')}}
+function vbSend(){var s=vbS(),l=L('verbrauch').filter(function(x){return x.obj==s.obj&&x.monat==s.monat}).sort(function(a,b){return String(a.einh).localeCompare(String(b.einh),'de',{numeric:true})});if(!l.length)return plToast('Für diesen Monat liegen keine Werte vor.');
+ var ti='Verbrauchsinformation '+vbName(s.monat)+' · '+s.obj,o=L('objekte').find(function(x){return x.name==s.obj});
+ mailOut(ti,l.map(function(r){var t=vbText(s.obj,r);return{to:t.to,an:(t.name||'Nutzer')+' · '+r.einh,subj:t.subj,body:t.body}}),function(){var n=L('maillog').filter(function(m){return m.ref==ti&&m.datum==td()}).length;
+  if(n&&o){var k=0;L('tickets').forEach(function(t){if(t.auto&&String(t.auto).indexOf('6a|'+o.id+'|')==0&&t.st!='Erledigt'){t.st='Erledigt';k++}});var x=L('verbrauch').filter(function(z){return z.obj==s.obj&&z.monat==s.monat});x.forEach(function(z){z.ges=td()});sv();R();if(k)plToast('Frist zur Verbrauchsinformation erledigt.')}})}
+function vbView(){var s=vbS(),ol=L('objekte').map(function(o){return o.name}),o=L('objekte').find(function(x){return x.name==s.obj}),all=L('verbrauch').filter(function(x){return x.obj==s.obj}),ms=[...new Set(all.map(function(x){return x.monat}))].sort().reverse(),l=all.filter(function(x){return x.monat==s.monat});
+ var opt=function(a,v){return a.map(function(x){return '<option'+(x==v?' selected':'')+'>'+esc(x)+'</option>'}).join('')};
+ return '<div class="card"><h3>Monatliche Verbrauchsinformation (§ 6a HeizkostenV)</h3><p class="mu" style="white-space:normal">Sind fernablesbare Zähler eingebaut, müssen die Nutzer jeden Monat ihren Verbrauch erfahren. Lade dazu den Export aus dem Portal deines Messdienstes (zum Beispiel ista, Techem, Brunata, Minol, KALO oder Kiwigrid) als CSV-Datei hoch. Die Software stellt Vormonat, Vorjahresmonat und den Durchschnitt im Haus gegenüber und erzeugt für jede Wohnung die Mitteilung.</p>'+
+  '<div class="f"><label>Objekt<br><select onchange="vbSet(\'obj\',this.value)">'+opt(ol,s.obj)+'</select></label><label>Monat<br><select onchange="vbSet(\'monat\',this.value)">'+opt(ms.length?ms:[s.monat],s.monat)+'</select></label>'+
+  '<label class="btn" style="cursor:pointer">CSV vom Messdienst einlesen<input type="file" accept=".csv,.txt,text/csv" style="display:none" onchange="vbImport(this)"></label>'+(l.length?'<button class="btn p" onclick="vbSend()">Mitteilungen erzeugen ('+l.length+')</button>':'')+'</div>'+
+  (o&&o.fern!='ja'?'<p class="mu">Damit die Software jeden Monat daran erinnert, im Objekt das Feld „fernablesbar“ auf „ja“ setzen.</p>':'')+
+  (l.length?tbl(['Einheit','Nutzer','E-Mail'].concat(VBF.map(function(k){return k[1]+' ('+k[2]+')'})).concat(['Vormonat Heizung','Mitgeteilt']),l.map(function(r){var mv=vbMieter(s.obj,r.einh,s.monat),nmM=mv?mv.mieter:'',ml=vbMail(s.obj,r.einh,nmM),p=all.find(function(x){return nm(x.einh)==nm(r.einh)&&x.monat==vbAdd(s.monat,-1)});
+   return '<tr><td>'+esc(r.einh)+'</td><td>'+(nmM?esc(nmM):'<span class="w">kein Mietvertrag</span>')+'</td><td>'+(ml?esc(ml):'<span class="mu">fehlt (unter Portal › Zugänge eintragen)</span>')+'</td>'+VBF.map(function(k){return '<td>'+(r[k[0]]!=null&&r[k[0]]!==''?esc(String(r[k[0]]).replace('.',',')):'–')+'</td>'}).join('')+'<td>'+(p&&p.heiz?esc(String(p.heiz).replace('.',',')):'–')+'</td><td>'+(r.ges?dt(r.ges):'')+'</td></tr>'})):'<p class="mu">Für diesen Monat liegen noch keine Werte vor.</p>')+
+  '<p class="mu" style="white-space:normal">Aufbau der CSV-Datei: eine Kopfzeile mit <b>Einheit</b>, <b>Monat</b> (z. B. 2026-11 oder 11.2026) und den Spalten <b>Heizung</b> (kWh), <b>Warmwasser</b> und <b>Kaltwasser</b> (m³). Trennzeichen Semikolon oder Komma. Die Einheiten müssen so heißen wie im Objekt. Auf dem eigenen Server lassen sich später die Schnittstellen der Messdienste direkt anbinden, wenn der Messdienst dafür einen Vertrag anbietet.</p></div>'+
+  coll('verbrauch',[{k:'einh',l:'Einheit'},{k:'monat',l:'Monat (JJJJ-MM)'},{k:'heiz',l:'Heizung kWh',t:'number'},{k:'ww',l:'Warmwasser m³',t:'number'},{k:'kw',l:'Kaltwasser m³',t:'number'}],{flt:function(r){return r.obj==s.obj},def:function(){return{obj:s.obj,monat:s.monat}},note:'Alle Werte dieses Objekts. Einzelne Werte lassen sich hier auch von Hand eintragen oder korrigieren.'})}
+grAdd('Abrechnung',[['Verbrauchsinfo','VerbV']]);XV.VerbV=vbView;
 Object.assign(XV,{BkV:dsView,PflichtV:pflichtView,MsV:msView,DatevV:datevExportView,ProtokollV:protokollGenView,WartungsV:wartungsvertraegeView,DarlehenV:darlehenView,GrundbuchV:grundbuchView,SteuerV:steuerView,HausgeldV:hausgeldView,FordV:fordView});
 Object.assign(SCH,{Abrechnung:(SCH.Abrechnung||'')+' DATEV EXTF Datensicherung Wiederherstellung Verjährung Mahnbescheid Zahlungsverzug Kündigung Weiterbildung Vermögensschadenhaftpflicht Zertifizierter Verwalter Auftragsverarbeitung Transparenzregister Heizungsprüfung Bleileitungen AfA Spekulationsfrist 559e Mietschuldenfreiheit Mietbescheinigung Jobcenter Vormiete 556g Balkonkraftwerk 554 Tod des Mieters Eigentümerwechsel Insolvenz Bürgschaft Hausordnung Tierhaltung Wartungsverträge Darlehen Grundbuch Begehung Hausgeld Abrechnungsspitze Fristen-Mail Google Kalender'});
 
 if(!D.seed1){D.seed1=1;L('objekte').push({id:uid(),name:'Musterstraße 1',art:'WEG',eig:'WEG Musterstraße 1'});['Max Mustermann','Max Musterfrau'].forEach(n=>L('zugaenge').push({id:uid(),name:n,rolle:'Eigentümer',obj:'Musterstraße 1'}));sv()}
 R();
+</script>
+<script>
+/* ===== Servermodus: Beschriftungen, Kalender-Abo, Benutzerverwaltung ===== */
+if(window.HV_SERVER)(function(){var S=window.HV_SERVER,ml=S.mail||'E-Mail-Server';
+ var RP=[[/Als Entwurf in Gmail/g,S.drafts?'Als Entwurf in Outlook':'Als Entwurf'],[/Entwurf liegt in Gmail/g,'Entwurf liegt in Outlook'],[/in Gmail unter „Entwürfe“/g,'im Postfach unter „Entwürfe“'],
+  [/Gmail und Google Kalender sind über Claude verbunden\./g,ml+' und Kalender sind über den Server verbunden.'],[/jeden Tag beim ersten Öffnen senden/g,'jeden Morgen senden'],
+  [/Hinweis: Die Software prüft, wenn sie geöffnet wird – ist sie mehrere Tage zu, kommt die Mail beim nächsten Öffnen\./g,'Der Server prüft jede Nacht und versendet die Mail auch, wenn niemand die Software geöffnet hat.'],
+  [/Fristen nach Google übertragen/g,'Fristen in den Kalender'],[/in den Google Kalender/g,'in den Kalender'],[/im Google[ -]Kalender/g,'im Kalender'],[/Google[ -]Kalender/g,'Kalender'],
+  [/über die Gmail-Anbindung/g,'über den Server'],[/\(Gmail\)/g,'('+ml+')'],[/Gmail verbinden/g,'E-Mail auf dem Server einrichten'],[/Gmail/g,ml],
+  [/Wer mitarbeiten soll, wird im Teilen-Menü des Artefakts als Mitwirkender eingeladen und danach hier vom Admin freigeschaltet\./g,'Neue Benutzer legt der Admin unter „Benutzer und Server“ an und schaltet sie danach unter Einstellungen › Mitarbeiter und Zugänge frei.'],
+  [/im Teilen-Menü als /g,'unter „Benutzer und Server“ als ']];
+ function fix(n){if(n.nodeType===3){var t=n.nodeValue,o=t;if(!/Gmail|Google|Artefakt|Teilen-Menü|Öffnen/.test(t))return;RP.forEach(function(r){t=t.replace(r[0],r[1])});if(t!==o)n.nodeValue=t;return}
+  if(n.nodeType===1&&!/^(SCRIPT|STYLE|TEXTAREA|INPUT)$/.test(n.tagName))for(var c=n.firstChild;c;c=c.nextSibling)fix(c)}
+ new MutationObserver(function(ms){ms.forEach(function(m){m.addedNodes.forEach(fix)})}).observe(document.body,{childList:true,subtree:true});fix(document.body);
+ var kurl=location.origin+S.kal;
+ window.hvKalCopy=function(){try{navigator.clipboard.writeText(kurl)}catch(e){}var e=document.getElementById('hvkal');if(e){e.select();try{document.execCommand('copy')}catch(x){}}plToast('Kalender-Adresse kopiert.')};
+ var _km=kmView;kmView=function(){return _km()+'<div class="card"><h3>Kalender abonnieren (Outlook, Apple, Google, Thunderbird)</h3><p>Diese Adresse im Kalenderprogramm als <b>Internetkalender abonnieren</b>. Sie enthält alle offenen Fristen, Wiedervorlagen, Termine und Eigentümerversammlungen und aktualisiert sich selbst.</p><div class="f"><input id="hvkal" readonly value="'+esc(kurl)+'" style="width:520px;max-width:100%"><button class="btn" onclick="hvKalCopy()">Kopieren</button></div><p class="mu">Wer diese Adresse kennt, sieht die Termine. Nicht weitergeben.</p></div>'};
+ var _pi=plInfo;plInfo=function(){_pi();moAppend('<p>Angemeldet am Server als <b>'+esc(S.user.name)+'</b> ('+esc(S.user.role)+'). <a class="btn" href="/benutzer">Benutzer und Server</a> <a class="btn" href="/logout">Abmelden</a></p>')};
+})();
 </script></body></html>

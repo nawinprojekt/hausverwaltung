@@ -1,0 +1,210 @@
+# Hausverwaltung auf dem eigenen Server
+
+Der Server stellt dieselbe Software bereit, die du heute im Browser nutzt. Zusätzlich gibt es:
+
+- **Gemeinsame Daten**: Alle Mitarbeiter arbeiten auf demselben Stand. Änderungen erscheinen bei den anderen sofort.
+- **Nächtliche Prüfung**: Fristen, Verjährung und Zahlungsverzug werden jede Nacht geprüft, auch wenn niemand die Software öffnet. Die tägliche Fristen-Mail wird dabei versendet.
+- **E-Mail über jedes Postfach**: Outlook / Microsoft 365, IONOS, Strato, GMX, web.de, T-Online, Gmail oder der eigene Mailserver.
+- **Kalender für jedes Programm**: Eine Abo-Adresse für Outlook, Apple Kalender, Google Kalender oder Thunderbird enthält alle Fristen und Termine.
+- **Fotos und Videos** im Übergabeprotokoll. Die Grenze ist nur der Speicherplatz des Servers.
+- **Tägliche Sicherung** der Daten (30 Tage).
+
+Der Server braucht nur **Node.js ab Version 20**. Weitere Pakete sind nicht nötig.
+
+> Hinweis: Dieser Server wurde geschrieben, aber noch nicht auf einem echten Server gestartet. Bitte vor dem Einsatz mit echten Daten einmal mit Testdaten durchspielen (siehe „Erster Test“).
+
+---
+
+## 1. Server mieten
+
+Ein kleiner Server reicht für den Anfang:
+
+- Hetzner Cloud CX22 (Standort Deutschland), ca. 4–5 € im Monat
+- alternativ IONOS VPS oder Strato V-Server
+
+Für viele Videos: ein „Volume“ (Zusatzspeicher) dazubuchen, zum Beispiel 100 GB für ca. 5 € im Monat. Dann `dataDir` darauf zeigen lassen.
+
+Als Betriebssystem **Ubuntu 24.04** wählen. Eine eigene Domain oder Subdomain (z. B. `verwaltung.deinefirma.de`) muss auf die IP-Adresse des Servers zeigen (A-Eintrag beim Domain-Anbieter).
+
+**Datenschutz:** Mit dem Server-Anbieter einen Vertrag zur Auftragsverarbeitung (AVV, Art. 28 DSGVO) abschließen. Bei Hetzner und IONOS geht das online im Kundenkonto.
+
+## 2. Einrichten (einmalig, per SSH)
+
+```bash
+# Node.js 22 installieren
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo bash -
+sudo apt install -y nodejs caddy git
+
+# Software holen
+sudo useradd -m -s /bin/bash hv
+sudo -u hv git clone https://github.com/nawinprojekt/hausverwaltung.git /home/hv/hausverwaltung
+cd /home/hv/hausverwaltung/server
+sudo -u hv cp config.example.json config.json
+sudo -u hv nano config.json      # Name, publicUrl und E-Mail eintragen (siehe unten)
+```
+
+### Dauerhaft laufen lassen (systemd)
+
+Datei `/etc/systemd/system/hausverwaltung.service`:
+
+```ini
+[Unit]
+Description=Hausverwaltung
+After=network-online.target
+
+[Service]
+User=hv
+WorkingDirectory=/home/hv/hausverwaltung/server
+ExecStart=/usr/bin/node server.js
+Environment=TZ=Europe/Berlin
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now hausverwaltung
+sudo journalctl -u hausverwaltung -n 30     # zeigt u. a. den Einrichtungscode
+```
+
+`TZ=Europe/Berlin` ist wichtig, damit die nächtliche Prüfung um 3 Uhr deutscher Zeit läuft.
+
+### HTTPS mit Caddy
+
+Datei `/etc/caddy/Caddyfile`:
+
+```
+verwaltung.deinefirma.de {
+    reverse_proxy 127.0.0.1:8080 {
+        flush_interval -1
+    }
+    request_body {
+        max_size 600MB
+    }
+}
+```
+
+```bash
+sudo systemctl reload caddy
+```
+
+Caddy holt das HTTPS-Zertifikat automatisch. Der Node-Server selbst ist nur intern (127.0.0.1) erreichbar.
+
+### Ersteinrichtung
+
+1. `https://verwaltung.deinefirma.de` öffnen. Es erscheint die Ersteinrichtung.
+2. Den **Einrichtungscode** eingeben. Er steht in der Server-Ausgabe (`journalctl`, siehe oben) oder in `server/data/secret.json`.
+3. Das Admin-Konto anlegen.
+4. In der Software erscheint „Wo sollen die Daten liegen?“. Am besten so:
+   - Zuerst im **bisherigen Browser** unter Büro › Datensicherung eine Sicherungsdatei herunterladen.
+   - Auf dem Server „Leer starten“ wählen.
+   - Dann unter Büro › Datensicherung die Sicherungsdatei einspielen.
+5. Mitarbeiter anlegen: oben rechts über **/benutzer** (Adresse `…/benutzer`). Jede Person erhält ein Startpasswort, das sie danach selbst ändert. Danach in der Software unter Einstellungen › Mitarbeiter und Zugänge die Rechte vergeben.
+
+Rollen auf dem Server:
+
+| Rolle | Darf |
+|---|---|
+| admin | alles, auch Einstellungen, Vorlagen und Benutzer |
+| mitarbeiter | Daten lesen und bearbeiten, Mails senden, Fotos hochladen |
+| lesen | nur ansehen |
+
+## 3. E-Mail einrichten
+
+In `config.json` den Abschnitt `"mail"` ausfüllen und den Dienst danach neu starten (`sudo systemctl restart hausverwaltung`). In der Software unter Einstellungen den E-Mail-Modus auf **„Senden“** stellen.
+
+### Variante A: SMTP (fast jeder Anbieter)
+
+| Anbieter | host | port | secure |
+|---|---|---|---|
+| IONOS | smtp.ionos.de | 587 | false |
+| Strato | smtp.strato.de | 465 | true |
+| GMX | mail.gmx.net | 587 | false |
+| web.de | smtp.web.de | 587 | false |
+| T-Online | securesmtp.t-online.de | 465 | true |
+| Gmail (App-Passwort nötig) | smtp.gmail.com | 465 | true |
+| Microsoft 365 (wenn SMTP-AUTH freigeschaltet) | smtp.office365.com | 587 | false |
+
+`user` und `pass` sind die Zugangsdaten des Postfachs. Bei Gmail und GMX braucht man ein **App-Passwort** bzw. muss SMTP im Postfach erlauben. Der Server verschickt nur verschlüsselt (TLS / STARTTLS).
+
+Mit SMTP gibt es keine Entwürfe. Die Software sendet direkt; eine Kopie landet nicht automatisch im „Gesendet“-Ordner. Tipp: in `replyTo` die eigene Adresse eintragen oder sich selbst in BCC setzen.
+
+### Variante B: Outlook / Microsoft 365 (empfohlen bei Microsoft 365)
+
+Damit landen gesendete Mails im Ordner „Gesendet“, Entwürfe im Ordner „Entwürfe“ und Termine auf Wunsch direkt im Outlook-Kalender.
+
+1. Im Microsoft Entra Admin Center (entra.microsoft.com) unter **App-Registrierungen** › Neue Registrierung eine App anlegen, z. B. „Hausverwaltung-Server“.
+2. Unter **API-Berechtigungen** › Microsoft Graph › **Anwendungsberechtigungen** hinzufügen:
+   - `Mail.Send`
+   - `Mail.ReadWrite` (für Entwürfe)
+   - `Calendars.ReadWrite` (nur wenn Termine in Outlook eingetragen werden sollen)
+
+   Danach „Administratorzustimmung erteilen“ klicken.
+3. Unter **Zertifikate & Geheimnisse** einen geheimen Clientschlüssel erzeugen.
+4. Den Abschnitt `mail_beispiel_outlook_microsoft365` aus der Beispieldatei als `"mail"` übernehmen. Dort eintragen: Verzeichnis-ID (tenant), Anwendungs-ID (clientId), Geheimnis (clientSecret) und die Absenderadresse (from).
+5. Für Termine in Outlook zusätzlich `"calendar": { "graph": true }` setzen.
+
+Sicherheitstipp: Eine Anwendungsberechtigung darf grundsätzlich alle Postfächer der Firma nutzen. Mit einer „Application Access Policy“ (Exchange Online PowerShell, `New-ApplicationAccessPolicy`) lässt sie sich auf das eine Verwaltungspostfach beschränken.
+
+## 4. Kalender abonnieren (jedes Kalenderprogramm)
+
+Unter `…/benutzer` steht als Admin die **Kalender-Adresse** (`…/kalender/<geheimer-schlüssel>.ics`). So abonnierst du sie:
+
+- **Outlook**: Kalender hinzufügen › Aus dem Internet abonnieren
+- **Apple Kalender**: Ablage › Neues Kalenderabonnement
+- **Google Kalender**: Weitere Kalender › Per URL
+- **Thunderbird**: Neuer Kalender › Im Netzwerk
+
+Der Feed enthält alle offenen Fristen, Wiedervorlagen, Termine und Eigentümerversammlungen. Er wird stündlich aktualisiert, bei Google etwas seltener. Was in der Software unter „in den Kalender übertragen“ läuft, erscheint dort ebenfalls.
+
+## 5. Nächtliche Prüfung
+
+Jede Nacht (Einstellung `nightly`, Standard 03:00) läuft dasselbe wie beim Öffnen der Software:
+
+- Fristen-Tickets anlegen (Verjährung, Zahlungsverzug, § 548, ETV-Fristen, Heizungsprüfung, Wartungsverträge, Zinsbindung usw.)
+- die tägliche Fristen-Mail versenden, wenn sie in der Software eingeschaltet ist (Fristen › Fristen-Mail)
+- eine Sicherung schreiben: `server/data/backups/sicherung-JJJJ-MM-TT.json.gz`, die letzten 30 Tage
+
+Von Hand auslösen: unter `…/benutzer` › „Fristen jetzt prüfen“ oder auf dem Server mit `node server.js pruefen`.
+
+## 6. Sicherung
+
+- `server/data/docs` enthält alle Daten, als tägliche Kopie in `server/data/backups`.
+- `server/data/files` enthält Fotos, Videos und Belege. Diese Dateien sind **nicht** in der täglichen Sicherung, weil sie zu groß sind. Dafür beim Anbieter die **Server-Backups** bzw. Snapshots einschalten (Hetzner: 20 % Aufpreis), oder den Ordner regelmäßig auf ein anderes Speichersystem kopieren (z. B. `rclone` zu einer Hetzner Storage Box).
+- `server/data/audit.log` hält fest, wer wann was gespeichert, versendet oder gelöscht hat.
+
+## 7. Aktualisieren
+
+```bash
+cd /home/hv/hausverwaltung && sudo -u hv git pull && sudo systemctl restart hausverwaltung
+```
+
+Daten und `config.json` bleiben dabei erhalten (sie sind von git ausgeschlossen).
+
+## Befehle
+
+```
+node server.js                                           Server starten
+node server.js benutzer-anlegen <login> "<Name>" <rolle> Benutzer anlegen (gibt Startpasswort aus)
+node server.js passwort-neu <login>                      neues Passwort erzeugen
+node server.js benutzer-liste
+node server.js pruefen                                   Prüfung einmal ausführen
+node server.js sicherung                                 Sicherung jetzt schreiben
+```
+
+## Erster Test (lokal oder auf dem Server)
+
+1. `node server.js` starten und `http://127.0.0.1:8080` öffnen. Die Einrichtung durchspielen, dann „Leer starten“ wählen.
+2. Ein Objekt und einen Mietvertrag anlegen. In einem zweiten Browserfenster (anderer Benutzer) prüfen, ob die Änderung erscheint.
+3. Im Übergabeprotokoll ein Foto und ein kurzes Video hinzufügen und das PDF erzeugen.
+4. Fristen › Fristen-Mail: die eigene Adresse eintragen und „Jetzt senden“ klicken.
+5. `node server.js pruefen` ausführen. Die Ausgabe soll `"ok": true` zeigen.
+6. Die Kalender-Adresse in Outlook oder auf dem Handy abonnieren.
+
+## Technik in Kürze
+
+- `server.js`: HTTP-Server, Anmeldung (Passwörter mit scrypt), Rollen, Datenhaltung als JSON-Dateien, Live-Änderungen per Server-Sent Events, Dateiablage mit Range-Anfragen (Videos lassen sich spulen), SMTP- und Microsoft-Graph-Versand, ICS-Feed, Zeitplan
+- `core.js`: Datenspeicher, Kalender-Feed und der Kopflos-Betrieb. Für die nächtliche Prüfung führt der Server die App selbst ohne Bildschirm aus. So gelten dieselben Regeln wie im Browser, und die Prüflogik muss nicht doppelt gepflegt werden.
+- Die App erkennt den Server automatisch und speichert dann dort statt im Browser.
