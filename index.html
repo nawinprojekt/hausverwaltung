@@ -5480,6 +5480,167 @@ SU.Tickets=SU.Tickets||[];if(typeof SU.Tickets=='object'&&SU.Tickets.indexOf&&SU
 function mmAktiv(mvid){return L('mietmind').filter(function(x){return x.mvid==mvid&&(!x.bis||x.bis>=td())})}
 function mmProzent(mvid){return mmAktiv(mvid).reduce(function(s,x){return s+fnum(x.prozent)},0)}
 {var _xsoll0=xsoll;xsoll=function(art){if(art!='Miete')return _xsoll0(art);var m=S.sm||td().slice(0,7);var n=0;L('mv').filter(function(v){return !cob()||v.obj==cob()}).forEach(function(v){if(!v.beginn||v.beginn>m+'-31'||(v.ende&&v.ende<m+'-01'))return;var mp=mmProzent(v.id);var mk=fnum(v.miete)*(1-mp/100);var b=Math.round((mk+fnum(v.nk))*100)/100;if(b>0)n+=addSoll({obj:v.obj||'',einh:v.einh,name:v.mieter,art:'Miete',monat:m,betrag:b,mind:mp>0?mp+'%':''})});sv();R();mo('Sollstellung','<p>'+n+' Sollstellung(en) für '+esc(m)+' angelegt.'+(L('mietmind').length?' Aktive Mietminderungen wurden berücksichtigt.':'')+'</p>')}}
+/* ===================== NEBENKOSTENABRECHNUNG je Mieter ===================== */
+function nkKosten(obj,jahr){return L('buchungen').filter(function(b){return b.obj==obj&&(b.datum||'').startsWith(jahr)&&b.konto&&/betrieb|nebenk|muell|wasser|strom|versicher|hauswart|reinig|garten|aufzug|allgemein|grundsteuer|schornstein|kanal|niederschlag|strassenreinig|beleucht|fernseh|kabel|wartung/i.test(b.konto)}).reduce(function(acc,b){var k=b.konto;acc[k]=(acc[k]||0)+Math.abs(fnum(b.betrag));return acc},{})}
+function nkSchluessel(obj){var es=L('einheiten').filter(function(e){return e.obj==obj});var total={flaeche:0,mea:0,personen:0,einheiten:es.length};es.forEach(function(e){total.flaeche+=fnum(e.flaeche);total.mea+=fnum(e.mea);total.personen+=fnum(e.personen)||1});return{es:es,total:total}}
+function nkBerechnung(obj,jahr){
+ var kosten=nkKosten(obj,jahr),sk=nkSchluessel(obj),gesamt=0;
+ Object.values(kosten).forEach(function(v){gesamt+=v});
+ var mieter=L('mv').filter(function(m){return m.obj==obj&&m.mieter&&(!m.beginn||m.beginn<=jahr+'-12-31')&&(!m.ende||m.ende>=jahr+'-01-01')});
+ var rows=mieter.map(function(m){
+  var e=sk.es.find(function(x){return nm(x.einh)==nm(m.einh)})||{};
+  var fl=fnum(e.flaeche),mea=fnum(e.mea),pers=fnum(e.personen)||1;
+  var anteil=sk.total.flaeche>0?(fl/sk.total.flaeche):( sk.total.einheiten>0?1/sk.total.einheiten:0);
+  var koAnteil=Math.round(gesamt*anteil*100)/100;
+  var vz=0;L('soll').filter(function(s){return s.obj==obj&&s.name==m.mieter&&s.art=='Miete'&&(s.monat||'').startsWith(jahr)}).forEach(function(s){
+   var nkA=fnum(m.nk);vz+=nkA});
+  if(!vz)vz=fnum(m.nk)*12;
+  var saldo=Math.round((vz-koAnteil)*100)/100;
+  return{mieter:m.mieter,einh:m.einh,fl:fl,anteil:Math.round(anteil*10000)/100,kosten:koAnteil,vz:Math.round(vz*100)/100,saldo:saldo,mv:m}
+ });
+ return{kosten:kosten,gesamt:gesamt,rows:rows,schluessel:sk}}
+function nkAbrView(){
+ var obj=cob()||'';if(!obj){var os=L('objekte').map(function(o){return o.name});if(os.length)obj=os[0]}
+ S.nkj=S.nkj||String(new Date().getFullYear()-1);
+ var j=S.nkj;
+ if(!obj)return '<div class="card mu">Kein Objekt vorhanden.</div>';
+ var r=nkBerechnung(obj,j);
+ return '<div class="card"><h3>Nebenkostenabrechnung '+esc(j)+' – '+esc(obj)+'</h3>'+
+ '<div class="f"><select onchange="S.nko=this.value;R()">'+L('objekte').map(function(o){return '<option '+(o.name==obj?'selected':'')+'>'+esc(o.name)+'</option>'}).join('')+'</select>'+
+ '<input type="number" value="'+esc(j)+'" style="max-width:100px" onchange="S.nkj=this.value;R()"></div>'+
+ '<h4>Kostenarten (aus Buchungen mit BK-Konten)</h4>'+
+ tbl(['Konto','Betrag'],Object.keys(r.kosten).map(function(k){return '<tr><td>'+esc(k)+'</td><td>'+eur(r.kosten[k])+'</td></tr>'}))+
+ '<p><b>Gesamtkosten: '+eur(r.gesamt)+'</b> · Verteilung nach Wohnfläche'+(r.schluessel.total.flaeche?' ('+String(r.schluessel.total.flaeche).replace('.',',')+' m² gesamt)':' <span class="w">– keine Flächen hinterlegt!</span>')+'</p></div>'+
+ '<div class="card"><h3>Abrechnung je Mieter</h3>'+
+ tbl(['Mieter','Einheit','Fläche m²','Anteil %','Kosten','Vorauszahlung','Guthaben / Nachzahlung'],r.rows.map(function(x){
+  return '<tr><td>'+esc(x.mieter)+'</td><td>'+esc(x.einh)+'</td><td>'+String(x.fl).replace('.',',')+'</td><td>'+String(x.anteil).replace('.',',')+'</td><td>'+eur(x.kosten)+'</td><td>'+eur(x.vz)+'</td><td class="'+(x.saldo>=0?'ok':'w')+'">'+eur(x.saldo)+'</td></tr>'}))+
+ (r.rows.length?'<p><b>Summe Nachzahlungen: '+eur(r.rows.filter(function(x){return x.saldo<0}).reduce(function(a,x){return a+Math.abs(x.saldo)},0))+'</b> · <b>Summe Guthaben: '+eur(r.rows.filter(function(x){return x.saldo>0}).reduce(function(a,x){return a+x.saldo},0))+'</b></p>':'<p class="mu">Keine Mieter in diesem Zeitraum.</p>')+
+ '<div class="f"><button class="btn p" onclick="nkBriefe()">Abrechnungsschreiben erzeugen</button></div>'+
+ '<p class="mu">Grundlage sind die gebuchten Betriebskosten (Konten mit BK-Bezeichnung) und die Wohnfläche aus dem Verteilerschlüssel. Heizkosten werden separat über die Heizkostenabrechnung abgerechnet (§ 7 HeizkostenV). Die Vorauszahlung errechnet sich aus 12 × NK-Vorauszahlung im Mietvertrag.</p></div>'}
+function nkBriefe(){
+ var obj=cob()||S.nko||'',j=S.nkj||String(new Date().getFullYear()-1);
+ var r=nkBerechnung(obj,j);
+ if(!r.rows.length)return mo('Hinweis','Keine Mieter für die Abrechnung gefunden.');
+ var n=0;
+ r.rows.forEach(function(x){
+  var pos=Object.keys(r.kosten).map(function(k){return k+': '+eur(Math.round(r.kosten[k]*x.anteil/100*100)/100)}).join('\n');
+  var text=fillT(getVl('Betriebskostenabrechnung'),bv({Name:x.mieter,Objekt:obj,Einheit:x.einh,Jahr:j,Positionen:pos,Gesamtkosten:eur(x.kosten),Vorauszahlung:eur(x.vz),Ergebnis:x.saldo>=0?'Guthaben von '+eur(x.saldo):'Nachzahlung von '+eur(Math.abs(x.saldo)),Frist:dt(ad(td(),30))}));
+  dkMake({key:'nk|'+obj+'|'+j+'|'+x.mv.id,art:'Abrechnung',quelle:'Nebenkostenabrechnung',text:text});n++});
+ sv();R();mo('Nebenkostenabrechnung','<p>'+n+' Abrechnungsschreiben als Entwurf erzeugt (Büro › Schreiben).</p>')}
+DEFVL['Betriebskostenabrechnung']='Betreff: Betriebskostenabrechnung {{Jahr}} – {{Objekt}}, {{Einheit}}\n\nSehr geehrte/r {{Name}},\n\nnachfolgend die Abrechnung der Betriebskosten für das Jahr {{Jahr}}:\n\n{{Positionen}}\n\nGesamtkosten Ihres Anteils: {{Gesamtkosten}}\nGeleistete Vorauszahlungen: {{Vorauszahlung}}\n\nErgebnis: {{Ergebnis}}.\n\nBitte überweisen Sie eine Nachzahlung bis zum {{Frist}} auf das bekannte Konto. Ein Guthaben wird mit der nächsten Mietzahlung verrechnet.\n\nSie haben das Recht auf Belegeinsicht (§ 556 Abs. 3 BGB). Einwendungen gegen die Abrechnung können innerhalb von 12 Monaten nach Zugang geltend gemacht werden.\n\nMit freundlichen Grüßen\n{{Absender}}';
+if(typeof VKAT=='object')VKAT['Betriebskostenabrechnung']='Abrechnung';
+
+/* ===================== WIRTSCHAFTSPLAN Auto-Generierung ===================== */
+function wpGenerate(){
+ var obj=cob();if(!obj)return mo('Hinweis','Bitte ein Objekt wählen.');
+ var o=L('objekte').find(function(x){return x.name==obj});
+ if(!o||!isW(o))return mo('Hinweis','Wirtschaftsplan nur für WEG-Objekte.');
+ var j=String(new Date().getFullYear()),vj=String(new Date().getFullYear()-1);
+ var es=L('einheiten').filter(function(e){return e.obj==obj}),totalMea=es.reduce(function(a,e){return a+fnum(e.mea)},0);
+ if(!totalMea)return mo('Hinweis','Bitte MEA im Verteilerschlüssel eintragen.');
+ var istKosten={};
+ L('buchungen').filter(function(b){return b.obj==obj&&(b.datum||'').startsWith(vj)&&b.konto}).forEach(function(b){
+  var k=b.konto;istKosten[k]=(istKosten[k]||0)+Math.abs(fnum(b.betrag))});
+ var gesamt=0;Object.values(istKosten).forEach(function(v){gesamt+=v});
+ var rl=fnum(o.rl)||0;
+ var planGesamt=Math.round((gesamt*1.03+rl)*100)/100;
+ var id=uid();
+ L('wp').push({id:id,obj:obj,jahr:j,basis:vj,gesamt:m2(planGesamt),rl:m2(rl),kosten:JSON.stringify(istKosten),datum:td(),st:'Entwurf'});
+ var einzelplaene=es.map(function(e){
+  var anteil=fnum(e.mea)/totalMea;
+  var hg=Math.round(planGesamt*anteil/12*100)/100;
+  return{einh:e.einh,mea:fnum(e.mea),anteil:Math.round(anteil*10000)/100,jahresanteil:Math.round(planGesamt*anteil*100)/100,hg:hg}
+ });
+ sv();R();
+ mo('Wirtschaftsplan '+j+' – '+esc(obj),
+  '<h3>Gesamtwirtschaftsplan</h3>'+
+  '<p>Basis: Ist-Kosten '+esc(vj)+' ('+eur(gesamt)+') + 3 % Steigerung + Rücklage ('+eur(rl)+'/Jahr)</p>'+
+  tbl(['Konto','Ist '+vj,'Plan '+j],Object.keys(istKosten).map(function(k){return '<tr><td>'+esc(k)+'</td><td>'+eur(istKosten[k])+'</td><td>'+eur(Math.round(istKosten[k]*1.03*100)/100)+'</td></tr>'}).concat(['<tr><td><b>Erhaltungsrücklage</b></td><td></td><td><b>'+eur(rl)+'</b></td></tr>','<tr><td><b>Gesamt</b></td><td><b>'+eur(gesamt)+'</b></td><td><b>'+eur(planGesamt)+'</b></td></tr>']))+
+  '<h3>Einzelwirtschaftspläne</h3>'+
+  tbl(['Einheit','MEA','Anteil %','Jahresanteil','Hausgeld / Monat'],einzelplaene.map(function(x){return '<tr><td>'+esc(x.einh)+'</td><td>'+String(x.mea)+'</td><td>'+String(x.anteil).replace('.',',')+'</td><td>'+eur(x.jahresanteil)+'</td><td><b>'+eur(x.hg)+'</b></td></tr>'}))+
+  '<p class="mu">Grundlage: Ist-Kosten des Vorjahres mit 3 % Aufschlag für Preissteigerungen, verteilt nach MEA. Die Rücklage (Objekt › Stammdaten › Rücklage/Jahr) wird dazugerechnet. Sollstellung aktualisiert das Hausgeld automatisch. Beschluss in der ETV nötig.</p>')}
+OF.push({k:'rl',l:'Erhaltungsrücklage €/Jahr',t:'number'});
+
+/* ===================== RÜCKLAGENBERECHNUNG (Peters'sche Formel) ===================== */
+var PETERS_BT=[
+ {name:'Dach (Flachdach)',kosten:120,lz:25},{name:'Dach (Steildach)',kosten:180,lz:40},
+ {name:'Fassade / Putz',kosten:80,lz:30},{name:'Fenster',kosten:90,lz:30},
+ {name:'Heizungsanlage',kosten:60,lz:20},{name:'Aufzug',kosten:100,lz:25},
+ {name:'Sanitär (Steigleitungen)',kosten:50,lz:35},{name:'Elektroinstallation',kosten:40,lz:35},
+ {name:'Bodenbeläge (Gemeinschaftsflächen)',kosten:30,lz:15},{name:'Tiefgarage / Stellplätze',kosten:45,lz:30},
+ {name:'Außenanlagen',kosten:20,lz:20},{name:'Treppenhausanstrich',kosten:15,lz:10}];
+function rlCalc(obj){
+ var o=L('objekte').find(function(x){return x.name==obj});
+ if(!o)return null;
+ var alter=fnum(o.baujahr)?new Date().getFullYear()-fnum(o.baujahr):0;
+ var fl=L('einheiten').filter(function(e){return e.obj==obj}).reduce(function(a,e){return a+fnum(e.flaeche)},0)||fnum(o.fl)||500;
+ var bt=(D.rlbt&&D.rlbt[obj])?JSON.parse(D.rlbt[obj]):PETERS_BT.map(function(x){return{name:x.name,kosten:x.kosten,lz:x.lz,aktiv:true}});
+ var sum=0;
+ bt.forEach(function(x){
+  if(!x.aktiv){x.jrl=0;return}
+  var rest=Math.max(1,x.lz-Math.min(alter,x.lz-1));
+  var ek=fnum(x.kosten)*fl;
+  x.ek=ek;
+  x.jrl=Math.round(ek/rest*100)/100;
+  sum+=x.jrl});
+ return{bt:bt,fl:fl,alter:alter,sum:sum,monat:Math.round(sum/12*100)/100,obj:obj}}
+function rlSave(obj){
+ D.rlbt=D.rlbt||{};
+ var els=document.querySelectorAll('[data-rl]');
+ var bt=[];
+ els.forEach(function(el){
+  var d=JSON.parse(el.dataset.rl);
+  var inputs=el.querySelectorAll('input');
+  d.aktiv=inputs[0].checked;
+  d.kosten=inputs[1].value;
+  d.lz=inputs[2].value;
+  bt.push(d)});
+ D.rlbt[obj]=JSON.stringify(bt);sv();R()}
+function rlView(){
+ var obj=cob()||'';
+ if(!obj){var os=L('objekte').filter(isW);if(os.length)obj=os[0].name}
+ if(!obj)return '<div class="card mu">Kein WEG-Objekt vorhanden.</div>';
+ var r=rlCalc(obj);
+ if(!r)return '<div class="card mu">Objekt nicht gefunden.</div>';
+ var es=L('einheiten').filter(function(e){return e.obj==obj}),totalMea=es.reduce(function(a,e){return a+fnum(e.mea)},0);
+ return '<div class="card"><h3>Rücklagenberechnung (Peters\'sche Formel) – '+esc(obj)+'</h3>'+
+ '<div class="f"><select onchange="S.rlo=this.value;R()">'+L('objekte').filter(isW).map(function(o){return '<option '+(o.name==obj?'selected':'')+'>'+esc(o.name)+'</option>'}).join('')+'</select></div>'+
+ '<p>Gesamtfläche: '+String(r.fl).replace('.',',')+' m² · Gebäudealter: '+(r.alter||'unbekannt')+' Jahre'+(fnum(L('objekte').find(function(x){return x.name==obj}).baujahr)?'':' <span class="w">(Baujahr im Objekt eintragen!)</span>')+'</p>'+
+ tbl(['','Bauteil','Kosten €/m²','Lebensdauer (J.)','Erneuerungskosten','Jährl. Rücklage'],r.bt.map(function(x,i){
+  return '<tr data-rl=\''+esc(JSON.stringify({name:x.name,kosten:x.kosten,lz:x.lz,aktiv:x.aktiv}))+'\'>'+
+  '<td><input type="checkbox" '+(x.aktiv?'checked':'')+' onchange="rlSave(\''+esc(obj)+'\')" title="Aktiv"></td>'+
+  '<td>'+esc(x.name)+'</td>'+
+  '<td><input type="number" value="'+esc(x.kosten)+'" style="width:80px" onchange="rlSave(\''+esc(obj)+'\')" title="€/m²"></td>'+
+  '<td><input type="number" value="'+esc(x.lz)+'" style="width:60px" onchange="rlSave(\''+esc(obj)+'\')" title="Jahre"></td>'+
+  '<td>'+eur(x.ek||0)+'</td>'+
+  '<td><b>'+eur(x.jrl||0)+'</b></td></tr>'}))+
+ '<tr><td colspan="5" style="text-align:right"><b>Empfohlene Rücklage / Jahr</b></td><td><b>'+eur(r.sum)+'</b></td></tr>'+
+ '<tr><td colspan="5" style="text-align:right"><b>Empfohlene Rücklage / Monat</b></td><td><b>'+eur(r.monat)+'</b></td></tr></table></div>'+
+ (totalMea?'<div class="card"><h3>Rücklage je Einheit</h3>'+tbl(['Einheit','MEA','Anteil %','Rücklage / Monat'],es.map(function(e){var anteil=fnum(e.mea)/totalMea;return '<tr><td>'+esc(e.einh)+'</td><td>'+String(fnum(e.mea))+'</td><td>'+String(Math.round(anteil*10000)/100).replace('.',',')+'</td><td><b>'+eur(Math.round(r.monat*anteil*100)/100)+'</b></td></tr>'}))+
+ '<p><button class="btn p" onclick="rlApply(\''+esc(obj)+'\','+r.sum+')">Rücklage ins Objekt übernehmen ('+eur(r.sum)+'/Jahr)</button></p></div>':'')+
+ '<div class="card"><p class="mu" style="white-space:normal"><b>Peters\'sche Formel:</b> Jährliche Rücklage = Erneuerungskosten ÷ Restlebensdauer. Die Erneuerungskosten ergeben sich aus den Kosten je Quadratmeter (Richtwerte, anpassbar) × Gesamtfläche. Die Restlebensdauer berücksichtigt das Gebäudealter. Die Werte sind Richtwerte – die tatsächlichen Kosten hängen von Bauweise, Zustand und Region ab. Die Peters\'sche Formel ist eine anerkannte Methode, aber kein Gesetz; der BGH hat sie 2021 als Orientierung bestätigt. Ergänzend empfiehlt sich eine Zustandserfassung (Instandhaltungsplan).</p></div>'}
+function rlApply(obj,sum){
+ var o=L('objekte').find(function(x){return x.name==obj});
+ if(o){o.rl=String(Math.round(sum*100)/100);sv();R();mo('Rücklage übernommen','<p>'+eur(sum)+'/Jahr im Objekt „'+esc(obj)+'" eingetragen. Der Wirtschaftsplan verwendet diesen Wert.</p>')}}
+OF.push({k:'baujahr',l:'Baujahr',t:'number'});
+
+/* Einbau: Nebenkostenabrechnung als Sub-Tab unter Abrechnung */
+GR.Abrechnung=GR.Abrechnung||[];
+if(!GR.Abrechnung.some(function(e){return e[0]=='Nebenkostenabrechnung'}))GR.Abrechnung.push(['Nebenkostenabrechnung','NkAbrV',null]);
+XV.NkAbrV=function(){return nkAbrView()};
+
+/* Einbau: Wirtschaftsplan-Button im Objekt */
+{var _wpOld=XO.Wirtschaftsplan||null;
+XO.Wirtschaftsplan=function(o){
+ return '<div class="card"><h3>Wirtschaftsplan generieren</h3><div class="f"><button class="btn p" onclick="wpGenerate()">Wirtschaftsplan '+String(new Date().getFullYear())+' erzeugen</button></div><p class="mu">Erstellt den Gesamt- und Einzelwirtschaftsplan auf Basis der Vorjahreskosten + 3 % Steigerung + Erhaltungsrücklage. Beschluss in der ETV nötig.</p></div>'+
+ coll('wp',[{k:'jahr',l:'Jahr'},{k:'gesamt',l:'Gesamt €',t:'number'},{k:'rl',l:'Rücklage €',t:'number'},{k:'st',l:'Status',t:'select',o:function(){return ['Entwurf','beschlossen']}}],{flt:function(r){return r.obj==o.name},def:function(){return {obj:o.name,jahr:String(new Date().getFullYear()),st:'Entwurf'}}})}}
+
+/* Einbau: Rücklagenberechnung als Sub-Tab unter Abrechnung */
+if(!GR.Abrechnung.some(function(e){return e[0]=='Rücklagenberechnung'}))GR.Abrechnung.push(['Rücklagenberechnung','RlView',null]);
+XV.RlView=function(){return rlView()};
+
+Object.assign(SCH,{Abrechnung:(SCH.Abrechnung||'')+' Nebenkostenabrechnung: berechnet die Betriebskosten je Mieter aus den gebuchten Kosten, verteilt nach Wohnfläche, und erzeugt Abrechnungsschreiben. Rücklagenberechnung: Peters\'sche Formel für die empfohlene Erhaltungsrücklage je Bauteil.'});
+
 if(!D.seed1){D.seed1=1;L('objekte').push({id:uid(),name:'Musterstraße 1',art:'WEG',eig:'WEG Musterstraße 1'});['Max Mustermann','Max Musterfrau'].forEach(n=>L('zugaenge').push({id:uid(),name:n,rolle:'Eigentümer',obj:'Musterstraße 1'}));sv()}
 R();
 </script></body></html>
