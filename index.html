@@ -137,7 +137,7 @@ function objekte(){const f=S.f,O=L('objekte'),u=k=>[...new Set(O.map(o=>o[k]).fi
 const l=O.filter(o=>(!f.q||(o.name+' '+o.eig).toLowerCase().includes(f.q.toLowerCase()))&&['art','vw','bh','sb','jahr'].every(k=>!f[k]||o[k]==f[k])&&(!f.hw||o.stamm==f.hw||L('einsaetze').some(e=>e.obj==o.name&&e.hw==f.hw)));
 return `<div class="f"><input placeholder="Suchen (Enter)…" value="${esc(f.q||'')}" onchange="S.f.q=this.value;R()">${sel('art','Verwaltungsart',AR)}${sel('vw','Verwalter',u('vw'))}${sel('bh','Buchhalter',u('bh'))}${sel('sb','Sachbearbeiter',u('sb'))}${sel('jahr','Abrechnungsjahr',u('jahr'))}${sel('hw','Handwerker',hw())}</div>`+coll('objekte',OF,{flt:o=>l.includes(o),open:'oo',def:()=>({}),x:[['',r=>r.vorl?'<span class="w">vorläufig – Daten fehlen</span>':'']]}).replace(/<th>(IBAN Objekt|Stammhandwerker|Eigentümer)<\/th>/g,'<th>$1</th>')}
 function oo(id){S.o=id;S.ot='Stammdaten';R()}
-function objekt(){const o=L('objekte').find(x=>x.id==S.o),weg=(o.art||'').startsWith('WEG'),tb=['Stammdaten','Technische Anlagen','Buchhaltung','Verteilerschlüssel','Unterlagen',weg?'Eigentümer':'Mieter','Schwarzes Brett','Rundschreiben'].concat(weg?['ETV']:[]).concat(typeof mhTab=='function'&&mhTab(o)?['Mieterhöhung']:[]).concat(['Zahlungsverkehr','Versicherungen','Zähler','Heizkosten','Hausmeister','Schlüssel']).concat(weg?['Wirtschaftsplan']:[]),df=()=>({obj:o.name});let c='';
+function objekt(){const o=L('objekte').find(x=>x.id==S.o),weg=(o.art||'').startsWith('WEG'),tb=['Stammdaten','Technische Anlagen','Buchhaltung','Verteilerschlüssel','Unterlagen',weg?'Eigentümer':'Mieter','Schwarzes Brett','Rundschreiben'].concat(weg?['ETV']:[]).concat(typeof mhTab=='function'&&mhTab(o)?['Mieterhöhung']:[]).concat(['Zahlungsverkehr','Versicherungen','Zähler','Heizkosten','Hausmeister','Schlüssel']).concat(weg?['Wirtschaftsplan','Vermögensbericht']:[]),df=()=>({obj:o.name});let c='';
 if(S.ot=='Stammdaten')c=`<div class="card"><p class="mu">${S.unl[o.id]?'🔓 Eigentümer entsperrt':'🔒 Eigentümer gesperrt'} <button class="btn" onclick="lk('${o.id}')">${S.unl[o.id]?'Sperren':'Entsperren'}</button></p>${o.vorl?`<p class="w">Vorläufig angelegt – Verwaltungsdaten ergänzen, dann <button class="btn" onclick="upd('objekte','${o.id}','vorl',0);R()">Als vollständig markieren</button></p>`:''}${OF.map(f=>`<p><label>${f.l}<br>${f.t=='select'?`<select onchange="upd('objekte','${o.id}','${f.k}',this.value)"><option></option>${f.o().map(x=>`<option ${x==o[f.k]?'selected':''}>${esc(x)}</option>`).join('')}</select>`:`<input type="${f.t||'text'}" value="${esc(o[f.k])}" ${f.k=='eig'&&!S.unl[o.id]?'disabled title="gesperrt"':''} onchange="upd('objekte','${o.id}','${f.k}',this.value)">`}</label></p>`).join('')}</div>`;
 if(S.ot=='Technische Anlagen')c=coll('anlagen',[{k:'anl',l:'Anlage (z. B. Aufzug, TG-Tor)'},{k:'int',l:'Intervall (Monate)',t:'number'},{k:'letzt',l:'Letzte Wartung',t:'date'},{k:'vertrag',l:'Wartungsvertrag'},{k:'firma',l:'Firma',t:'select',o:hw},{k:'etage',l:'Etage (3D)',t:'select',o:()=>L('etagen').filter(e=>e.obj==cob()).map(e=>e.name)},{k:'px',l:'X (m)',t:'number'},{k:'pz',l:'Z (m)',t:'number'}],{flt:r=>r.obj==o.name,def:df,x:[['Nächste Wartung',r=>{if(!r.letzt||!r.int)return'';const d=new Date(r.letzt);d.setMonth(d.getMonth()+ +r.int);return `<span class="${days(d)<60?'w':''}">${dt(d)}</span>`}]]})+m3card(o)+coll('modell',[{k:'bez',l:'3D-Modell Bezeichnung'},{k:'url',l:'Link (https://…)',t:'link'}],{flt:r=>r.obj==o.name,def:df,note:'3D-Modelle werden als Link zu Ihrem Anbieter (z. B. Matterport) hinterlegt.'});
 if(S.ot=='Buchhaltung'){const b=L('buchungen').filter(r=>r.obj==o.name),sm={};b.forEach(r=>sm[r.konto||'ohne Konto']=(sm[r.konto||'ohne Konto']||0)+(+r.betrag||0));
@@ -5640,6 +5640,394 @@ if(!GR.Abrechnung.some(function(e){return e[0]=='Rücklagenberechnung'}))GR.Abre
 XV.RlView=function(){return rlView()};
 
 Object.assign(SCH,{Abrechnung:(SCH.Abrechnung||'')+' Nebenkostenabrechnung: berechnet die Betriebskosten je Mieter aus den gebuchten Kosten, verteilt nach Wohnfläche, und erzeugt Abrechnungsschreiben. Rücklagenberechnung: Peters\'sche Formel für die empfohlene Erhaltungsrücklage je Bauteil.'});
+
+/* ==================== 1. NK-ABRECHNUNG WORKFLOW ==================== */
+/* Status-Workflow: Entwurf → beschlossen → abgerechnet */
+function nkStatus(obj,jahr){return (D.nkst&&D.nkst[obj+'|'+jahr])||'Entwurf'}
+function nkSetStatus(obj,jahr,st){D.nkst=D.nkst||{};D.nkst[obj+'|'+jahr]=st;sv();R()}
+
+/* Sollstellungen aus NK-Abrechnung erzeugen */
+function nkSoll(obj,jahr){
+ var r=nkBerechnung(obj,jahr);
+ if(!r.rows.length)return mo('Hinweis','Keine Mieter für Sollstellungen gefunden.');
+ var monat=td().slice(0,7),n=0;
+ r.rows.forEach(function(x){
+  if(Math.abs(x.saldo)<0.01)return;
+  var art=x.saldo<0?'NK-Nachzahlung':'NK-Guthaben';
+  var betrag=Math.abs(x.saldo);
+  if(!L('soll').some(function(s){return s.obj==obj&&s.name==x.mieter&&s.art==art&&(s.monat||'').startsWith(jahr)})){
+   L('soll').push({id:uid(),obj:obj,einh:x.einh,name:x.mieter,art:art,monat:monat,betrag:x.saldo<0?betrag:(-betrag),faellig:dt(ad(td(),30)),bez:'NK-Abrechnung '+jahr,stufe:0});n++}
+ });
+ sv();R();mo('NK-Sollstellungen','<p>'+n+' Sollstellung(en) erzeugt (Nachzahlungen als Forderung, Guthaben als Gutschrift). Siehe Mieten & Bank › Sollstellung.</p>')}
+
+/* Überweisungen für Guthaben erzeugen */
+function nkAuszahlung(obj,jahr){
+ var r=nkBerechnung(obj,jahr);
+ var guthaben=r.rows.filter(function(x){return x.saldo>0.01});
+ if(!guthaben.length)return mo('Hinweis','Keine Guthaben zum Auszahlen.');
+ var n=0;
+ guthaben.forEach(function(x){
+  var key='nkaz|'+obj+'|'+jahr+'|'+x.mieter;
+  if(!L('rechnungen').some(function(r){return r.ref==key})){
+   var z=L('zugaenge').find(function(z){return z.name==x.mieter&&z.obj==obj});
+   L('rechnungen').push({id:uid(),ref:key,obj:obj,lief:x.mieter,text:'NK-Guthaben '+jahr+' – '+x.einh,betrag:m2(x.saldo),datum:td(),status:'Freigegeben',iban:(z&&z.iban)||''});n++}
+ });
+ sv();R();mo('NK-Auszahlungen','<p>'+n+' Überweisungsauftrag/-aufträge angelegt (Status: Freigegeben). Du findest sie unter Mieten & Bank › Überweisungen. Erstelle dort die SEPA-Datei.</p>')}
+
+/* NK-Vorauszahlung anpassen */
+function nkAnpassung(obj,jahr){
+ var r=nkBerechnung(obj,jahr);
+ if(!r.rows.length)return mo('Hinweis','Keine Mieter gefunden.');
+ var html='<h3>Vorschlag NK-Vorauszahlung</h3>'+tbl(['Mieter','Einheit','Ist-Kosten/Monat','Bisherige VZ/Monat','Vorschlag (+10 % Puffer)','Differenz'],
+  r.rows.map(function(x){
+   var istMonat=Math.round(x.kosten/12*100)/100;
+   var vzMonat=Math.round(x.vz/12*100)/100;
+   var vorschlag=Math.round(istMonat*1.1*100)/100;
+   var diff=Math.round((vorschlag-vzMonat)*100)/100;
+   return '<tr><td>'+esc(x.mieter)+'</td><td>'+esc(x.einh)+'</td><td>'+eur(istMonat)+'</td><td>'+eur(vzMonat)+'</td><td><b>'+eur(vorschlag)+'</b></td><td class="'+(diff>0?'w':'ok')+'">'+eur(diff)+'</td></tr>'}))+
+  '<p><button class="btn p" onclick="nkAnpApply(\''+esc(obj)+'\',\''+esc(jahr)+'\')">Vorauszahlungen im Mietvertrag aktualisieren</button></p>'+
+  '<p class="mu">Die Anpassung erfolgt mit 10 % Aufschlag auf die tatsächlichen Kosten. Eine Anpassung der NK-Vorauszahlung ist nach § 560 BGB bei jeder Abrechnung möglich.</p>';
+ mo('NK-Vorauszahlung anpassen – '+esc(obj),html)}
+function nkAnpApply(obj,jahr){
+ var r=nkBerechnung(obj,jahr);
+ var n=0;
+ r.rows.forEach(function(x){
+  var istMonat=Math.round(x.kosten/12*110)/100;
+  var mv=L('mv').find(function(m){return m.obj==obj&&m.mieter==x.mieter&&(!m.ende||m.ende>=td())});
+  if(mv){mv.nk=String(istMonat);n++}
+ });
+ sv();R();mo('Angepasst','<p>'+n+' Mietvertrag/-verträge aktualisiert.</p>')}
+
+/* Erweiterte nkAbrView mit Workflow-Buttons */
+{var _nkOld=XV.NkAbrV;
+XV.NkAbrV=function(){
+ var obj=cob()||'';if(!obj){var os=L('objekte').map(function(o){return o.name});if(os.length)obj=os[0]}
+ var j=S.nkj||String(new Date().getFullYear()-1);
+ var st=nkStatus(obj,j);
+ var base=_nkOld();
+ var workflow='<div class="card"><h3>Workflow</h3>'+
+  '<p>Status: <b>'+esc(st)+'</b></p>'+
+  '<div class="f">'+
+  (st=='Entwurf'?'<button class="btn p" onclick="nkSetStatus(\''+esc(obj)+'\',\''+esc(j)+'\',\'beschlossen\')">Als beschlossen markieren</button>':'')+
+  (st=='beschlossen'?'<button class="btn p" onclick="nkSoll(\''+esc(obj)+'\',\''+esc(j)+'\');nkAuszahlung(\''+esc(obj)+'\',\''+esc(j)+'\');nkSetStatus(\''+esc(obj)+'\',\''+esc(j)+'\',\'abgerechnet\')">Sollstellungen + Auszahlungen erzeugen</button>':'')+
+  ' <button class="btn" onclick="nkAnpassung(\''+esc(obj)+'\',\''+esc(j)+'\')">NK-Vorauszahlung anpassen</button>'+
+  '</div>'+
+  '<p class="mu">Entwurf → nach Beschluss in der ETV als „beschlossen" markieren → dann Sollstellungen (Nachzahlung/Guthaben) und Überweisungsaufträge (Guthaben-Auszahlung) erzeugen.</p></div>';
+ return base+workflow}}
+
+/* ==================== 2. KAUTIONSABRECHNUNG BEI AUSZUG ==================== */
+function kautAbr(mvid){
+ var m=L('mv').find(function(x){return x.id==mvid});
+ if(!m)return mo('Hinweis','Mietvertrag nicht gefunden.');
+ var kaution=fnum(m.kaution),zinsen=KZ(m),gesamt=kaution+zinsen;
+ var abzuege=[];
+ /* offene Forderungen */
+ L('soll').filter(function(s){return s.obj==m.obj&&s.name==m.mieter}).forEach(function(s){
+  var offen=sOpen?sOpen(s):fnum(s.betrag);
+  if(offen>0.01)abzuege.push({grund:'Offene Forderung: '+(s.art||'')+(s.monat?' '+s.monat:''),betrag:offen})});
+ /* Schäden */
+ L('schaeden').filter(function(s){return s.obj==m.obj&&(s.einh==m.einh||!s.einh)&&s.mieter==m.mieter&&fnum(s.kosten)>0}).forEach(function(s){
+  abzuege.push({grund:'Schaden: '+(s.beschr||s.text||''),betrag:fnum(s.kosten)})});
+ var sumAbzug=abzuege.reduce(function(a,x){return a+x.betrag},0);
+ var auszahlung=Math.round((gesamt-sumAbzug)*100)/100;
+ var kbank=m.kbank||'(nicht dokumentiert)';
+ var html='<h3>Kautionsabrechnung – '+esc(m.mieter)+'</h3>'+
+  '<p>Objekt: '+esc(m.obj)+' · Einheit: '+esc(m.einh)+'</p>'+
+  '<table><tr><td>Kaution</td><td>'+eur(kaution)+'</td></tr>'+
+  '<tr><td>Zinsen (geschätzt)</td><td>'+eur(zinsen)+'</td></tr>'+
+  '<tr><td><b>Summe</b></td><td><b>'+eur(gesamt)+'</b></td></tr></table>'+
+  (abzuege.length?'<h4>Abzüge</h4><table>'+abzuege.map(function(a){return '<tr><td>'+esc(a.grund)+'</td><td>-'+eur(a.betrag)+'</td></tr>'}).join('')+'</table>':'')+
+  '<p><b>Auszahlungsbetrag: '+eur(Math.max(0,auszahlung))+'</b></p>'+
+  (auszahlung<0?'<p class="w">Der Mieter schuldet noch '+eur(Math.abs(auszahlung))+'.</p>':'')+
+  '<p>Kautionskonto: '+esc(kbank)+'</p>'+
+  '<div class="f"><button class="btn p" onclick="kautBrief(\''+esc(mvid)+'\','+auszahlung+')">Abrechnungsschreiben erzeugen</button>'+
+  (auszahlung>0?' <button class="btn" onclick="kautUew(\''+esc(mvid)+'\','+auszahlung+')">Überweisung anlegen</button>':'')+
+  '</div>'+
+  '<p class="mu">Die Kaution muss innerhalb einer angemessenen Frist (3–6 Monate) nach Mietende abgerechnet werden. Der Vermieter darf einen angemessenen Teil für noch nicht abgerechnete Betriebskosten einbehalten.</p>';
+ mo('Kautionsabrechnung',html)}
+function kautBrief(mvid,betrag){
+ var m=L('mv').find(function(x){return x.id==mvid});
+ var text=fillT(getVl('Kautionsabrechnung'),bv({Name:m.mieter,Objekt:m.obj,Einheit:m.einh,Kaution:eur(fnum(m.kaution)),Zinsen:eur(KZ(m)),Auszahlung:eur(Math.max(0,betrag)),Frist:dt(ad(td(),30))}));
+ dkMake({key:'kaut|'+mvid,art:'Kaution',quelle:'Kautionsabrechnung',text:text});
+ sv();R();mo('Kautionsabrechnung','<p>Abrechnungsschreiben als Entwurf erzeugt (Büro › Schreiben).</p>')}
+function kautUew(mvid,betrag){
+ var m=L('mv').find(function(x){return x.id==mvid});
+ var z=L('zugaenge').find(function(z){return z.name==m.mieter&&z.obj==m.obj});
+ L('rechnungen').push({id:uid(),ref:'kaut|'+mvid,obj:m.obj,lief:m.mieter,text:'Kautionsrückzahlung – '+m.einh,betrag:m2(betrag),datum:td(),status:'Freigegeben',iban:(z&&z.iban)||''});
+ sv();R();mo('Kaution','<p>Überweisungsauftrag angelegt (Mieten & Bank › Überweisungen).</p>')}
+DEFVL['Kautionsabrechnung']='Betreff: Abrechnung der Mietkaution – {{Objekt}}, {{Einheit}}\n\nSehr geehrte/r {{Name}},\n\nnachfolgend die Abrechnung der von Ihnen geleisteten Mietkaution:\n\nKaution: {{Kaution}}\nZinsen: {{Zinsen}}\nAuszahlungsbetrag: {{Auszahlung}}\n\nDer Betrag wird bis zum {{Frist}} auf Ihr Konto überwiesen.\n\nMit freundlichen Grüßen\n{{Absender}}';
+if(typeof VKAT=='object')VKAT['Kautionsabrechnung']='Kaution';
+
+/* Kautionsabrechnung als Aktion in der Kaution-Ansicht einbinden */
+{var _kaOld=XV.Kaution||null;
+XV.Kaution=function(s){
+ var base=_kaOld?_kaOld(s):kaView();
+ var mvEnde=L('mv').filter(function(m){return m.ende&&fnum(m.kaution)>0&&!m.krueck});
+ if(mvEnde.length){
+  base+='<div class="card"><h3>Kautionsabrechnungen fällig</h3>'+
+  tbl(['Mieter','Objekt','Mietende','Kaution','Aktion'],mvEnde.map(function(m){
+   return '<tr><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td>'+dt(m.ende)+'</td><td>'+eur(fnum(m.kaution))+'</td><td><button class="btn" onclick="kautAbr(\''+esc(m.id)+'\')">Abrechnen</button></td></tr>'}))+
+  '</div>'}
+ return base}}
+
+/* ==================== 3. §35a-BESCHEINIGUNG ==================== */
+function p35a(obj,jahr){
+ var kosten=nkKosten(obj,jahr),sk=nkSchluessel(obj);
+ var hdn=['hauswart','reinig','garten','aufzug','schornstein','wartung','treppenhausreinig','winterdienst'];
+ var hwl=['handwerk','reparat','instandhalt','installat','maler','sanitär','elektr','dach','klempner','tischler'];
+ var hdnSum=0,hwlSum=0;
+ Object.keys(kosten).forEach(function(k){
+  var kl=k.toLowerCase();
+  if(hdn.some(function(h){return kl.indexOf(h)>=0}))hdnSum+=kosten[k];
+  else if(hwl.some(function(h){return kl.indexOf(h)>=0}))hwlSum+=kosten[k]});
+ var mieter=L('mv').filter(function(m){return m.obj==obj&&m.mieter&&(!m.beginn||m.beginn<=jahr+'-12-31')&&(!m.ende||m.ende>=jahr+'-01-01')});
+ var n=0;
+ mieter.forEach(function(m){
+  var e=sk.es.find(function(x){return nm(x.einh)==nm(m.einh)})||{};
+  var anteil=sk.total.flaeche>0?(fnum(e.flaeche)/sk.total.flaeche):(sk.total.einheiten>0?1/sk.total.einheiten:0);
+  var hdnA=Math.round(hdnSum*anteil*100)/100;
+  var hwlA=Math.round(hwlSum*anteil*100)/100;
+  var text=fillT(getVl('35a-Bescheinigung'),bv({Name:m.mieter,Objekt:obj,Einheit:m.einh,Jahr:jahr,
+   HdnBetrag:eur(hdnA),HwlBetrag:eur(hwlA),Gesamt:eur(hdnA+hwlA),Anteil:String(Math.round(anteil*10000)/100).replace('.',',')}));
+  dkMake({key:'35a|'+obj+'|'+jahr+'|'+m.id,art:'Bescheinigung',quelle:'§35a-Bescheinigung',text:text});n++});
+ sv();R();mo('§ 35a-Bescheinigungen','<p>'+n+' Bescheinigung(en) als Entwurf erzeugt (Büro › Schreiben).</p><p class="mu">§ 35a EStG: haushaltsnahe Beschäftigungsverhältnisse (20 %, max. 4.000 €/Jahr) und Handwerkerleistungen (20 %, max. 1.200 €/Jahr). Nur Arbeitskosten, nicht Material.</p>')}
+DEFVL['35a-Bescheinigung']='Betreff: Bescheinigung nach § 35a EStG für das Jahr {{Jahr}}\n\n{{Name}}\n{{Objekt}}, {{Einheit}}\n\nIhr Anteil ({{Anteil}} %) an den abzugsfähigen Aufwendungen:\n\n1. Haushaltsnahe Dienstleistungen (§ 35a Abs. 2 Satz 1 EStG)\n   z. B. Hausreinigung, Gartenpflege, Winterdienst, Hausmeister\n   Ihr Anteil: {{HdnBetrag}}\n\n2. Handwerkerleistungen (§ 35a Abs. 3 EStG)\n   z. B. Wartung Heizung, Reparaturen, Schornsteinfeger\n   Ihr Anteil: {{HwlBetrag}}\n\nGesamtbetrag: {{Gesamt}}\n\nDie Beträge enthalten ausschließlich Arbeits-, Fahrt- und Maschinenkosten (ohne Material). Bitte legen Sie diese Bescheinigung Ihrer Einkommensteuererklärung bei.\n\nDatum: {{Datum}}\n{{Absender}}';
+if(typeof VKAT=='object')VKAT['35a-Bescheinigung']='Steuer';
+
+/* ==================== 4. CO2-KOSTENAUFTEILUNG (CO2KostAufG) ==================== */
+var CO2_STUFEN=[
+ {von:0,bis:12,mieter:100,verm:0},{von:12,bis:17,mieter:90,verm:10},
+ {von:17,bis:22,mieter:80,verm:20},{von:22,bis:27,mieter:70,verm:30},
+ {von:27,bis:32,mieter:60,verm:40},{von:32,bis:37,mieter:50,verm:50},
+ {von:37,bis:42,mieter:40,verm:60},{von:42,bis:47,mieter:30,verm:70},
+ {von:47,bis:52,mieter:20,verm:80},{von:52,bis:Infinity,mieter:5,verm:95}];
+OF.push({k:'co2klasse',l:'CO2-Klasse (kg CO2/m²/a)',t:'number'});
+function co2Stufe(kgm2){
+ for(var i=0;i<CO2_STUFEN.length;i++){if(kgm2<CO2_STUFEN[i].bis)return CO2_STUFEN[i]}
+ return CO2_STUFEN[CO2_STUFEN.length-1]}
+function co2View(){
+ var obj=cob()||'';if(!obj){var os=L('objekte').map(function(o){return o.name});if(os.length)obj=os[0]}
+ S.co2j=S.co2j||String(new Date().getFullYear()-1);
+ var o=L('objekte').find(function(x){return x.name==obj});
+ var kgm2=fnum(o&&o.co2klasse)||0;
+ var stufe=co2Stufe(kgm2);
+ var hkGesamt=0;
+ L('buchungen').filter(function(b){return b.obj==obj&&(b.datum||'').startsWith(S.co2j)&&b.konto&&/heiz|gas|öl|fernwärme|pellet|brennstoff/i.test(b.konto)}).forEach(function(b){hkGesamt+=Math.abs(fnum(b.betrag))});
+ var co2Kosten=0;
+ L('buchungen').filter(function(b){return b.obj==obj&&(b.datum||'').startsWith(S.co2j)&&b.konto&&/co2|kohlendioxid|emissionshandel|brennstoffemission/i.test(b.konto)}).forEach(function(b){co2Kosten+=Math.abs(fnum(b.betrag))});
+ var mieterAnteil=Math.round(co2Kosten*stufe.mieter/100*100)/100;
+ var vermAnteil=Math.round(co2Kosten*stufe.verm/100*100)/100;
+ return '<div class="card"><h3>CO2-Kostenaufteilung '+esc(S.co2j)+' – '+esc(obj)+'</h3>'+
+ '<div class="f"><select onchange="S.co2o=this.value;R()">'+L('objekte').map(function(x){return '<option '+(x.name==obj?'selected':'')+'>'+esc(x.name)+'</option>'}).join('')+'</select>'+
+ '<input type="number" value="'+esc(S.co2j)+'" style="max-width:100px" onchange="S.co2j=this.value;R()"></div>'+
+ '<table><tr><td>CO2-Ausstoß</td><td><b>'+String(kgm2).replace('.',',')+' kg CO2/m²/a</b>'+(kgm2?'':' <span class="w">(im Objekt eintragen!)</span>')+'</td></tr>'+
+ '<tr><td>Stufe</td><td>Mieter '+stufe.mieter+' % / Vermieter '+stufe.verm+' %</td></tr>'+
+ '<tr><td>Heizkosten gesamt</td><td>'+eur(hkGesamt)+'</td></tr>'+
+ '<tr><td>CO2-Kosten (aus Buchungen)</td><td>'+eur(co2Kosten)+(co2Kosten?'':' <span class="w">(Buche die CO2-Kosten auf ein Konto mit „CO2" im Namen)</span>')+'</td></tr>'+
+ '<tr><td>davon Mieter</td><td><b>'+eur(mieterAnteil)+'</b></td></tr>'+
+ '<tr><td>davon Vermieter</td><td><b>'+eur(vermAnteil)+'</b></td></tr></table>'+
+ '</div>'+
+ '<div class="card"><h3>Stufenmodell (CO2KostAufG)</h3>'+
+ tbl(['kg CO2/m²/a','Mieter','Vermieter'],CO2_STUFEN.map(function(s){
+  var aktiv=kgm2>=s.von&&kgm2<s.bis;
+  return '<tr'+(aktiv?' class="on"':'')+'><td>'+(s.bis==Infinity?'ab '+s.von:s.von+' – '+s.bis)+'</td><td>'+s.mieter+' %</td><td>'+s.verm+' %</td></tr>'}))+
+ '<p class="mu">Seit 1.1.2023 teilen Mieter und Vermieter die CO2-Kosten nach dem Stufenmodell des CO2KostAufG. Die Einstufung richtet sich nach dem spezifischen CO2-Ausstoß des Gebäudes (kg CO2/m²/a). Den Wert trägst du im Objekt unter Stammdaten ein (aus dem Energieausweis oder der Heizkostenabrechnung).</p></div>'}
+
+/* ==================== 5. SEPA-LASTSCHRIFTDATEI FÜR SOLLSTELLUNGEN ==================== */
+function nkLastschrift(obj,jahr){
+ var r=nkBerechnung(obj,jahr);
+ var nachz=r.rows.filter(function(x){return x.saldo<-0.01});
+ if(!nachz.length)return mo('Hinweis','Keine Nachzahlungen zum Einziehen.');
+ mo('NK-Lastschriften','<p>'+nachz.length+' Nachzahlung(en) gefunden. Die Sollstellungen wurden bereits erzeugt – gehe zu <b>Mieten & Bank › Lastschriften</b>, um die SEPA-Lastschriftdatei zu erstellen.</p><p class="mu">Voraussetzung: gültiges SEPA-Mandat je Mieter (Mieten & Bank › Mandate).</p>')}
+
+/* ==================== 6. VERMÖGENSBERICHT WEG ==================== */
+function vbGen(obj){
+ var o=L('objekte').find(function(x){return x.name==obj});
+ if(!o||!isW(o))return mo('Hinweis','Vermögensbericht nur für WEG-Objekte.');
+ var j=String(new Date().getFullYear()-1);
+ var rl=fnum(o.rl)||0;
+ var rlGesamt=0;
+ L('buchungen').filter(function(b){return b.obj==obj&&b.konto&&/rücklage|ruecklage|erhaltung|instandhalt/i.test(b.konto)}).forEach(function(b){rlGesamt+=fnum(b.betrag)});
+ var bankSaldo=0;
+ L('buchungen').filter(function(b){return b.obj==obj}).forEach(function(b){bankSaldo+=fnum(b.betrag)});
+ var forderungen=0;
+ L('soll').filter(function(s){return s.obj==obj&&fnum(s.betrag)>0}).forEach(function(s){
+  var offen=sOpen?sOpen(s):fnum(s.betrag);
+  if(offen>0.01)forderungen+=offen});
+ var verbindl=0;
+ L('rechnungen').filter(function(r){return r.obj==obj&&r.status!='Bezahlt'}).forEach(function(r){verbindl+=fnum(r.betrag)});
+ var vermoegen=bankSaldo+forderungen-verbindl;
+ var es=L('einheiten').filter(function(e){return e.obj==obj}),totalMea=es.reduce(function(a,e){return a+fnum(e.mea)},0);
+ mo('Vermögensbericht – '+esc(obj),
+  '<h3>Vermögensbericht der WEG '+esc(obj)+'</h3>'+
+  '<p>Stichtag: '+dt(td())+'</p>'+
+  '<h4>Aktiva</h4>'+
+  '<table><tr><td>Bankguthaben (Saldo Buchungen)</td><td>'+eur(bankSaldo)+'</td></tr>'+
+  '<tr><td>Offene Forderungen (Hausgeld etc.)</td><td>'+eur(forderungen)+'</td></tr>'+
+  '<tr><td><b>Summe Aktiva</b></td><td><b>'+eur(bankSaldo+forderungen)+'</b></td></tr></table>'+
+  '<h4>Passiva</h4>'+
+  '<table><tr><td>Offene Verbindlichkeiten (Rechnungen)</td><td>'+eur(verbindl)+'</td></tr></table>'+
+  '<h4>Erhaltungsrücklage</h4>'+
+  '<table><tr><td>Soll laut Wirtschaftsplan (€/Jahr)</td><td>'+eur(rl)+'</td></tr>'+
+  '<tr><td>Ist (Summe Rücklagen-Buchungen)</td><td>'+eur(rlGesamt)+'</td></tr></table>'+
+  '<h4>Reinvermögen</h4>'+
+  '<table><tr><td><b>Vermögen der WEG</b></td><td><b>'+eur(vermoegen)+'</b></td></tr></table>'+
+  (totalMea?'<h4>Je Einheit (nach MEA)</h4>'+tbl(['Einheit','MEA','Anteil am Vermögen'],es.map(function(e){var anteil=fnum(e.mea)/totalMea;return '<tr><td>'+esc(e.einh)+'</td><td>'+String(fnum(e.mea))+'</td><td>'+eur(Math.round(vermoegen*anteil*100)/100)+'</td></tr>'}))+
+  '<p class="mu">Pflicht seit WEG-Reform 2020 (§ 28 Abs. 4 WEG). Der Vermögensbericht wird zusammen mit der Jahresabrechnung auf der Eigentümerversammlung vorgelegt.</p>':'')+
+  '<p><button class="btn p" onclick="vbBrief(\''+esc(obj)+'\')">Als Entwurf speichern</button></p>')}
+function vbBrief(obj){
+ var text='Vermögensbericht der WEG '+obj+'\nStichtag: '+dt(td())+'\n\nDer Vermögensbericht wird in der Eigentümerversammlung vorgelegt (§ 28 Abs. 4 WEG).\n\nErstellt am '+dt(td())+' durch die Hausverwaltung.';
+ dkMake({key:'vb|'+obj+'|'+td(),art:'Bericht',quelle:'Vermögensbericht',text:text});
+ sv();R();mo('Vermögensbericht','<p>Als Entwurf gespeichert (Büro › Schreiben).</p>')}
+
+/* ==================== 7. ÜBERGABEPROTOKOLL (druckbar) ==================== */
+function uepGen(id){
+ var r=L('uebergaben').find(function(x){return x.id==id});
+ if(!r)return mo('Hinweis','Übergabe nicht gefunden.');
+ var zaehler=L('zaehler').filter(function(z){return z.obj==r.obj&&(!r.einh||z.einh==r.einh)});
+ var schluessel=L('schluessel').filter(function(s){return s.obj==r.obj&&(!r.einh||s.einh==r.einh)});
+ var text='ÜBERGABEPROTOKOLL\n\n'+
+  'Vorgang: '+(r.typ||'Übergabe')+'\n'+
+  'Datum: '+(r.datum?dt(r.datum):dt(td()))+'\n'+
+  'Objekt: '+(r.obj||'')+'\nEinheit: '+(r.einh||'')+'\nMieter: '+(r.mieter||'')+'\n\n'+
+  '--- ZÄHLERSTÄNDE ---\n'+
+  (zaehler.length?zaehler.map(function(z){return z.art+' ('+z.nr+'): Stand _________ am '+dt(td())}).join('\n'):'Keine Zähler hinterlegt.')+
+  '\n\n--- SCHLÜSSEL ---\n'+
+  (schluessel.length?schluessel.map(function(s){return s.art+': '+s.nr+' (Anzahl: '+String(fnum(s.anz)||1)+')'}).join('\n'):'Keine Schlüssel hinterlegt.')+
+  '\n\n--- ZUSTAND DER RÄUME ---\n'+
+  ['Flur','Wohnzimmer','Schlafzimmer','Küche','Bad','Balkon/Terrasse','Keller','Sonstige'].map(function(r){return r+': ☐ einwandfrei  ☐ Mängel: _________________________'}).join('\n')+
+  '\n\n--- MÄNGEL / SCHÄDEN ---\n'+
+  '1. _________________________________________________\n'+
+  '2. _________________________________________________\n'+
+  '3. _________________________________________________\n\n'+
+  'Übergeben: _________________________ (Unterschrift Vermieter)\n\n'+
+  'Übernommen: _________________________ (Unterschrift Mieter)\n\n'+
+  'Datum: '+dt(td());
+ dkMake({key:'uep|'+id,art:'Protokoll',quelle:'Übergabeprotokoll',text:text});
+ sv();R();mo('Übergabeprotokoll','<p>Protokoll als Entwurf erzeugt (Büro › Schreiben). Du kannst es dort bearbeiten und drucken.</p>')}
+
+/* Übergabeprotokoll-Button in Übergaben-Tabelle einbinden */
+{var _ueOld=XV.Einzug_Auszug||XV['Einzug/Auszug']||null;
+var ueViewExt=function(s){
+ var base=ueView();
+ return base.replace(/<\/div>\s*$/,'')+'<p class="mu">Klicke auf „Checkliste" bei einem Eintrag, dann auf „Protokoll erzeugen" um ein druckbares Übergabeprotokoll zu erstellen.</p></div>'}}
+
+/* ==================== 8. MIETBESCHEINIGUNG (§19 BMG) ==================== */
+function mietbesch(mvid){
+ var m=L('mv').find(function(x){return x.id==mvid});
+ if(!m)return mo('Hinweis','Mietvertrag nicht gefunden.');
+ var text=fillT(getVl('Wohnungsgeberbestätigung'),bv({Name:m.mieter,Objekt:m.obj,Einheit:m.einh,Einzug:m.beginn?dt(m.beginn):'[Einzugsdatum]',Auszug:m.ende?dt(m.ende):''}));
+ dkMake({key:'wmb|'+mvid,art:'Bescheinigung',quelle:'Wohnungsgeberbestätigung',text:text});
+ sv();R();mo('Wohnungsgeberbestätigung','<p>Bescheinigung als Entwurf erzeugt (Büro › Schreiben).</p>')}
+DEFVL['Wohnungsgeberbestätigung']='WOHNUNGSGEBERBESTÄTIGUNG\nnach § 19 Bundesmeldegesetz (BMG)\n\nHiermit bestätige ich als Wohnungsgeber:\n\nName des Mieters / der Mieterin: {{Name}}\n\nAnschrift der Wohnung:\n{{Objekt}}, {{Einheit}}\n\nEinzugsdatum: {{Einzug}}\n\nIch bestätige den Einzug der oben genannten Person in die bezeichnete Wohnung.\n\nDiese Bestätigung dient zur Vorlage bei der Meldebehörde gemäß § 19 BMG. Der Wohnungsgeber ist verpflichtet, dem Mieter den Einzug innerhalb von zwei Wochen nach dem Einzug schriftlich zu bestätigen.\n\nDatum: {{Datum}}\n\n________________________\nUnterschrift Wohnungsgeber\n{{Absender}}';
+if(typeof VKAT=='object')VKAT['Wohnungsgeberbestätigung']='Meldewesen';
+
+/* ==================== 9. INDEXMIETERHÖHUNG ==================== */
+function idxCalc(){
+ var idxMv=L('mv').filter(function(m){return m.idx&&!m.ende||m.ende>=td()});
+ if(!idxMv.length)return '<div class="card mu">Keine Indexmietverträge vorhanden. Markiere Mietverträge mit dem Feld „Index" (z. B. VPI-Basisjahr).</div>';
+ var html='<div class="card"><h3>Indexmietverträge</h3>'+
+  tbl(['Mieter','Objekt','Aktuelle Miete','Index-Basis','Letzte Anpassung','Aktion'],idxMv.map(function(m){
+   return '<tr><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td>'+eur(fnum(m.miete))+'</td><td>'+esc(m.idx)+'</td><td>'+(m.idxdat?dt(m.idxdat):'nie')+'</td><td><button class="btn" onclick="idxErh(\''+esc(m.id)+'\')">Erhöhung berechnen</button></td></tr>'}))+
+  '<p class="mu">Indexmiete (§ 557b BGB): Die Miete ändert sich im gleichen Verhältnis wie der VPI (Verbraucherpreisindex). Die Erhöhung muss schriftlich erklärt werden und gilt frühestens ab dem übernächsten Monat. Trage im Mietvertrag das Feld „Index" ein (z. B. „VPI 2020=100") und den aktuellen VPI-Wert.</p></div>';
+ return html}
+function idxErh(mvid){
+ var m=L('mv').find(function(x){return x.id==mvid});
+ if(!m)return;
+ var basisVpi=fnum(m.idxbasis)||100;
+ var aktVpi=fnum(m.idxakt)||100;
+ if(!aktVpi||!basisVpi)return mo('Indexmieterhöhung','<p>Bitte trage den Basis-VPI und den aktuellen VPI im Mietvertrag ein (Felder „Index-Basis VPI" und „Aktueller VPI").</p>');
+ var faktor=aktVpi/basisVpi;
+ var neueMiete=Math.round(fnum(m.miete)*faktor*100)/100;
+ var diff=Math.round((neueMiete-fnum(m.miete))*100)/100;
+ var prozent=Math.round((faktor-1)*10000)/100;
+ mo('Indexmieterhöhung – '+esc(m.mieter),
+  '<table><tr><td>Basis-VPI</td><td>'+String(basisVpi)+'</td></tr>'+
+  '<tr><td>Aktueller VPI</td><td>'+String(aktVpi)+'</td></tr>'+
+  '<tr><td>Steigerung</td><td>'+String(prozent).replace('.',',')+' %</td></tr>'+
+  '<tr><td>Bisherige Miete</td><td>'+eur(fnum(m.miete))+'</td></tr>'+
+  '<tr><td><b>Neue Miete</b></td><td><b>'+eur(neueMiete)+'</b> (+'+eur(diff)+')</td></tr></table>'+
+  '<p><button class="btn p" onclick="idxApply(\''+esc(mvid)+'\','+neueMiete+')">Erhöhung anwenden + Schreiben erzeugen</button></p>')}
+function idxApply(mvid,neueMiete){
+ var m=L('mv').find(function(x){return x.id==mvid});
+ var alt=fnum(m.miete);
+ m.miete=String(neueMiete);m.idxdat=td();
+ var text=fillT(getVl('Indexmieterhöhung'),bv({Name:m.mieter,Objekt:m.obj,Einheit:m.einh,AlteMiete:eur(alt),NeueMiete:eur(neueMiete),Differenz:eur(neueMiete-alt),Gueltig:dt(ad(td(),60))}));
+ dkMake({key:'idx|'+mvid+'|'+td(),art:'Mieterhöhung',quelle:'Indexmieterhöhung',text:text});
+ sv();R();mo('Indexmieterhöhung','<p>Miete auf '+eur(neueMiete)+' aktualisiert. Erhöhungsschreiben als Entwurf erzeugt.</p>')}
+DEFVL['Indexmieterhöhung']='Betreff: Mietanpassung gemäß Indexklausel – {{Objekt}}, {{Einheit}}\n\nSehr geehrte/r {{Name}},\n\ngemäß der Indexklausel in Ihrem Mietvertrag passe ich die Nettokaltmiete wie folgt an:\n\nBisherige Nettokaltmiete: {{AlteMiete}}\nNeue Nettokaltmiete: {{NeueMiete}} (Erhöhung: {{Differenz}})\n\nDie neue Miete ist ab dem {{Gueltig}} zu zahlen.\n\nGrundlage ist die Veränderung des Verbraucherpreisindex (VPI) gemäß § 557b BGB.\n\nMit freundlichen Grüßen\n{{Absender}}';
+if(typeof VKAT=='object')VKAT['Indexmieterhöhung']='Mieterhöhung';
+
+/* Index-Felder in Mietvertrag */
+{var _mvF=typeof MVF!='undefined'?MVF:null;
+ if(!L('mvfelder'))D.mvfelder=[];
+}
+
+/* ==================== 10. LEERSTANDSKOSTEN-UMLAGE ==================== */
+function leerstand(obj,jahr){
+ var es=L('einheiten').filter(function(e){return e.obj==obj});
+ var leere=es.filter(function(e){
+  return !L('mv').some(function(m){return m.obj==obj&&m.einh==e.einh&&(!m.beginn||m.beginn<=jahr+'-12-31')&&(!m.ende||m.ende>=jahr+'-01-01')})});
+ if(!leere.length)return null;
+ var kosten=nkKosten(obj,jahr),gesamt=0;
+ Object.values(kosten).forEach(function(v){gesamt+=v});
+ var sk=nkSchluessel(obj);
+ var leerkosten=0;
+ leere.forEach(function(e){
+  var anteil=sk.total.flaeche>0?(fnum(e.flaeche)/sk.total.flaeche):(sk.total.einheiten>0?1/sk.total.einheiten:0);
+  leerkosten+=gesamt*anteil});
+ return{leere:leere,kosten:Math.round(leerkosten*100)/100,gesamt:gesamt}}
+function leerstandView(){
+ var obj=cob()||'';if(!obj){var os=L('objekte').map(function(o){return o.name});if(os.length)obj=os[0]}
+ S.lsj=S.lsj||String(new Date().getFullYear()-1);
+ var r=leerstand(obj,S.lsj);
+ return '<div class="card"><h3>Leerstandskosten '+esc(S.lsj)+' – '+esc(obj)+'</h3>'+
+ '<div class="f"><select onchange="S.lso=this.value;R()">'+L('objekte').map(function(x){return '<option '+(x.name==obj?'selected':'')+'>'+esc(x.name)+'</option>'}).join('')+'</select>'+
+ '<input type="number" value="'+esc(S.lsj)+'" style="max-width:100px" onchange="S.lsj=this.value;R()"></div>'+
+ (r?tbl(['Leerstehende Einheit','Fläche m²','Nicht umlagefähige Kosten'],r.leere.map(function(e){
+  var sk=nkSchluessel(obj);
+  var anteil=sk.total.flaeche>0?(fnum(e.flaeche)/sk.total.flaeche):0;
+  return '<tr><td>'+esc(e.einh)+'</td><td>'+String(fnum(e.flaeche)).replace('.',',')+'</td><td>'+eur(Math.round(r.gesamt*anteil*100)/100)+'</td></tr>'}))+
+  '<p><b>Leerstandskosten gesamt: '+eur(r.kosten)+'</b> (trägt der Eigentümer)</p>'+
+  '<p class="mu">Bei Leerstand dürfen die anteiligen Betriebskosten nicht auf die verbleibenden Mieter umgelegt werden (BGH VIII ZR 159/09). Der Vermieter/Eigentümer trägt diese Kosten selbst.</p>'
+  :'<p class="ok">Kein Leerstand in diesem Zeitraum.</p>')+
+ '</div>'}
+
+/* ==================== NAVIGATION EINBAUEN ==================== */
+if(!GR.Abrechnung.some(function(e){return e[0]=='§35a-Bescheinigung'}))GR.Abrechnung.push(['§35a-Bescheinigung','P35aV',null]);
+XV.P35aV=function(){
+ var obj=cob()||L('objekte')[0]&&L('objekte')[0].name||'';
+ var j=S.p35j||String(new Date().getFullYear()-1);
+ S.p35j=j;
+ return '<div class="card"><h3>§ 35a-Bescheinigungen erzeugen</h3>'+
+  '<div class="f"><select onchange="S.p35o=this.value;R()">'+L('objekte').map(function(o){return '<option '+(o.name==obj?'selected':'')+'>'+esc(o.name)+'</option>'}).join('')+'</select>'+
+  '<input type="number" value="'+esc(j)+'" style="max-width:100px" onchange="S.p35j=this.value;R()">'+
+  '<button class="btn p" onclick="p35a(\''+esc(obj)+'\',\''+esc(j)+'\')">Bescheinigungen erzeugen</button></div>'+
+  '<p class="mu">Erzeugt für jeden Mieter eine Bescheinigung über die haushaltsnahen Dienstleistungen und Handwerkerleistungen (§ 35a EStG). Die Beträge werden aus den Buchungen mit entsprechenden Kontobezeichnungen ermittelt und nach Wohnflächenanteil verteilt.</p></div>'};
+
+if(!GR.Abrechnung.some(function(e){return e[0]=='CO2-Aufteilung'}))GR.Abrechnung.push(['CO2-Aufteilung','Co2V',null]);
+XV.Co2V=function(){return co2View()};
+
+if(!GR.Abrechnung.some(function(e){return e[0]=='Leerstandskosten'}))GR.Abrechnung.push(['Leerstandskosten','LeerV',null]);
+XV.LeerV=function(){return leerstandView()};
+
+XO.Vermögensbericht=function(o){
+ if(!isW(o))return '<div class="card mu">Vermögensbericht nur für WEG-Objekte.</div>';
+ return '<div class="card"><h3>Vermögensbericht</h3><div class="f"><button class="btn p" onclick="vbGen(\''+esc(o.name)+'\')">Vermögensbericht erstellen</button></div><p class="mu">Pflicht seit WEG-Reform 2020 (§ 28 Abs. 4 WEG). Zeigt Aktiva, Passiva und Rücklage der WEG.</p></div>'};
+
+GR.Vermietung=GR.Vermietung||[];
+if(!GR.Vermietung.some(function(e){return e[0]=='Indexmieterhöhung'}))GR.Vermietung.push(['Indexmieterhöhung','IdxV',null]);
+XV.IdxV=function(){return idxCalc()};
+
+{var _ueOrig=XV['Einzug/Auszug']||null;
+var origUe=ueView;
+}
+
+if(typeof OF!='undefined'){
+ if(!OF.some(function(f){return f.k=='idx'})){/* Indexfelder werden im MV gepflegt, nicht in OF */}
+}
+
+Object.assign(SCH,{Abrechnung:(SCH.Abrechnung||'')+' §35a-Bescheinigung: haushaltsnahe Dienstleistungen und Handwerkerleistungen für die Steuererklärung. CO2-Kostenaufteilung: Stufenmodell nach CO2KostAufG. Leerstandskosten: nicht umlagefähige Kosten bei Leerstand. Vermögensbericht: Aktiva, Passiva, Rücklage der WEG (§ 28 WEG). Indexmieterhöhung: Mietanpassung nach Verbraucherpreisindex. Kautionsabrechnung: automatische Abrechnung bei Mietende. Übergabeprotokoll: druckbares Protokoll mit Zählerständen und Schlüsseln. Wohnungsgeberbestätigung: §19 BMG.'});
 
 if(!D.seed1){D.seed1=1;L('objekte').push({id:uid(),name:'Musterstraße 1',art:'WEG',eig:'WEG Musterstraße 1'});['Max Mustermann','Max Musterfrau'].forEach(n=>L('zugaenge').push({id:uid(),name:n,rolle:'Eigentümer',obj:'Musterstraße 1'}));sv()}
 R();
