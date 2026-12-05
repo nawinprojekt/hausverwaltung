@@ -7314,7 +7314,7 @@ var VBF=[['heiz','Heizung','kWh'],['ww','Warmwasser','m³'],['kw','Kaltwasser','
 function vbS(){S.vb=S.vb||{};var ol=L('objekte').map(function(o){return o.name});if(!S.vb.obj||ol.indexOf(S.vb.obj)<0)S.vb.obj=ol[0]||'';var ms=L('verbrauch').filter(function(x){return x.obj==S.vb.obj}).map(function(x){return x.monat}).sort();if(!S.vb.monat)S.vb.monat=ms[ms.length-1]||vbAdd(td().slice(0,7),-1);return S.vb}
 function vbSet(k,v){vbS()[k]=v;if(k=='obj')S.vb.monat='';R()}
 async function vbImport(inp){var f=inp.files&&inp.files[0];inp.value='';if(!f)return;var s=vbS();if(!s.obj)return plToast('Bitte zuerst ein Objekt anlegen.');
- var buf=await f.arrayBuffer(),t=new TextDecoder('utf-8').decode(buf);if(t.indexOf('�')>=0)t=new TextDecoder('windows-1252').decode(buf);
+ var buf=await f.arrayBuffer(),t=new TextDecoder('utf-8').decode(buf);if(t.indexOf(String.fromCharCode(65533))>=0)t=new TextDecoder('windows-1252').decode(buf);
  var rows=csv(t);if(rows.length<2)return mo('Import','<p>Die Datei enthält keine Datenzeilen.</p>');
  var h=rows[0].map(function(x){return String(x).toLowerCase().trim()}),col=function(rx){for(var i=0;i<h.length;i++)if(rx.test(h[i]))return i;return -1};
  var cE=col(/nutzeinheit|^einheit|wohnung|whg|^lage|ne-?nr|nutzer-?nr/),cM=col(/monat|zeitraum|periode|ablesedatum|stichtag|datum/),cH=col(/heiz|wärme|waerme|hkv/),cW=col(/warmwasser|^ww\b/),cK=col(/kaltwasser|^kw\b/);
