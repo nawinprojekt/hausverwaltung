@@ -27,21 +27,23 @@ const CFG_FILE = process.env.HV_CONFIG || path.join(DIR, 'config.json');
 const DEF = {
   port: 8080, host: '127.0.0.1', dataDir: './data', appFile: '../index.html', name: 'Hausverwaltung',
   publicUrl: '', maxUploadMB: 500, nightly: '03:00', backupsKeep: 30, trustProxy: true, sessionDays: 14,
-  mail: { type: 'aus' }, calendar: { graph: false }
+  mail: { type: 'aus' }, calendar: { graph: false }, inbox: { type: 'aus' }, totpAdmin: false, filesBackupDir: '', bankDir: ''
 };
 let CFG = Object.assign({}, DEF);
 try { if (fs.existsSync(CFG_FILE)) CFG = Object.assign({}, DEF, JSON.parse(fs.readFileSync(CFG_FILE, 'utf8'))); }
 catch (e) { console.error('config.json ist kein gültiges JSON: ' + e.message); process.exit(1); }
 CFG.mail = Object.assign({ type: 'aus' }, CFG.mail || {});
 CFG.calendar = Object.assign({ graph: false }, CFG.calendar || {});
+CFG.inbox = Object.assign({ type: 'aus', folder: 'INBOX', everyMin: 5 }, CFG.inbox || {});
 const DATA = path.resolve(DIR, CFG.dataDir);
 const APP = path.resolve(DIR, CFG.appFile);
 const P = {
   docs: path.join(DATA, 'docs'), files: path.join(DATA, 'files'), backups: path.join(DATA, 'backups'),
   users: path.join(DATA, 'users.json'), sessions: path.join(DATA, 'sessions.json'), events: path.join(DATA, 'events.json'),
-  secret: path.join(DATA, 'secret.json'), status: path.join(DATA, 'status.json'), audit: path.join(DATA, 'audit.log')
+  secret: path.join(DATA, 'secret.json'), status: path.join(DATA, 'status.json'), audit: path.join(DATA, 'audit.log'),
+  eingang: path.join(DATA, 'eingang.json'), bank: CFG.bankDir ? path.resolve(DIR, CFG.bankDir) : path.join(DATA, 'kontoauszuege')
 };
-for (const d of [DATA, P.docs, P.files, P.backups]) fs.mkdirSync(d, { recursive: true });
+for (const d of [DATA, P.docs, P.files, P.backups, P.bank, path.join(P.bank, 'erledigt')]) fs.mkdirSync(d, { recursive: true });
 
 /* ---------------- Hilfen ---------------- */
 const now = () => new Date();
@@ -102,17 +104,39 @@ function checkPw(u, pw) {
 }
 function setPw(u, pw) { u.salt = rnd(16); u.hash = hashPw(pw, u.salt); u.pwAt = new Date().toISOString(); }
 const pwOk = pw => typeof pw === 'string' && pw.length >= 10;
-function addUser(login, name, role, pw) {
+function addUser(login, name, role, pw, extra) {
   login = String(login || '').trim().toLowerCase();
-  if (!/^[a-z0-9._@-]{2,60}$/.test(login)) throw new Error('Anmeldename: 2–60 Zeichen, nur Buchstaben, Ziffern und . _ @ -');
+  if (!/^[a-z0-9._@+-]{2,80}$/.test(login)) throw new Error('Anmeldename: 2–80 Zeichen, nur Buchstaben, Ziffern und . _ @ + -');
   if (USERS.some(u => u.login === login)) throw new Error('Diesen Anmeldenamen gibt es schon.');
-  if (!ROLES.includes(role)) throw new Error('Rolle muss admin, mitarbeiter oder lesen sein.');
+  if (!ROLES.includes(role) && !(role === 'portal' && extra && extra.zid)) throw new Error('Rolle muss admin, mitarbeiter oder lesen sein.');
   if (!pwOk(pw)) throw new Error('Das Passwort braucht mindestens 10 Zeichen.');
-  const u = { id: 'u' + rnd(8), login, name: String(name || login).trim().slice(0, 80), role, created: new Date().toISOString() };
+  const u = Object.assign({ id: 'u' + rnd(8), login, name: String(name || login).trim().slice(0, 80), role, created: new Date().toISOString() }, extra || {});
   setPw(u, pw); USERS.push(u); saveUsers();
   return u;
 }
 const genPw = () => crypto.randomBytes(12).toString('base64').replace(/[+/=]/g, '').slice(0, 14);
+
+/* Zwei-Faktor-Anmeldung (TOTP, RFC 6238) – funktioniert mit jeder Authenticator-App */
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+function b32enc(buf) { let bits = 0, val = 0, out = ''; for (const b of buf) { val = ((val << 8) | b) & 0xffff; bits += 8; while (bits >= 5) { out += B32[(val >>> (bits - 5)) & 31]; bits -= 5; } } if (bits > 0) out += B32[(val << (5 - bits)) & 31]; return out; }
+function b32dec(s) { let bits = 0, val = 0; const out = []; for (const c of String(s).replace(/[\s=]/g, '').toUpperCase()) { const i = B32.indexOf(c); if (i < 0) continue; val = ((val << 5) | i) & 0xffff; bits += 5; if (bits >= 8) { out.push((val >>> (bits - 8)) & 255); bits -= 8; } } return Buffer.from(out); }
+function totpAt(secret, step) {
+  const c = Buffer.alloc(8); c.writeBigUInt64BE(BigInt(step));
+  const h = crypto.createHmac('sha1', b32dec(secret)).update(c).digest(), o = h[19] & 15;
+  return String((((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]) % 1000000).padStart(6, '0');
+}
+function totpCheck(u, code, secret) {
+  code = String(code || '').replace(/\s/g, ''); secret = secret || u.totp;
+  if (!secret || !/^\d{6}$/.test(code)) return false;
+  const now = Math.floor(Date.now() / 30000);
+  for (const d of [0, -1, 1]) {
+    const st = now + d;
+    if (totpAt(secret, st) === code) { if (u.totpLast && st <= u.totpLast) return false; u.totpLast = st; saveUsers(); return true; }
+  }
+  return false;
+}
+const PEND = new Map(); // Anmeldung wartet auf den Code aus der App
+const RESETS = new Map(); // Links zum Zurücksetzen des Passworts
 
 const SESS = new Map(Object.entries(readJson(P.sessions, {})));
 let sessT = null;
@@ -184,12 +208,22 @@ function page(title, body) {
 .c{background:#fff;margin:48px 16px;padding:28px 32px;border-radius:12px;box-shadow:0 2px 14px #0001;max-width:760px;width:100%}h1{font-size:21px;margin:0 0 16px}
 label{display:block;margin:10px 0 4px;font-weight:600}input,select{font:inherit;padding:8px 10px;border:1px solid #c9ced8;border-radius:7px;width:100%;box-sizing:border-box}
 button{font:inherit;padding:9px 16px;border-radius:7px;border:1px solid #2f5bd3;background:#2f5bd3;color:#fff;cursor:pointer;margin-top:14px}button.s{background:#fff;color:#2f5bd3;padding:4px 10px;margin:0 4px 0 0}
-.w{color:#b3261e}.mu{color:#667085;font-size:13px}table{border-collapse:collapse;width:100%;margin:12px 0}td,th{text-align:left;padding:6px 8px;border-bottom:1px solid #eceff3;font-size:14px}code{background:#f1f3f7;padding:1px 5px;border-radius:4px}</style></head>
+.w{color:#b3261e}.ok{color:#1e7d34}.mu{color:#667085;font-size:13px}table{border-collapse:collapse;width:100%;margin:12px 0}td,th{text-align:left;padding:6px 8px;border-bottom:1px solid #eceff3;font-size:14px}code{background:#f1f3f7;padding:1px 5px;border-radius:4px}</style></head>
 <body><div class="c">${body}</div></body></html>`;
 }
 const loginPage = (msg, l) => page('Anmelden – ' + CFG.name, `<h1>${esc(CFG.name)}</h1><form method="post" action="/login">
-<label>Anmeldename<input name="login" autocomplete="username" value="${esc(l || '')}" autofocus></label><label>Passwort<input name="pw" type="password" autocomplete="current-password"></label>
-${msg ? `<p class="w">${esc(msg)}</p>` : ''}<button>Anmelden</button></form>`);
+<label>Anmeldename oder E-Mail-Adresse<input name="login" autocomplete="username" value="${esc(l || '')}" autofocus></label><label>Passwort<input name="pw" type="password" autocomplete="current-password"></label>
+${msg ? `<p class="w">${esc(msg)}</p>` : ''}<button>Anmelden</button></form>
+<p class="mu" style="margin-top:22px"><a href="/passwort-vergessen">Passwort vergessen?</a> · Mieter und Eigentümer: <a href="/portal/registrieren">Mit Zugangscode registrieren</a></p>`);
+const codePage = (pt, msg) => page('Bestätigung – ' + CFG.name, `<h1>Bestätigungscode</h1><p>Bitte den 6-stelligen Code aus deiner Authenticator-App eingeben.</p><form method="post" action="/login"><input type="hidden" name="pt" value="${esc(pt)}">
+<label>Code<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" autofocus></label>${msg ? `<p class="w">${esc(msg)}</p>` : ''}<button>Bestätigen</button></form>`);
+const regPage = (msg, v) => { v = v || {}; return page('Portal – Registrieren', `<h1>Zugang zum Portal</h1><p>Den Zugangscode hast du von deiner Hausverwaltung per E-Mail oder Brief erhalten.</p><form method="post" action="/portal/registrieren">
+<label>Zugangscode<input name="code" value="${esc(v.code || '')}" autocomplete="off" style="text-transform:uppercase"></label><label>E-Mail-Adresse (dein Anmeldename)<input name="mail" type="email" value="${esc(v.mail || '')}" autocomplete="email"></label>
+<label>Passwort (mindestens 10 Zeichen)<input name="pw" type="password" autocomplete="new-password"></label><label>Passwort wiederholen<input name="pw2" type="password" autocomplete="new-password"></label>
+${msg ? `<p class="w">${esc(msg)}</p>` : ''}<button>Registrieren</button></form><p class="mu" style="margin-top:18px"><a href="/login">Schon registriert? Anmelden</a></p>`); };
+const forgotPage = (msg, ok) => page('Passwort vergessen', `<h1>Passwort vergessen</h1>${ok ? `<p class="ok">${esc(ok)}</p>` : `<p>Gib deine E-Mail-Adresse oder deinen Anmeldenamen ein. Ist eine E-Mail-Adresse hinterlegt, bekommst du einen Link zum Zurücksetzen (gültig 1 Stunde).</p>
+<form method="post" action="/passwort-vergessen"><label>E-Mail-Adresse oder Anmeldename<input name="login" autocomplete="username"></label>${msg ? `<p class="w">${esc(msg)}</p>` : ''}<button>Link anfordern</button></form>`}<p class="mu" style="margin-top:18px"><a href="/login">Zur Anmeldung</a></p>`);
+const newPwPage = (t, msg) => page('Neues Passwort', `<h1>Neues Passwort</h1><form method="post" action="/passwort-neu"><input type="hidden" name="t" value="${esc(t)}"><label>Neues Passwort (mindestens 10 Zeichen)<input name="pw" type="password" autocomplete="new-password"></label><label>Wiederholen<input name="pw2" type="password" autocomplete="new-password"></label>${msg ? `<p class="w">${esc(msg)}</p>` : ''}<button>Speichern</button></form>`);
 const setupPage = msg => page('Einrichtung', `<h1>Ersteinrichtung</h1><p>Lege das erste Admin-Konto an. Den Einrichtungscode findest du in der Datei <code>data/secret.json</code> (Feld <code>setupCode</code>) oder in der Server-Ausgabe beim Start.</p>
 <form method="post" action="/setup"><label>Einrichtungscode<input name="code" autocomplete="off"></label><label>Dein Name<input name="name"></label><label>Anmeldename<input name="login" autocomplete="username"></label>
 <label>Passwort (mindestens 10 Zeichen)<input name="pw" type="password" autocomplete="new-password"></label><label>Passwort wiederholen<input name="pw2" type="password" autocomplete="new-password"></label>
@@ -197,7 +231,9 @@ ${msg ? `<p class="w">${esc(msg)}</p>` : ''}<button>Konto anlegen</button></form
 function usersPage(u) {
   const adm = u.role === 'admin', base = (CFG.publicUrl || '').replace(/\/$/, '');
   return page('Benutzer – ' + CFG.name, `<h1>Benutzer und Server</h1><p><a href="/">← zur Hausverwaltung</a> · <a href="/logout">Abmelden</a></p>
+${needTotp(u) ? '<p class="w"><b>Bitte zuerst die Zwei-Faktor-Anmeldung einrichten</b> – für Admins ist sie auf diesem Server Pflicht.</p>' : ''}
 <h3>Mein Passwort</h3><div><label>Bisheriges Passwort<input id="o" type="password"></label><label>Neues Passwort (mindestens 10 Zeichen)<input id="n" type="password"></label><button onclick="pw()">Ändern</button> <span id="pr"></span></div>
+<h3 style="margin-top:28px">Zwei-Faktor-Anmeldung</h3><div id="tf">…</div>
 ${adm ? `<h3 style="margin-top:28px">Benutzer</h3><div id="ul">…</div>
 <h4>Neuer Benutzer</h4><label>Name<input id="nn"></label><label>Anmeldename<input id="nl"></label><label>Rolle<select id="nr"><option value="mitarbeiter">Mitarbeiter (lesen und schreiben)</option><option value="lesen">Nur lesen</option><option value="admin">Admin (alles, auch Einstellungen)</option></select></label>
 <button onclick="add()">Anlegen</button> <span id="ar"></span><p class="mu">Das Startpasswort wird einmal angezeigt. Gib es persönlich weiter; die Person ändert es danach hier selbst.<br>In der Software ordnet der Admin neue Personen anschließend unter Einstellungen › Mitarbeiter und Zugänge zu.</p>
@@ -209,8 +245,13 @@ const H={'Content-Type':'application/json','X-HV':'1'};const $=i=>document.getEl
 if(!/^https?:/.test($('ics')?$('ics').textContent:'x'))$('ics')&&($('ics').textContent=location.origin+$('ics').textContent);
 async function api(m,u,b){const r=await fetch(u,{method:m,headers:H,body:b?JSON.stringify(b):undefined});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error((j.error&&j.error.message)||r.status);return j}
 async function pw(){try{await api('POST','/api/password',{old:$('o').value,pw:$('n').value});$('pr').textContent='✓ geändert';$('o').value=$('n').value=''}catch(e){$('pr').textContent=e.message}}
-${adm ? `async function load(){const l=await api('GET','/api/users');$('ul').innerHTML='<table><tr><th>Name</th><th>Anmeldename</th><th>Rolle</th><th></th></tr>'+l.map(u=>'<tr><td>'+E(u.name)+'</td><td>'+E(u.login)+'</td><td><select onchange="upd(\\''+u.id+'\\',{role:this.value})">'+['admin','mitarbeiter','lesen'].map(r=>'<option'+(r==u.role?' selected':'')+'>'+r+'</option>').join('')+'</select></td><td><button class="s" onclick="reset(\\''+u.id+'\\')">Neues Passwort</button><button class="s" onclick="upd(\\''+u.id+'\\',{disabled:'+(!u.disabled)+'})">'+(u.disabled?'Freigeben':'Sperren')+'</button></td></tr>').join('')+'</table>';
-const s=await api('GET','/api/status');$('st').innerHTML='<p>Version '+E(s.version)+' · '+s.docs+' Datensätze · '+E(s.files)+' Dateien · E-Mail: '+E(s.mail)+'<br>Letzte nächtliche Prüfung: '+E(s.last?s.last.at+' – '+(s.last.ok?s.last.neu+' neue Fristen, '+s.last.fristenOffen+' offen':'Fehler: '+s.last.fehler):'noch keine')+' · nächste: täglich '+E(s.nightly)+' Uhr<br>Letzte Sicherung: '+E(s.backup||'noch keine')+'</p>'}
+async function tf(){const m=await api('GET','/api/me');$('tf').innerHTML=m.totpOn?'<p class="ok">Eingeschaltet. Bei jeder Anmeldung wird der Code aus der App abgefragt.</p><label>Passwort zum Ausschalten<input id="tfp" type="password"></label><button onclick="tfOff()">Ausschalten</button>':'<p>Bei der Anmeldung wird zusätzlich ein 6-stelliger Code aus einer Authenticator-App abgefragt (zum Beispiel Microsoft Authenticator, Google Authenticator oder 2FAS). Dringend empfohlen für Admins.</p><button onclick="tfStart()">Einrichten</button>'}
+async function tfStart(){const r=await api('POST','/api/totp/start');$('tf').innerHTML='<p>1. In der Authenticator-App „Konto hinzufügen“ und „Schlüssel manuell eingeben“ wählen, dann diesen Schlüssel eintragen:</p><p><code style="font-size:16px">'+E(r.secret.replace(/(.{4})/g,'$1 '))+'</code></p><p class="mu">Am Handy geht es auch direkt: <a href="'+E(r.uri)+'">in der App öffnen</a></p><label>2. Den angezeigten 6-stelligen Code eingeben<input id="tfc" inputmode="numeric"></label><button onclick="tfOk()">Bestätigen</button> <span id="tfr" class="w"></span>'}
+async function tfOk(){try{await api('POST','/api/totp/confirm',{code:$('tfc').value});tf()}catch(e){$('tfr').textContent=e.message}}
+async function tfOff(){try{await api('POST','/api/totp/off',{pw:$('tfp').value});tf()}catch(e){alert(e.message)}}
+tf();
+${adm ? `async function load(){const l=await api('GET','/api/users');$('ul').innerHTML='<table><tr><th>Name</th><th>Anmeldename</th><th>Rolle</th><th></th></tr>'+l.map(u=>'<tr><td>'+E(u.name)+(u.totpOn?' 🔐':'')+'</td><td>'+E(u.login)+'</td><td>'+(u.role=='portal'?'Portal (Mieter/Eigentümer)':'<select onchange="upd(\\''+u.id+'\\',{role:this.value})">'+['admin','mitarbeiter','lesen'].map(r=>'<option'+(r==u.role?' selected':'')+'>'+r+'</option>').join('')+'</select>')+'</td><td><button class="s" onclick="reset(\\''+u.id+'\\')">Neues Passwort</button><button class="s" onclick="upd(\\''+u.id+'\\',{disabled:'+(!u.disabled)+'})">'+(u.disabled?'Freigeben':'Sperren')+'</button></td></tr>').join('')+'</table>';
+const s=await api('GET','/api/status');$('st').innerHTML='<p>Version '+E(s.version)+' · '+s.docs+' Datensätze · '+E(s.files)+' Dateien · E-Mail: '+E(s.mail)+'<br>Postfach: '+E(s.inbox)+(s.queue?' · '+s.queue+' Einträge warten':'')+'<br>Letzte nächtliche Prüfung: '+E(s.last?s.last.at+' – '+(s.last.ok?s.last.neu+' neue Fristen, '+s.last.fristenOffen+' offen':'Fehler: '+s.last.fehler):'noch keine')+' · nächste: täglich '+E(s.nightly)+' Uhr<br>Letzte Sicherung: '+E(s.backup||'noch keine')+'</p>'}
 async function add(){try{const r=await api('POST','/api/users',{name:$('nn').value,login:$('nl').value,role:$('nr').value});$('ar').innerHTML='✓ Startpasswort: <code>'+E(r.pw)+'</code>';load()}catch(e){$('ar').textContent=e.message}}
 async function upd(id,b){try{await api('PATCH','/api/users/'+id,b);load()}catch(e){alert(e.message);load()}}
 async function reset(id){if(!confirm('Neues Passwort erzeugen? Das alte gilt dann nicht mehr.'))return;try{const r=await api('PATCH','/api/users/'+id,{reset:true});alert('Neues Passwort: '+r.pw)}catch(e){alert(e.message)}}
@@ -280,10 +321,12 @@ function events(req, res) {
 /* ---------------- Dateien (Fotos, Videos, Belege) ---------------- */
 const FILE_ID = /^[a-f0-9]{32}$/;
 const INLINE = /^(image\/(jpeg|png|gif|webp|avif)|video\/(mp4|webm|quicktime|ogg)|audio\/(mpeg|mp4|ogg|webm)|application\/pdf)$/;
-async function upload(req, res, u) {
+async function upload(req, res, u, opt) {
+  opt = opt || {};
   if (u.role === 'lesen') return fail(res, 403, 'permission_denied', 'Nur lesen');
-  const max = CFG.maxUploadMB * 1048576, len = +req.headers['content-length'] || 0;
-  if (len > max) return fail(res, 413, 'too_large', 'Die Datei ist größer als ' + CFG.maxUploadMB + ' MB.');
+  const mb = opt.maxMB || CFG.maxUploadMB, max = mb * 1048576, len = +req.headers['content-length'] || 0;
+  if (len > max) return fail(res, 413, 'too_large', 'Die Datei ist größer als ' + mb + ' MB.');
+  if (opt.only && !opt.only.test(String(req.headers['content-type'] || ''))) return fail(res, 415, 'invalid_argument', 'Nur Fotos und Videos.');
   const id = rnd(16), tmp = path.join(P.files, id + '.part'), h = crypto.createHash('sha256');
   let n = 0, aborted = false;
   const out = fs.createWriteStream(tmp);
@@ -303,10 +346,21 @@ async function upload(req, res, u) {
   audit(u.name, 'datei hochgeladen', id + ' ' + name + ' ' + n);
   json(res, 200, { id, url: '/api/files/' + id, size: n, type });
 }
-function download(req, res, id) {
+function storeFile(buf, name, type, by, byName) {
+  const id = rnd(16);
+  fs.writeFileSync(path.join(P.files, id), buf);
+  const meta = { id, name: String(name || 'datei').replace(/[\u0000-\u001f"\\/]/g, '_').slice(0, 160), type: String(type || 'application/octet-stream').toLowerCase().slice(0, 100), size: buf.length, sha256: sha(buf), by, byName, at: new Date().toISOString() };
+  writeJson(path.join(P.files, id + '.json'), meta);
+  return meta;
+}
+function download(req, res, id, u) {
   if (!FILE_ID.test(id)) return fail(res, 404, 'not_found');
   const meta = readJson(path.join(P.files, id + '.json'), null), f = path.join(P.files, id);
   if (!meta || !fs.existsSync(f)) return fail(res, 404, 'not_found', 'Datei nicht gefunden');
+  if (u && u.role === 'portal' && meta.by !== u.id) {
+    const pd = Core.portalData(Core.docsToD(store), u.zid);
+    if (!pd || !pd.files.includes(id)) return fail(res, 404, 'not_found', 'Datei nicht gefunden');
+  }
   const size = fs.statSync(f).size, inl = INLINE.test(meta.type);
   const h = Object.assign({
     'Content-Type': inl ? meta.type : 'application/octet-stream', 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=31536000, immutable',
@@ -434,9 +488,9 @@ async function graphToken() {
   GTOK = { t: j.access_token, exp: Date.now() + (+j.expires_in || 3000) * 1000 };
   return GTOK.t;
 }
-async function graph(method, p, body) {
-  const r = await fetch('https://graph.microsoft.com/v1.0/users/' + encodeURIComponent(CFG.mail.from) + p, {
-    method, headers: { Authorization: 'Bearer ' + await graphToken(), 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined
+async function graph(method, p, body, user, extraHeaders) {
+  const r = await fetch('https://graph.microsoft.com/v1.0/users/' + encodeURIComponent(user || CFG.mail.from) + p, {
+    method, headers: Object.assign({ Authorization: 'Bearer ' + await graphToken(), 'Content-Type': 'application/json' }, extraHeaders || {}), body: body ? JSON.stringify(body) : undefined
   });
   if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error('Microsoft 365: ' + ((j.error && j.error.message) || r.status)); }
   return r.status === 202 || r.status === 204 ? {} : r.json().catch(() => ({}));
@@ -513,8 +567,261 @@ function icsFeed() {
   return ICSC.s;
 }
 
+/* ---------------- Posteingang: E-Mails, Portal-Meldungen, Kontoauszüge ---------------- */
+/* Alles, was hereinkommt, landet zuerst in data/eingang.json. Die App verarbeitet die Einträge (Funktion eingang):
+   E-Rechnungen werden Rechnungen, Kontoauszüge Bankbuchungen, Mails bekannter Absender Tickets. */
+const needTotp = u => !!(CFG.totpAdmin && u.role === 'admin' && !u.totpOn);
+let INBOX = readJson(P.eingang, []);
+const inboxSave = () => writeJson(P.eingang, INBOX);
+function inboxAdd(items) { const have = new Set(INBOX.map(x => x.id)); items.forEach(x => { if (!have.has(x.id)) { INBOX.push(x); have.add(x.id); } }); inboxSave(); }
+function inboxTake() { return INBOX.slice(0, 40).map(x => { x.tries = (x.tries || 0) + 1; return x; }); }
+function inboxDone(items, done) {
+  const ok = new Set(Array.isArray(done) ? done : []);
+  INBOX = INBOX.filter(x => { if (ok.has(x.id)) return false; if ((x.tries || 0) >= 5) { log('Eingang nach 5 Versuchen verworfen: ' + x.id + ' ' + (x.betr || '')); audit('Server', 'eingang verworfen', x.id); return false; } return true; });
+  inboxSave();
+}
+let INBT = null;
+function scheduleInbox(ms) { clearTimeout(INBT); INBT = setTimeout(() => processInbox().catch(e => log('Eingang: ' + e.message)), ms || 0); }
+async function processInbox() {
+  if (!INBOX.length) return { n: 0 };
+  const items = inboxTake();
+  const r = await runApp({ tasks: [{ fn: 'eingang', arg: items }], fristen: false });
+  inboxDone(items, r.tasks && r.tasks.eingang);
+  const n = Array.isArray(r.tasks && r.tasks.eingang) ? r.tasks.eingang.length : 0;
+  if (n) log('Eingang: ' + n + ' Einträge verarbeitet');
+  if (INBOX.length && n) scheduleInbox(2000);
+  return { n };
+}
+
+/* ---- E-Mail lesen (MIME) ---- */
+function decodeCharset(buf, cs) {
+  cs = String(cs || 'utf-8').toLowerCase().replace(/^(us-)?ascii$/, 'utf-8').replace(/^latin-?1$/, 'iso-8859-1');
+  try { return new TextDecoder(cs).decode(buf); } catch (e) { return buf.toString('latin1'); }
+}
+function decodeWords(s) {
+  return String(s || '').replace(/(=\?[^?]+\?[BbQq]\?[^?]*\?=)\s+(?==\?)/g, '$1').replace(/=\?([^?]+)\?([BbQq])\?([^?]*)\?=/g, (m, cs, enc, t) => {
+    const b = /b/i.test(enc) ? Buffer.from(t, 'base64') : Buffer.from(t.replace(/_/g, ' ').replace(/=([0-9A-Fa-f]{2})/g, (x, h) => String.fromCharCode(parseInt(h, 16))), 'latin1');
+    return decodeCharset(b, cs.split('*')[0]);
+  });
+}
+function hParams(v) {
+  const o = { value: '' }, parts = []; let cur = '', q = false;
+  for (const ch of String(v || '')) { if (ch === '"') q = !q; if (ch === ';' && !q) { parts.push(cur); cur = ''; } else cur += ch; }
+  parts.push(cur); o.value = parts[0].trim().toLowerCase();
+  parts.slice(1).forEach(p => { const k = p.indexOf('='); if (k > 0) { let val = p.slice(k + 1).trim(); if (val[0] === '"') val = val.slice(1, -1); o[p.slice(0, k).trim().toLowerCase()] = val; } });
+  if (o['filename*']) { const m = /^([^']*)'[^']*'(.*)$/.exec(o['filename*']); try { o.filename = m ? decodeCharset(Buffer.from(decodeURIComponent(m[2]).split('').map(c => c.charCodeAt(0) & 255)), m[1]) : o['filename*']; } catch (e) { o.filename = o['filename*']; } }
+  return o;
+}
+function splitPart(buf) {
+  const s = buf.toString('latin1'); let i = s.indexOf('\r\n\r\n'), sep = 4;
+  if (i < 0) { i = s.indexOf('\n\n'); sep = 2; }
+  if (i < 0) { i = s.length; sep = 0; }
+  const H = {};
+  s.slice(0, i).replace(/\r?\n[ \t]+/g, ' ').split(/\r?\n/).forEach(l => { const k = l.indexOf(':'); if (k > 0) { const n = l.slice(0, k).trim().toLowerCase(); if (!(n in H)) H[n] = l.slice(k + 1).trim(); } });
+  return { H, body: buf.subarray(Math.min(buf.length, i + sep)) };
+}
+function cte(body, enc) {
+  enc = String(enc || '').toLowerCase();
+  if (enc === 'base64') return Buffer.from(body.toString('latin1').replace(/[^A-Za-z0-9+/=]/g, ''), 'base64');
+  if (enc === 'quoted-printable') return Buffer.from(body.toString('latin1').replace(/=\r?\n/g, '').replace(/=([0-9A-Fa-f]{2})/g, (m, h) => String.fromCharCode(parseInt(h, 16))), 'latin1');
+  return body;
+}
+function parseMail(raw) {
+  const out = { text: '', html: '', att: [] };
+  (function walk(buf, depth) {
+    const { H, body } = splitPart(buf), ct = hParams(H['content-type'] || 'text/plain'), cd = hParams(H['content-disposition'] || '');
+    if (depth === 0) out.H = H;
+    if (/^multipart\//.test(ct.value) && ct.boundary && depth < 8) {
+      const s = body.toString('latin1'), b = '--' + ct.boundary, segs = s.split(b);
+      segs.slice(1).forEach(seg => { if (seg.startsWith('--')) return; walk(Buffer.from(seg.replace(/^\r?\n/, ''), 'latin1'), depth + 1); });
+      return;
+    }
+    const name = decodeWords(cd.filename || ct.name || ''), data = cte(body, H['content-transfer-encoding']);
+    if (name || cd.value === 'attachment' || /^(application|image|video|audio)\//.test(ct.value) || ct.value === 'message/rfc822') {
+      out.att.push({ n: name || ('anhang.' + (ct.value.split('/')[1] || 'bin')), typ: ct.value, data });
+    } else if (ct.value === 'text/html') out.html += decodeCharset(data, ct.charset);
+    else out.text += decodeCharset(data, ct.charset);
+  })(raw, 0);
+  if (!out.text.trim() && out.html) out.text = out.html.replace(/<(style|script)[\s\S]*?<\/\1>/gi, '').replace(/<br\s*\/?>|<\/p>|<\/div>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\n{3,}/g, '\n\n');
+  const H = out.H || {}, from = decodeWords(H.from || ''), m = /<([^>]+)>/.exec(from);
+  out.von = (m ? m[1] : (from.match(/[^\s<>"]+@[^\s<>"]+/) || [''])[0]).trim().toLowerCase();
+  out.name = (m ? from.slice(0, m.index) : '').replace(/["']/g, '').trim();
+  out.betr = decodeWords(H.subject || '');
+  out.mid = H['message-id'] || '';
+  const d = new Date(H.date || Date.now()); out.datum = isNaN(d) ? today() : d.toISOString().slice(0, 10);
+  return out;
+}
+/* ZUGFeRD / Factur-X: eingebettetes XML aus dem PDF holen */
+function pdfXml(buf) {
+  const s = buf.toString('latin1'), rx = /stream\r?\n/g; let m;
+  while ((m = rx.exec(s))) {
+    const a = m.index + m[0].length; let e = s.indexOf('endstream', a); if (e < 0) break;
+    const dict = s.slice(Math.max(0, s.lastIndexOf('<<', m.index)), m.index); let z = e;
+    while (z > a && (buf[z - 1] === 10 || buf[z - 1] === 13)) z--;
+    const raw = buf.subarray(a, z); let t = '';
+    try { t = /FlateDecode/.test(dict) ? zlib.inflateSync(raw, { finishFlush: zlib.constants.Z_SYNC_FLUSH }).toString('utf8') : raw.toString('utf8'); } catch (x) { t = ''; }
+    if (/CrossIndustryInvoice|<(\w+:)?Invoice[\s>]/.test(t)) return t.slice(t.indexOf('<'), t.lastIndexOf('>') + 1);
+    rx.lastIndex = e;
+  }
+  return '';
+}
+/* Anhänge speichern und lesbare Inhalte (E-Rechnung, Kontoauszug) mitgeben */
+function attItems(list, by) {
+  return list.filter(a => a.data && a.data.length && a.data.length <= 40 * 1048576).slice(0, 15).map(a => {
+    const meta = storeFile(a.data, a.n, a.typ, by, by), it = { n: meta.name, typ: meta.type, url: '/api/files/' + meta.id };
+    const low = a.n.toLowerCase();
+    if ((/xml/.test(a.typ) || low.endsWith('.xml')) && a.data.length < 5 * 1048576) it.text = decodeCharset(a.data, 'utf-8');
+    else if ((/csv|text\/plain/.test(a.typ) || /\.(csv|txt)$/.test(low)) && a.data.length < 5 * 1048576) { let t = decodeCharset(a.data, 'utf-8'); if (t.indexOf('\uFFFD') >= 0) t = decodeCharset(a.data, 'windows-1252'); if (/\.csv$/.test(low)) it.text = t; }
+    else if ((/pdf/.test(a.typ) || low.endsWith('.pdf')) && a.data.length < 20 * 1048576) { const x = pdfXml(a.data); if (x) it.text = x; }
+    return it;
+  });
+}
+function mailItem(raw) {
+  const m = parseMail(raw);
+  return { id: 'm' + sha(m.mid || sha(raw)).slice(0, 24), quelle: 'mail', datum: m.datum, von: m.von, name: m.name, betr: m.betr, text: m.text.trim().slice(0, 8000), att: attItems(m.att, 'E-Mail') };
+}
+
+/* ---- Postfach per IMAP (IONOS, Strato, GMX, web.de, T-Online, Gmail, eigener Server) ---- */
+class Imap {
+  constructor(sock) {
+    this.sock = sock; this.buf = Buffer.alloc(0); this.n = 0; this.pend = null;
+    sock.on('data', d => { this.buf = Buffer.concat([this.buf, d]); this.pump(); });
+    sock.on('error', e => { if (this.pend) { const p = this.pend; this.pend = null; p.rej(e); } });
+    sock.on('close', () => { if (this.pend) { const p = this.pend; this.pend = null; p.rej(new Error('Verbindung zum Postfach getrennt')); } });
+  }
+  pump() {
+    const p = this.pend; if (!p) return;
+    for (;;) {
+      if (p.need > 0) { if (this.buf.length < p.need) return; p.lits.push(Buffer.from(this.buf.subarray(0, p.need))); this.buf = this.buf.subarray(p.need); p.need = 0; continue; }
+      const i = this.buf.indexOf('\r\n'); if (i < 0) return;
+      const line = this.buf.subarray(0, i).toString('utf8'); this.buf = this.buf.subarray(i + 2);
+      p.cur += line;
+      const m = /\{(\d+)\}$/.exec(line);
+      if (m) { p.need = +m[1]; p.cur += ' '; if (p.need === 0) p.need = -1; if (p.need < 0) p.need = 0; continue; }
+      const full = p.cur; p.cur = '';
+      if (!p.tag) { this.pend = null; return p.res({ lines: [full], lits: [] }); }
+      if (full.startsWith(p.tag + ' ')) { this.pend = null; return /^\S+ OK/i.test(full) ? p.res({ lines: p.lines, lits: p.lits, text: full }) : p.rej(new Error('Postfach: ' + full.slice(p.tag.length + 1, 220))); }
+      p.lines.push(full);
+    }
+  }
+  wait(tag) { return new Promise((res, rej) => { this.pend = { tag, res, rej, lines: [], lits: [], cur: '', need: 0 }; this.pump(); }); }
+  cmd(c) { const tag = 'A' + (++this.n), w = this.wait(tag); this.sock.write(tag + ' ' + c + '\r\n'); return w; }
+}
+const iq = s => '"' + String(s).replace(/(["\\])/g, '\\$1') + '"';
+async function imapFetch(c, handle) {
+  const sock = tls.connect({ host: c.host, port: +c.port || 993, servername: c.host });
+  sock.setTimeout(60000, () => sock.destroy(new Error('Zeitüberschreitung beim Postfach')));
+  await new Promise((res, rej) => { sock.once('secureConnect', res); sock.once('error', rej); });
+  const im = new Imap(sock); let n = 0;
+  try {
+    await im.wait(null);
+    await im.cmd('LOGIN ' + iq(c.user) + ' ' + iq(c.pass));
+    await im.cmd('SELECT ' + iq(c.folder || 'INBOX'));
+    const s = await im.cmd('UID SEARCH UNSEEN'), ids = [];
+    s.lines.forEach(l => { const m = /^\* SEARCH(.*)$/i.exec(l); if (m) m[1].trim().split(/\s+/).filter(Boolean).forEach(x => ids.push(+x)); });
+    for (const uid of ids.slice(0, 25)) {
+      const sz = await im.cmd('UID FETCH ' + uid + ' (RFC822.SIZE)'), size = +((/RFC822\.SIZE (\d+)/i.exec(sz.lines.join(' ')) || [])[1] || 0);
+      if (size > 60 * 1048576) { log('Mail ' + uid + ' zu groß (' + Math.round(size / 1048576) + ' MB) – übersprungen'); continue; }
+      const f = await im.cmd('UID FETCH ' + uid + ' BODY.PEEK[]');
+      if (!f.lits.length) continue;
+      await handle(f.lits[0]);
+      await im.cmd('UID STORE ' + uid + ' +FLAGS (\\Seen)');
+      n++;
+    }
+    try { await im.cmd('LOGOUT'); } catch (e) { /* egal */ }
+  } finally { sock.destroy(); }
+  return n;
+}
+/* ---- Postfach über Microsoft 365 / Outlook (Graph) ---- */
+async function graphFetch(handle) {
+  const mb = CFG.inbox.mailbox || CFG.mail.from;
+  const l = await graph('GET', '/mailFolders/inbox/messages?$filter=isRead%20eq%20false&$top=25&$select=id', null, mb);
+  let n = 0;
+  for (const m of l.value || []) {
+    const r = await fetch('https://graph.microsoft.com/v1.0/users/' + encodeURIComponent(mb) + '/messages/' + encodeURIComponent(m.id) + '/$value', { headers: { Authorization: 'Bearer ' + await graphToken() } });
+    if (!r.ok) continue;
+    await handle(Buffer.from(await r.arrayBuffer()));
+    await graph('PATCH', '/messages/' + encodeURIComponent(m.id), { isRead: true }, mb);
+    n++;
+  }
+  return n;
+}
+let POLLING = false;
+async function pollMail() {
+  if (POLLING || CFG.inbox.type === 'aus') return 0;
+  POLLING = true;
+  try {
+    const items = [], handle = async raw => { try { items.push(mailItem(raw)); inboxAdd([items[items.length - 1]]); } catch (e) { log('Mail nicht lesbar: ' + e.message); } };
+    const n = CFG.inbox.type === 'graph' ? await graphFetch(handle) : await imapFetch(CFG.inbox, handle);
+    const st = readJson(P.status, {}); st.inbox = { at: new Date().toISOString().replace('T', ' ').slice(0, 16), n, ok: true }; writeJson(P.status, st);
+    if (n) { log('Postfach: ' + n + ' neue E-Mail(s)'); audit('Server', 'postfach', n + ' Mails'); scheduleInbox(500); }
+    return n;
+  } catch (e) {
+    log('Postfach: ' + e.message);
+    const st = readJson(P.status, {}); st.inbox = { at: new Date().toISOString().replace('T', ' ').slice(0, 16), ok: false, fehler: e.message }; writeJson(P.status, st);
+    return 0;
+  } finally { POLLING = false; }
+}
+/* ---- Kontoauszüge aus einem Ordner (z. B. vom Banking-Programm oder per Freigabe abgelegt) ---- */
+function scanBankDir() {
+  let n = 0;
+  for (const f of fs.readdirSync(P.bank)) {
+    const p = path.join(P.bank, f);
+    if (!/\.(xml|csv|txt|sta)$/i.test(f) || !fs.statSync(p).isFile()) continue;
+    const data = fs.readFileSync(p), a = attItems([{ n: f, typ: /\.xml$/i.test(f) ? 'application/xml' : 'text/csv', data }], 'Kontoauszug-Ordner')[0];
+    if (a && !a.text) a.text = decodeCharset(data, 'utf-8');
+    inboxAdd([{ id: 'k' + sha(data).slice(0, 24), quelle: 'datei', datum: today(), von: '', name: 'Kontoauszug-Ordner', betr: 'Kontoauszug ' + f, text: '', att: a ? [a] : [] }]);
+    fs.renameSync(p, path.join(P.bank, 'erledigt', today() + '-' + f)); n++;
+  }
+  if (n) scheduleInbox(500);
+  return n;
+}
+/* ---- Fotos, Videos und Sicherungen an einen zweiten Ort kopieren ---- */
+function filesBackup() {
+  if (!CFG.filesBackupDir) return 0;
+  const dst = path.resolve(DIR, CFG.filesBackupDir); let n = 0;
+  for (const [src, sub] of [[P.files, 'files'], [P.backups, 'backups']]) {
+    const d = path.join(dst, sub); fs.mkdirSync(d, { recursive: true });
+    for (const f of fs.readdirSync(src)) {
+      if (/\.(part|tmp)$/.test(f)) continue;
+      const a = path.join(src, f), b = path.join(d, f);
+      try { const sa = fs.statSync(a); if (!sa.isFile()) continue; if (fs.existsSync(b) && fs.statSync(b).size === sa.size) continue; fs.copyFileSync(a, b); n++; } catch (e) { log('Kopie fehlgeschlagen: ' + f + ' – ' + e.message); }
+    }
+  }
+  if (n) log('Zweitkopie: ' + n + ' Dateien nach ' + dst);
+  return n;
+}
+
+/* ---------------- Mieter- und Eigentümerportal ---------------- */
+function portalPage(u) {
+  return page('Portal – ' + CFG.name, `<h1 id="t">${esc(CFG.name)}</h1><p class="mu">Angemeldet als ${esc(u.name)} · <a href="/logout">Abmelden</a></p><div id="c">Lädt …</div>
+<h3 style="margin-top:28px">Schaden oder Anliegen melden</h3>
+<label>Worum geht es?<select id="mb"><option>Schaden / Reparatur</option><option>Frage</option><option>Lärm / Hausordnung</option><option>Sonstiges</option></select></label>
+<label>Wo? (z. B. Bad, Treppenhaus)<input id="mo2" maxlength="120"></label><label>Beschreibung<textarea id="mt" rows="5" style="font:inherit;width:100%;box-sizing:border-box;padding:8px;border:1px solid #c9ced8;border-radius:7px"></textarea></label>
+<label>Fotos oder Video (optional)<input id="mf" type="file" accept="image/*,video/*" multiple></label><button onclick="send()">Absenden</button> <span id="mr"></span>
+<h3 style="margin-top:28px">Passwort ändern</h3><label>Bisheriges Passwort<input id="o" type="password"></label><label>Neues Passwort (mindestens 10 Zeichen)<input id="n" type="password"></label><button onclick="pw()">Ändern</button> <span id="pr"></span>
+<script>
+const $=i=>document.getElementById(i),E=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),H={'Content-Type':'application/json','X-HV':'1'};
+async function api(m,u,b){const r=await fetch(u,{method:m,headers:H,body:b?JSON.stringify(b):undefined});if(r.status==401){location.href='/login';throw new Error('Bitte neu anmelden')}const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error((j.error&&j.error.message)||r.status);return j}
+const nf=v=>v==null||v===''?'–':String(v).replace('.',','),mn=m=>{try{return new Date(m+'-15').toLocaleDateString('de-DE',{month:'long',year:'numeric'})}catch(e){return m}},dd=d=>d?String(d).slice(8,10)+'.'+String(d).slice(5,7)+'.'+String(d).slice(0,4):'';
+async function load(){const d=await api('GET','/api/portal/daten');$('t').textContent=d.obj+(d.einh?' · '+d.einh:'');let h='';
+ if(d.stamm.length)h+='<p>'+d.stamm.map(s=>'<span class="mu">'+E(s[0])+':</span> '+E(s[1])).join('<br>')+'</p>';
+ h+='<p class="mu">Ihre Hausverwaltung: '+E(d.verwaltung.name)+(d.verwaltung.mail?' · <a href="mailto:'+E(d.verwaltung.mail)+'">'+E(d.verwaltung.mail)+'</a>':'')+(d.verwaltung.tel?' · '+E(d.verwaltung.tel):'')+'</p>';
+ h+='<h3>Meine Anliegen</h3>'+(d.anliegen.length?'<table>'+d.anliegen.map(a=>'<tr><td>'+E(dd(a.datum))+'</td><td>'+E(a.titel)+'</td><td><b>'+E(a.st=='Offen'?'eingegangen':a.st=='In Arbeit'?'in Bearbeitung':a.st=='Erledigt'?'erledigt':a.st)+'</b></td></tr>').join('')+'</table>':'<p class="mu">Keine Anliegen.</p>');
+ if(d.verbrauch.length){const l=d.verbrauch.slice().reverse(),mx=Math.max(1,...l.map(v=>+v.heiz||0));h+='<h3>Mein Verbrauch</h3><table><tr><th>Monat</th><th>Heizung (kWh)</th><th></th><th>Warmwasser (m³)</th><th>Kaltwasser (m³)</th></tr>'+l.map(v=>'<tr><td>'+E(mn(v.monat))+'</td><td>'+nf(v.heiz)+'</td><td style="width:30%"><div style="background:#2f5bd3;height:8px;border-radius:4px;width:'+Math.round((+v.heiz||0)/mx*100)+'%"></div></td><td>'+nf(v.ww)+'</td><td>'+nf(v.kw)+'</td></tr>').join('')+'</table>'}
+ h+='<h3>Schwarzes Brett</h3>'+(d.brett.map(b=>'<div style="border:1px solid #eceff3;border-radius:8px;padding:8px 12px;margin:6px 0"><b>'+(b.pin?'📌 ':'')+E(b.titel)+'</b><br>'+E(b.text).replace(/\\n/g,'<br>')+'<br><span class="mu">'+E(dd(b.datum))+'</span></div>').join('')||'<p class="mu">Keine Aushänge.</p>');
+ h+='<h3>Unterlagen</h3>'+(d.unterlagen.map(u=>'<div>'+E(u.kat)+': '+(u.url?'<a href="'+E(u.url)+'" target="_blank" rel="noopener">'+E(u.titel)+'</a>':E(u.titel))+'</div>').join('')||'<p class="mu">Keine Unterlagen freigegeben.</p>');
+ $('c').innerHTML=h}
+function up(f){return new Promise((res,rej)=>{const x=new XMLHttpRequest();x.open('POST','/api/portal/files');x.setRequestHeader('X-HV','1');x.setRequestHeader('X-Filename',encodeURIComponent(f.name));x.setRequestHeader('Content-Type',f.type||'application/octet-stream');x.upload.onprogress=e=>{if(e.lengthComputable)$('mr').textContent=f.name+': '+Math.round(e.loaded/e.total*100)+' %'};x.onload=()=>{let j={};try{j=JSON.parse(x.responseText)}catch(e){}x.status<300?res(j.id):rej(new Error((j.error&&j.error.message)||x.status))};x.onerror=()=>rej(new Error('Keine Verbindung'));x.send(f)})}
+async function send(){const t=$('mt').value.trim();if(!t){$('mr').textContent='Bitte beschreiben Sie Ihr Anliegen.';return}try{const ids=[];for(const f of $('mf').files)ids.push(await up(f));await api('POST','/api/portal/meldung',{betr:$('mb').value,ort:$('mo2').value,text:t,fotos:ids});$('mr').textContent='✓ Danke, Ihre Meldung ist eingegangen.';$('mt').value=$('mo2').value='';$('mf').value='';setTimeout(load,15000)}catch(e){$('mr').textContent=e.message}}
+async function pw(){try{await api('POST','/api/password',{old:$('o').value,pw:$('n').value});$('pr').textContent='✓ geändert';$('o').value=$('n').value=''}catch(e){$('pr').textContent=e.message}}
+load().catch(e=>{$('c').innerHTML='<p class="w">'+E(e.message)+'</p>'});
+</script>`);
+}
+const PMELD = new Map(); // Meldungen pro Tag begrenzen
+
 /* ---------------- Nächtliche Prüfung und Sicherung ---------------- */
-let RUNNING = null;
+let RUNNING = false;
 function hostGlobals() {
   const g = globalThis;
   return {
@@ -523,25 +830,41 @@ function hostGlobals() {
     fetch: undefined
   };
 }
+/* Die App ohne Bildschirm ausführen; Läufe kommen nacheinander dran */
+let CHAIN = Promise.resolve();
+function runApp(opt) {
+  const job = CHAIN.then(async () => {
+    RUNNING = true;
+    try {
+      return await Core.runHeadless(Object.assign({
+        html: appHtml(), store, host: CFG.publicUrl || 'http://localhost', timeoutMs: 120000, hostGlobals: hostGlobals(),
+        evalFn: (code, sb) => { const ctx = vm.createContext(sb, { name: 'Hausverwaltung (Server)' }); return vm.runInContext(code, ctx, { filename: 'index.html' }); },
+        mcp: mcpCall, log: m => log('[App] ' + m)
+      }, opt || {}));
+    } finally { RUNNING = false; }
+  });
+  CHAIN = job.catch(() => {});
+  return job;
+}
+let NIGHT = null;
 async function nightlyCheck(trigger) {
-  if (RUNNING) return RUNNING;
-  RUNNING = (async () => {
+  if (NIGHT) return NIGHT;
+  NIGHT = (async () => {
     const t0 = Date.now(); let r;
     try {
-      r = await Core.runHeadless({
-        html: appHtml(), store, host: CFG.publicUrl || 'http://localhost', timeoutMs: 120000, hostGlobals: hostGlobals(),
-        evalFn: (code, sb) => { const ctx = vm.createContext(sb, { name: 'Hausverwaltung (Prüfung)' }); return vm.runInContext(code, ctx, { filename: 'index.html' }); },
-        mcp: mcpCall, log: m => log('[Prüfung] ' + m)
-      });
+      const items = inboxTake();
+      r = await runApp({ tasks: items.length ? [{ fn: 'eingang', arg: items }] : [] });
+      inboxDone(items, r.tasks && r.tasks.eingang);
     } catch (e) { r = { ok: false, fehler: e.message }; }
     r.at = new Date().toISOString().replace('T', ' ').slice(0, 16); r.dauer = Math.round((Date.now() - t0) / 1000) + ' s'; r.anlass = trigger;
     const st = readJson(P.status, {}); st.last = r; if (trigger === 'nacht') st.nightDate = today(); writeJson(P.status, st);
     ICSC.t = 0;
     log('Prüfung (' + trigger + '): ' + (r.ok ? r.neu + ' neue Fristen, ' + r.fristenOffen + ' offen' : 'Fehler: ' + r.fehler));
+    delete r.tasks;
     audit('Server', 'prüfung', JSON.stringify(r));
     return r;
   })();
-  try { return await RUNNING; } finally { RUNNING = null; }
+  try { return await NIGHT; } finally { NIGHT = null; }
 }
 function backup() {
   const all = {}; for (const [p, b] of store.docs) all[p] = b;
@@ -558,9 +881,16 @@ function scheduler() {
     if (hhmm() >= String(CFG.nightly || '03:00') && st.nightDate !== today() && !RUNNING) {
       st.nightDate = today(); writeJson(P.status, st);
       try { backup(); } catch (e) { log('Sicherung fehlgeschlagen: ' + e.message); }
+      try { scanBankDir(); } catch (e) { log('Kontoauszug-Ordner: ' + e.message); }
       await nightlyCheck('nacht');
+      try { filesBackup(); } catch (e) { log('Zweitkopie: ' + e.message); }
     }
   }, 60e3).unref();
+  /* Postfach und Kontoauszug-Ordner regelmäßig ansehen */
+  const every = Math.max(1, +CFG.inbox.everyMin || 5) * 60e3;
+  setInterval(() => { pollMail().catch(() => {}); try { scanBankDir(); } catch (e) { log('Kontoauszug-Ordner: ' + e.message); } }, every).unref();
+  setTimeout(() => { pollMail().catch(() => {}); try { scanBankDir(); } catch (e) { /* weiter */ } if (INBOX.length) scheduleInbox(1000); }, 15000).unref();
+  setInterval(() => { const n = Date.now(); for (const [k, v] of PEND) if (v.exp < n) PEND.delete(k); for (const [k, v] of RESETS) if (v.exp < n) RESETS.delete(k); if (PMELD.size > 5000) PMELD.clear(); }, 10 * 60e3).unref();
 }
 
 /* ---------------- Anfragen verteilen ---------------- */
@@ -596,11 +926,71 @@ async function handle(req, res) {
       if (!sameOrigin(req)) return send(res, 403, 'Herkunft ungültig');
       const ip = ipOf(req);
       if (tooMany(ip)) return send(res, 429, loginPage('Zu viele Fehlversuche. Bitte 15 Minuten warten.'), 'text/html; charset=utf-8');
-      const f = await bodyForm(req), u = USERS.find(x => x.login === String(f.login || '').trim().toLowerCase() && !x.disabled);
-      if (!u || !checkPw(u, f.pw || '')) { failTry(ip); audit(String(f.login || '').slice(0, 60), 'anmeldung fehlgeschlagen', ip); return send(res, 401, loginPage('Anmeldename oder Passwort falsch.', f.login), 'text/html; charset=utf-8'); }
+      const f = await bodyForm(req), H8 = 'text/html; charset=utf-8';
+      if (f.pt) {
+        const pe = PEND.get(f.pt), u2 = pe && pe.exp > Date.now() && USERS.find(x => x.id === pe.uid && !x.disabled);
+        if (!u2) { PEND.delete(f.pt); return send(res, 401, loginPage('Die Anmeldung ist abgelaufen. Bitte erneut anmelden.'), H8); }
+        if (!totpCheck(u2, f.code)) { failTry(ip); if (++pe.n >= 5) PEND.delete(f.pt); return send(res, 401, pe.n >= 5 ? loginPage('Zu viele falsche Codes. Bitte erneut anmelden.') : codePage(f.pt, 'Der Code stimmt nicht. Bitte den aktuellen Code eingeben.'), H8); }
+        PEND.delete(f.pt); TRIES.delete(ip); audit(u2.name, 'anmeldung (2FA)', ip);
+        setCookie(req, res, newSession(u2), CFG.sessionDays * 86400);
+        return send(res, 302, '', 'text/plain', { Location: u2.role === 'portal' ? '/portal' : '/' });
+      }
+      const l0 = String(f.login || '').trim().toLowerCase(), u = USERS.find(x => (x.login === l0 || (x.mail && x.mail === l0)) && !x.disabled);
+      if (!u || !checkPw(u, f.pw || '')) { failTry(ip); audit(l0.slice(0, 60), 'anmeldung fehlgeschlagen', ip); return send(res, 401, loginPage('Anmeldename oder Passwort falsch.', f.login), H8); }
+      if (u.totpOn) { const pt = rnd(24); PEND.set(pt, { uid: u.id, exp: Date.now() + 5 * 60e3, n: 0 }); return send(res, 200, codePage(pt), H8); }
       TRIES.delete(ip); audit(u.name, 'anmeldung', ip);
       setCookie(req, res, newSession(u), CFG.sessionDays * 86400);
-      return send(res, 302, '', 'text/plain', { Location: '/' });
+      return send(res, 302, '', 'text/plain', { Location: u.role === 'portal' ? '/portal' : '/' });
+    }
+  }
+  if (p === '/portal/registrieren') {
+    const H8 = 'text/html; charset=utf-8';
+    if (M === 'GET') return send(res, 200, regPage(), H8);
+    if (M === 'POST') {
+      if (!sameOrigin(req)) return send(res, 403, 'Herkunft ungültig');
+      const ip = ipOf(req); if (tooMany(ip)) return send(res, 429, regPage('Zu viele Versuche. Bitte 15 Minuten warten.'), H8);
+      const f = await bodyForm(req), code = String(f.code || '').trim().toUpperCase(), mail = String(f.mail || '').trim().toLowerCase();
+      const D = Core.docsToD(store), z = code.length >= 6 ? (D.zugaenge || []).find(x => x && x.code && String(x.code).toUpperCase() === code) : null;
+      if (!z) { failTry(ip); return send(res, 400, regPage('Dieser Zugangscode ist nicht gültig. Bitte prüfen oder bei der Hausverwaltung einen neuen anfordern.', f), H8); }
+      if (z.cd && (Date.now() - new Date(z.cd + 'T12:00:00').getTime()) > 90 * 864e5) return send(res, 400, regPage('Dieser Zugangscode ist abgelaufen (90 Tage). Bitte bei der Hausverwaltung einen neuen anfordern.', f), H8);
+      if (USERS.some(x => x.zid === z.id && !x.disabled)) return send(res, 400, regPage('Für diesen Zugang gibt es bereits ein Konto. Bitte anmelden oder „Passwort vergessen“ nutzen.', f), H8);
+      if (!addrOk(mail)) return send(res, 400, regPage('Bitte eine gültige E-Mail-Adresse angeben.', f), H8);
+      if (f.pw !== f.pw2) return send(res, 400, regPage('Die Passwörter stimmen nicht überein.', f), H8);
+      let u; try { u = addUser(mail, z.name, 'portal', f.pw, { zid: z.id, mail }); } catch (e) { return send(res, 400, regPage(e.message, f), H8); }
+      audit(u.name, 'portal registriert', z.obj + ' ' + (z.einh || ''));
+      inboxAdd([{ id: 's' + rnd(8), quelle: 'system', typ: 'portalAktiv', zid: z.id }]); scheduleInbox(3000);
+      setCookie(req, res, newSession(u), CFG.sessionDays * 86400);
+      return send(res, 302, '', 'text/plain', { Location: '/portal' });
+    }
+  }
+  if (p === '/passwort-vergessen') {
+    const H8 = 'text/html; charset=utf-8';
+    if (M === 'GET') return send(res, 200, forgotPage(), H8);
+    if (M === 'POST') {
+      if (!sameOrigin(req)) return send(res, 403, 'Herkunft ungültig');
+      const ip = ipOf(req); if (tooMany(ip)) return send(res, 429, forgotPage('Zu viele Versuche. Bitte 15 Minuten warten.'), H8);
+      failTry(ip);
+      const f = await bodyForm(req), l0 = String(f.login || '').trim().toLowerCase(), u = USERS.find(x => (x.login === l0 || x.mail === l0) && !x.disabled), to = u && (u.mail || (addrOk(u.login) ? u.login : ''));
+      if (u && to && (CFG.mail.type === 'smtp' || CFG.mail.type === 'graph')) {
+        const t = rnd(24); RESETS.set(sha(t), { uid: u.id, exp: Date.now() + 3600e3 });
+        const base = (CFG.publicUrl || ('http://' + req.headers.host)).replace(/\/$/, '');
+        try { await mcpCall('Gmail', 'send_message', { to: [to], subject: 'Passwort zurücksetzen – ' + CFG.name, body: 'Guten Tag,\n\nüber diesen Link vergeben Sie ein neues Passwort (gültig 1 Stunde):\n' + base + '/passwort-neu?t=' + t + '\n\nHaben Sie das nicht angefordert, ignorieren Sie diese E-Mail einfach.\n\n' + CFG.name }, 'Server'); }
+        catch (e) { log('Passwort-Mail: ' + e.message); }
+      }
+      return send(res, 200, forgotPage('', 'Wenn zu dieser Angabe ein Konto mit E-Mail-Adresse besteht, ist der Link unterwegs. Bitte auch im Spam-Ordner nachsehen. Ohne E-Mail-Adresse setzt der Admin das Passwort zurück.'), H8);
+    }
+  }
+  if (p === '/passwort-neu') {
+    const H8 = 'text/html; charset=utf-8';
+    if (M === 'GET') return send(res, 200, newPwPage(url.searchParams.get('t') || ''), H8);
+    if (M === 'POST') {
+      if (!sameOrigin(req)) return send(res, 403, 'Herkunft ungültig');
+      const f = await bodyForm(req), k = sha(String(f.t || '')), r = RESETS.get(k), u = r && r.exp > Date.now() && USERS.find(x => x.id === r.uid && !x.disabled);
+      if (!u) return send(res, 400, forgotPage('Der Link ist ungültig oder abgelaufen. Bitte einen neuen anfordern.'), H8);
+      if (f.pw !== f.pw2) return send(res, 400, newPwPage(f.t, 'Die Passwörter stimmen nicht überein.'), H8);
+      if (!pwOk(f.pw)) return send(res, 400, newPwPage(f.t, 'Das Passwort braucht mindestens 10 Zeichen.'), H8);
+      setPw(u, f.pw); saveUsers(); RESETS.delete(k); for (const [kk, s] of SESS) if (s.uid === u.id) SESS.delete(kk); saveSess(); audit(u.name, 'passwort zurückgesetzt');
+      return send(res, 302, '', 'text/plain', { Location: '/login' });
     }
   }
   if (p === '/logout') {
@@ -614,15 +1004,69 @@ async function handle(req, res) {
     if (p.startsWith('/api/')) return fail(res, 401, 'unauthenticated', 'Bitte neu anmelden.');
     return send(res, 302, '', 'text/plain', { Location: USERS.length ? '/login' : '/setup' });
   }
+  if (M !== 'GET' && M !== 'HEAD' && p.startsWith('/api/') && !apiOk(req)) return fail(res, 403, 'csrf', 'Anfrage ohne Kennung abgelehnt.');
+
+  /* Mieter und Eigentümer: nur das Portal, nie die Verwaltungsdaten */
+  if (u.role === 'portal') {
+    if (p === '/portal' && M === 'GET') return send(res, 200, portalPage(u), 'text/html; charset=utf-8');
+    if (p === '/api/portal/daten' && M === 'GET') { const d = Core.portalData(Core.docsToD(store), u.zid); if (!d) return fail(res, 404, 'not_found', 'Ihr Zugang wurde von der Hausverwaltung beendet.'); delete d.files; return json(res, 200, d); }
+    if (p === '/api/portal/files' && M === 'POST') return upload(req, res, u, { maxMB: Math.min(100, CFG.maxUploadMB), only: /^(image|video)\// });
+    if (p === '/api/portal/meldung' && M === 'POST') {
+      const k = u.id + '|' + today(), c = PMELD.get(k) || 0;
+      if (c >= 15) return fail(res, 429, 'too_many', 'Heute wurden schon viele Meldungen gesendet. Bitte rufen Sie bei dringenden Fällen die Hausverwaltung an.');
+      const j = await bodyJson(req, 65536), text = String(j.text || '').trim();
+      if (!text) return fail(res, 400, 'invalid_argument', 'Bitte beschreiben Sie Ihr Anliegen.');
+      const D = Core.docsToD(store), z = (D.zugaenge || []).find(x => x && x.id === u.zid);
+      if (!z) return fail(res, 404, 'not_found', 'Ihr Zugang wurde von der Hausverwaltung beendet.');
+      const att = (Array.isArray(j.fotos) ? j.fotos : []).slice(0, 10).map(id => FILE_ID.test(String(id)) ? readJson(path.join(P.files, id + '.json'), null) : null).filter(m => m && m.by === u.id).map(m => ({ n: m.name, typ: m.type, url: '/api/files/' + m.id }));
+      PMELD.set(k, c + 1);
+      inboxAdd([{ id: 'p' + rnd(10), quelle: 'portal', datum: today(), zid: z.id, von: u.mail || u.login, name: z.name, betr: String(j.betr || 'Anliegen').slice(0, 120), ort: String(j.ort || '').slice(0, 120), text: text.slice(0, 5000), att }]);
+      audit(u.name, 'portal-meldung', String(j.betr || ''));
+      scheduleInbox(5000);
+      return json(res, 200, { ok: true });
+    }
+    const pf = /^\/api\/files\/([a-f0-9]+)$/.exec(p);
+    if (pf && (M === 'GET' || M === 'HEAD')) return download(req, res, pf[1], u);
+    if (p === '/api/password' && M === 'POST') {
+      const j = await bodyJson(req, 4096);
+      if (!checkPw(u, j.old || '')) return fail(res, 400, 'invalid_argument', 'Das bisherige Passwort stimmt nicht.');
+      if (!pwOk(j.pw)) return fail(res, 400, 'invalid_argument', 'Das neue Passwort braucht mindestens 10 Zeichen.');
+      setPw(u, j.pw); saveUsers(); audit(u.name, 'passwort geändert'); return json(res, 200, { ok: true });
+    }
+    if (p.startsWith('/api/')) return fail(res, 403, 'permission_denied', 'Kein Zugriff');
+    return send(res, 302, '', 'text/plain', { Location: '/portal' });
+  }
+  if (p === '/portal') return send(res, 302, '', 'text/plain', { Location: '/' });
+  if (needTotp(u) && !/^\/(benutzer|api\/(me|totp\/\w+|password))$/.test(p)) {
+    if (p.startsWith('/api/')) return fail(res, 403, 'totp_required', 'Bitte zuerst die Zwei-Faktor-Anmeldung einrichten (Benutzer und Server).');
+    return send(res, 302, '', 'text/plain', { Location: '/benutzer' });
+  }
   if ((p === '/' || p === '/index.html') && M === 'GET') return serveApp(req, res, u);
   if (p === '/benutzer' && M === 'GET') return send(res, 200, usersPage(u), 'text/html; charset=utf-8');
   if (!p.startsWith('/api/')) return send(res, 404, 'Nicht gefunden');
 
   /* ab hier: Programmschnittstelle */
-  if (M !== 'GET' && M !== 'HEAD' && !apiOk(req)) return fail(res, 403, 'csrf', 'Anfrage ohne Kennung abgelehnt.');
   const admin = u.role === 'admin';
 
-  if (p === '/api/me') return json(res, 200, { id: u.id, name: u.name, role: u.role, isOwner: admin, canEdit: admin, canWrite: u.role !== 'lesen' });
+  if (p === '/api/me') return json(res, 200, { id: u.id, name: u.name, role: u.role, isOwner: admin, canEdit: admin, canWrite: u.role !== 'lesen', totpOn: !!u.totpOn });
+  if (p === '/api/totp/start' && M === 'POST') {
+    u.totpNew = b32enc(crypto.randomBytes(20)); saveUsers();
+    const label = encodeURIComponent(CFG.name + ':' + u.login);
+    return json(res, 200, { secret: u.totpNew, uri: 'otpauth://totp/' + label + '?secret=' + u.totpNew + '&issuer=' + encodeURIComponent(CFG.name) + '&algorithm=SHA1&digits=6&period=30' });
+  }
+  if (p === '/api/totp/confirm' && M === 'POST') {
+    const j = await bodyJson(req, 4096);
+    if (!u.totpNew || !totpCheck(u, j.code, u.totpNew)) return fail(res, 400, 'invalid_argument', 'Der Code stimmt nicht. Uhrzeit am Handy prüfen und den aktuellen Code eingeben.');
+    u.totp = u.totpNew; delete u.totpNew; u.totpOn = true; saveUsers(); audit(u.name, '2fa eingeschaltet');
+    return json(res, 200, { ok: true });
+  }
+  if (p === '/api/totp/off' && M === 'POST') {
+    const j = await bodyJson(req, 4096);
+    if (!checkPw(u, j.pw || '')) return fail(res, 400, 'invalid_argument', 'Das Passwort stimmt nicht.');
+    if (CFG.totpAdmin && admin) return fail(res, 400, 'invalid_argument', 'Für Admins ist die Zwei-Faktor-Anmeldung auf diesem Server Pflicht.');
+    u.totpOn = false; delete u.totp; saveUsers(); audit(u.name, '2fa ausgeschaltet');
+    return json(res, 200, { ok: true });
+  }
   if (p === '/api/profiles') {
     const ids = String(url.searchParams.get('ids') || '').split(',').filter(Boolean), o = {};
     USERS.forEach(x => { if (!ids.length || ids.includes(x.id)) o[x.id] = { name: x.name }; });
@@ -674,11 +1118,11 @@ async function handle(req, res) {
   }
   if (p === '/api/status' && M === 'GET') {
     const st = readJson(P.status, {});
-    return json(res, 200, { version: VERSION, docs: store.docs.size, files: filesInfo(), mail: mailName() || 'nicht eingerichtet', nightly: CFG.nightly, last: st.last || null, backup: st.backup || '' });
+    return json(res, 200, { version: VERSION, docs: store.docs.size, files: filesInfo(), mail: mailName() || 'nicht eingerichtet', nightly: CFG.nightly, last: st.last || null, backup: st.backup || '', inbox: CFG.inbox.type === 'aus' ? 'nicht eingerichtet' : (st.inbox ? (st.inbox.ok ? 'zuletzt ' + st.inbox.at + ' (' + st.inbox.n + ' neu)' : 'Fehler ' + st.inbox.at + ': ' + st.inbox.fehler) : 'noch nicht abgerufen'), queue: INBOX.length });
   }
   if (!admin) return fail(res, 403, 'permission_denied', 'Nur für Admins.');
   if (p === '/api/pruefen' && M === 'POST') return json(res, 200, await nightlyCheck('manuell'));
-  if (p === '/api/users' && M === 'GET') return json(res, 200, USERS.map(x => ({ id: x.id, name: x.name, login: x.login, role: x.role, disabled: !!x.disabled })));
+  if (p === '/api/users' && M === 'GET') return json(res, 200, USERS.map(x => ({ id: x.id, name: x.name, login: x.login, role: x.role, disabled: !!x.disabled, totpOn: !!x.totpOn })));
   if (p === '/api/users' && M === 'POST') {
     const j = await bodyJson(req, 4096), pw = genPw();
     try { const n = addUser(j.login, j.name, j.role, pw); audit(u.name, 'benutzer angelegt', n.login + ' ' + n.role); return json(res, 200, { id: n.id, pw }); }
@@ -691,7 +1135,7 @@ async function handle(req, res) {
     const admins = USERS.filter(y => y.role === 'admin' && !y.disabled);
     if (x.role === 'admin' && admins.length === 1 && ((j.role && j.role !== 'admin') || j.disabled)) return fail(res, 400, 'invalid_argument', 'Der letzte Admin kann nicht herabgestuft oder gesperrt werden.');
     let out = { ok: true };
-    if (j.role) { if (!ROLES.includes(j.role)) return fail(res, 400, 'invalid_argument'); x.role = j.role; }
+    if (j.role) { if (!ROLES.includes(j.role) || x.role === 'portal') return fail(res, 400, 'invalid_argument', 'Die Rolle eines Portal-Zugangs lässt sich nicht ändern.'); x.role = j.role; }
     if (j.disabled != null) { x.disabled = !!j.disabled; if (x.disabled) for (const [k, s] of SESS) if (s.uid === x.id) SESS.delete(k); saveSess(); }
     if (j.reset) { const pw = genPw(); setPw(x, pw); out = { ok: true, pw }; for (const [k, s] of SESS) if (s.uid === x.id) SESS.delete(k); saveSess(); }
     saveUsers(); audit(u.name, 'benutzer geändert', x.login + ' ' + JSON.stringify({ role: j.role, disabled: j.disabled, reset: !!j.reset }));
@@ -715,9 +1159,16 @@ async function cli(a) {
     const pw = genPw(); setPw(u, pw); saveUsers(); console.log('Neues Passwort für ' + u.login + ': ' + pw + '\n(Läuft der Server gerade, bitte neu starten.)');
     return true;
   }
+  if (c === '2fa-aus') {
+    const u = USERS.find(v => v.login === String(x || '').toLowerCase());
+    if (!u) { console.error('Unbekannter Anmeldename.'); process.exitCode = 1; return true; }
+    u.totpOn = false; delete u.totp; delete u.totpNew; saveUsers(); audit('Befehlszeile', '2fa ausgeschaltet', u.login); console.log('Zwei-Faktor-Anmeldung für ' + u.login + ' ausgeschaltet. (Läuft der Server gerade, bitte neu starten.)');
+    return true;
+  }
   if (c === 'benutzer-liste') { USERS.forEach(u => console.log(u.login.padEnd(24) + u.role.padEnd(13) + (u.disabled ? 'gesperrt  ' : '') + u.name)); return true; }
   if (c === 'pruefen') { const r = await nightlyCheck('befehl'); console.log(JSON.stringify(r, null, 1)); return true; }
-  if (c === 'sicherung') { backup(); return true; }
+  if (c === 'sicherung') { backup(); filesBackup(); return true; }
+  if (c === 'postfach') { const n = await pollMail(); scanBankDir(); console.log(n + ' neue E-Mail(s) abgeholt, ' + INBOX.length + ' Einträge warten.'); const r = await processInbox(); console.log(r.n + ' verarbeitet.'); return true; }
   if (c) { console.error('Unbekannter Befehl: ' + c); process.exitCode = 1; return true; }
   return false;
 }

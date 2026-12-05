@@ -194,6 +194,56 @@
     };
   }
 
+  /* Kleiner XML-Leser für den Kopflos-Betrieb (E-Rechnungen, Kontoauszüge): genug DOM für getElementsByTagName(NS), textContent, children */
+  const XENT = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
+  const xDec = s => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e) => e[0] === '#' ? String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : +e.slice(1)) : (XENT[e] != null ? XENT[e] : m));
+  class XNode {
+    constructor(name) { this.nodeType = 1; this.tagName = this.nodeName = name; const i = name.indexOf(':'); this.localName = i >= 0 ? name.slice(i + 1) : name; this.prefix = i >= 0 ? name.slice(0, i) : null; this.attrs = {}; this.childNodes = []; this.children = []; this.parentNode = null; }
+    get textContent() { let s = ''; for (const c of this.childNodes) s += c.nodeType === 3 ? c.data : c.textContent; return s; }
+    get firstChild() { return this.childNodes[0] || null; }
+    get firstElementChild() { return this.children[0] || null; }
+    getAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null; }
+    _walk(f, out) { for (const c of this.children) { if (f(c)) out.push(c); c._walk(f, out); } return out; }
+    getElementsByTagName(n) { return this._walk(c => n === '*' || c.tagName === n, []); }
+    getElementsByTagNameNS(ns, n) { return this._walk(c => n === '*' || c.localName === n, []); }
+    querySelector(n) { return this.getElementsByTagName(n)[0] || null; }
+    querySelectorAll(n) { return this.getElementsByTagName(n); }
+  }
+  function parseXml(src) {
+    const doc = new XNode('#document'); doc.nodeType = 9; let cur = doc, i = 0;
+    const text = t => { if (cur !== doc && t) cur.childNodes.push({ nodeType: 3, data: t, get textContent() { return this.data; } }); };
+    try {
+      src = String(src).replace(/^﻿/, '');
+      while (i < src.length) {
+        const lt = src.indexOf('<', i);
+        if (lt < 0) { text(xDec(src.slice(i))); break; }
+        if (lt > i) text(xDec(src.slice(i, lt)));
+        if (src.startsWith('<!--', lt)) { const e = src.indexOf('-->', lt); if (e < 0) throw 0; i = e + 3; continue; }
+        if (src.startsWith('<![CDATA[', lt)) { const e = src.indexOf(']]>', lt); if (e < 0) throw 0; text(src.slice(lt + 9, e)); i = e + 3; continue; }
+        if (src.startsWith('<?', lt)) { const e = src.indexOf('?>', lt); if (e < 0) throw 0; i = e + 2; continue; }
+        if (src.startsWith('<!', lt)) { const e = src.indexOf('>', lt); if (e < 0) throw 0; i = e + 1; continue; }
+        const gt = (() => { let q = null; for (let k = lt + 1; k < src.length; k++) { const ch = src[k]; if (q) { if (ch === q) q = null; } else if (ch === '"' || ch === "'") q = ch; else if (ch === '>') return k; } return -1; })();
+        if (gt < 0) throw 0;
+        const raw = src.slice(lt + 1, gt);
+        if (raw[0] === '/') { const n = raw.slice(1).trim(); if (cur.tagName !== n) throw 0; cur = cur.parentNode; i = gt + 1; continue; }
+        const self = raw.endsWith('/'), body = self ? raw.slice(0, -1) : raw, m = /^([^\s/>]+)/.exec(body);
+        if (!m) throw 0;
+        const el = new XNode(m[1]), ar = /([^\s=]+)\s*=\s*("([^"]*)"|'([^']*)')/g; let a;
+        while ((a = ar.exec(body.slice(m[1].length)))) el.attrs[a[1]] = xDec(a[3] != null ? a[3] : a[4]);
+        el.parentNode = cur; cur.childNodes.push(el); cur.children.push(el);
+        if (!self) cur = el;
+        i = gt + 1;
+      }
+      if (cur !== doc || !doc.children.length) throw 0;
+    } catch (e) {
+      const d = new XNode('#document'), p = new XNode('parsererror'); d.nodeType = 9; d.children.push(p); d.childNodes.push(p); p.parentNode = d; d.documentElement = p; return d;
+    }
+    doc.documentElement = doc.children[0];
+    return doc;
+  }
+  function MiniDOMParser() {}
+  MiniDOMParser.prototype.parseFromString = function (s) { return parseXml(s); };
+
   /* Die Haupt-Skriptdatei der App aus der HTML-Datei holen (das Skript, das plInit() aufruft) */
   function appScript(html) {
     const rx = /<script(\s[^>]*)?>([\s\S]*?)<\/script>/gi; let m, best = '';
@@ -239,7 +289,7 @@
       alert() {}, confirm: () => false, prompt: () => null, open: () => null, print() {}, scrollTo() {}, focus() {},
       Image: function () { return stub; }, FileReader: function () { return stub; }, MutationObserver: function () { return { observe() {}, disconnect() {} }; },
       ResizeObserver: function () { return { observe() {}, disconnect() {} }; }, IntersectionObserver: function () { return { observe() {}, disconnect() {} }; },
-      Notification: undefined, indexedDB: undefined, EventSource: undefined, showDirectoryPicker: undefined,
+      Notification: undefined, indexedDB: undefined, EventSource: undefined, showDirectoryPicker: undefined, DOMParser: MiniDOMParser,
       console: { log: () => {}, info: () => {}, debug: () => {}, warn: m => log('Hinweis: ' + m), error: m => log('Fehler: ' + (m && m.message || m)) },
       innerWidth: 1280, innerHeight: 900, devicePixelRatio: 1, self: null, top: null, parent: null
     }, T, H);
@@ -247,6 +297,7 @@
 
     const trailer = '\n;({ready:()=>!!PL.ready,gate:()=>PL.gateT||"",pending:()=>{try{return plDiff().length}catch(e){return 0}},busy:()=>!!PL.busy,' +
       'fa:()=>{try{return fa()}catch(e){return -1}},fm:async()=>{if(typeof cnCheck=="function")await cnCheck();return typeof fmSend=="function"?fmSend(0):null},flush:()=>plFlush(),' +
+      'call:(n,a)=>{const f=eval(n);return typeof f=="function"?f(a):undefined},' +
       'autoN:()=>(D.tickets||[]).filter(t=>t.auto).length,fristen:()=>(D.tickets||[]).filter(t=>t.auto&&t.st!="Erledigt").length,err:()=>PL.err||""})';
     const before = (docsToD(o.store).tickets || []).filter(t => t && t.auto).length;
     const api = o.evalFn(code + trailer, sb);
@@ -257,16 +308,41 @@
         await wait(200);
       }
       if (!api.ready()) throw new Error('Die App wurde nicht rechtzeitig bereit' + (api.gate() ? ' (' + api.gate() + ')' : '') + '.');
-      api.fa();
-      try { await api.fm(); } catch (e) { log('Fristen-Mail: ' + (e && e.message)); }
+      const tasks = {};
+      for (const t of o.tasks || []) {
+        if (!/^[A-Za-z_$][\w$]*$/.test(t.fn)) continue;
+        try { tasks[t.fn] = await api.call(t.fn, t.arg); } catch (e) { log('Aufgabe ' + t.fn + ': ' + (e && e.message)); tasks[t.fn] = null; }
+      }
+      if (o.fristen !== false) api.fa();
+      if (o.fristen !== false) try { await api.fm(); } catch (e) { log('Fristen-Mail: ' + (e && e.message)); }
       await wait(800);
       await api.flush();
       while ((api.pending() || api.busy()) && Date.now() - t0 < max) { await wait(300); if (!api.busy() && api.pending()) await api.flush(); }
-      return { ok: true, neu: Math.max(0, api.autoN() - before), fristenOffen: api.fristen(), nichtUebertragen: api.pending(), fehler: api.err() };
+      return { ok: true, neu: Math.max(0, api.autoN() - before), fristenOffen: api.fristen(), nichtUebertragen: api.pending(), fehler: api.err(), tasks };
     } finally {
       timers.forEach(h => clearTimeout(h)); ivs.forEach(h => clearInterval(h));
     }
   }
 
-  return { Store, validPath, docsToD, icsFromD, makeStub, makeDocument, memStorage, localDb, appScript, runHeadless };
+  /* Daten für das Mieter- und Eigentümerportal: nur was zur eigenen Einheit und zum eigenen Objekt gehört */
+  function portalData(D, zid) {
+    const z = (D.zugaenge || []).find(x => x && x.id === zid);
+    if (!z) return null;
+    const n = s => String(s || '').trim().toLowerCase(), td = new Date().toISOString().slice(0, 10);
+    const o = (D.objekte || []).find(x => x && x.name === z.obj) || {}, pf = D.pf || { name: 1, vw: 1, sb: 1 }, f = D.firma || {};
+    const lab = { name: 'Objekt / Adresse', art: 'Verwaltungsart', eig: 'Eigentümer', vw: 'Verwalter', sb: 'Sachbearbeiter' };
+    const ym = new Date(); ym.setMonth(ym.getMonth() - 24); const ab = ym.toISOString().slice(0, 7);
+    return {
+      name: z.name, rolle: z.rolle, obj: z.obj, einh: z.einh || '',
+      verwaltung: { name: f.name || '', mail: f.mail || '', tel: f.tel || '' },
+      stamm: Object.keys(lab).filter(k => pf[k] && o[k]).map(k => [lab[k], String(o[k])]),
+      unterlagen: (D.unterlagen || []).filter(u => u && u.obj === z.obj && u.frei && (u.fuer === 'Beide' || u.fuer === z.rolle || !u.fuer) && (!u.einh || u.einh === z.einh)).map(u => ({ kat: u.kat || '', titel: u.titel || '', url: /^(https:\/\/|\/api\/files\/)/.test(u.url || '') ? u.url : '' })),
+      brett: (D.brett || []).filter(b => b && b.obj === z.obj && (!b.bis || b.bis >= td)).sort((x, y) => (y.pin ? 1 : 0) - (x.pin ? 1 : 0)).map(b => ({ titel: b.titel || '', text: b.text || '', datum: b.datum || '', pin: !!b.pin })),
+      verbrauch: z.einh ? (D.verbrauch || []).filter(v => v && v.obj === z.obj && n(v.einh) === n(z.einh) && String(v.monat) >= ab).sort((a, b) => a.monat < b.monat ? -1 : 1).map(v => ({ monat: v.monat, heiz: v.heiz, ww: v.ww, kw: v.kw })) : [],
+      anliegen: (D.tickets || []).filter(t => t && t.kid === z.id).slice(-30).reverse().map(t => ({ datum: t.wv || t.frist || '', titel: String(t.titel || '').replace(/^Meldung: /, ''), st: t.st || '' })),
+      files: (D.unterlagen || []).filter(u => u && u.obj === z.obj && u.frei).map(u => (/^\/api\/files\/([a-f0-9]{32})$/.exec(u.url || '') || [])[1]).filter(Boolean)
+    };
+  }
+
+  return { Store, validPath, docsToD, icsFromD, makeStub, makeDocument, memStorage, localDb, appScript, runHeadless, parseXml, MiniDOMParser, portalData };
 });

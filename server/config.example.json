@@ -33,5 +33,20 @@
     "fromName": "Hausverwaltung Mustermann"
   },
 
-  "calendar": { "graph": false }
+  "calendar": { "graph": false },
+
+  "inbox": {
+    "type": "imap",
+    "host": "imap.ionos.de",
+    "port": 993,
+    "user": "eingang@example.de",
+    "pass": "HIER-PASSWORT",
+    "folder": "INBOX",
+    "everyMin": 5
+  },
+  "inbox_beispiel_outlook_microsoft365": { "type": "graph", "mailbox": "eingang@example.de", "everyMin": 5 },
+
+  "totpAdmin": true,
+  "filesBackupDir": "/mnt/storagebox/hausverwaltung",
+  "bankDir": ""
 }

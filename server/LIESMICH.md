@@ -169,13 +169,61 @@ Jede Nacht (Einstellung `nightly`, Standard 03:00) läuft dasselbe wie beim Öff
 
 Von Hand auslösen: unter `…/benutzer` › „Fristen jetzt prüfen“ oder auf dem Server mit `node server.js pruefen`.
 
-## 6. Sicherung
+## 6. Posteingang: E-Mails, E-Rechnungen und Kontoauszüge automatisch
+
+Der Server sieht alle 5 Minuten in ein Postfach. Am besten eignet sich ein eigenes Postfach nur für die Verwaltung, zum Beispiel `eingang@deinefirma.de`. Neue E-Mails landen in der Software unter **Büro › Posteingang**:
+
+| Was kommt an | Was passiert |
+|---|---|
+| E-Rechnung (XRechnung als XML, ZUGFeRD/Factur-X als PDF) | Sie wird als Rechnung erfasst. Gibt es genau einen offenen Auftrag dieses Handwerkers, wird sie zugeordnet und der Betrag verglichen. |
+| Kontoauszug (CAMT.053-XML oder CSV) | Die Buchungen werden eingelesen und den Sollstellungen zugeordnet. |
+| Mail von einem bekannten Mieter oder Eigentümer | Daraus wird ein Ticket beim richtigen Objekt. |
+| Mail von einem Handwerker mit laufendem Auftrag | Sie wird beim Auftrag vermerkt. |
+| Alles andere | Es bleibt im Posteingang, ein Ticket legst du mit einem Klick an. |
+
+Die Mail wird danach im Postfach als gelesen markiert, nicht gelöscht. Anhänge liegen auf dem Server.
+
+**IMAP** (IONOS, Strato, GMX, web.de, T-Online, Gmail mit App-Passwort): In `config.json` den Abschnitt `"inbox"` wie in der Beispieldatei ausfüllen. Der Server verbindet sich nur verschlüsselt (Port 993).
+
+**Outlook / Microsoft 365:** `"inbox": { "type": "graph", "mailbox": "eingang@deinefirma.de" }`. Voraussetzung ist die App-Registrierung aus Abschnitt 3, Variante B, mit der Berechtigung `Mail.ReadWrite`.
+
+**Kontoauszüge ohne Mail:** Dateien, die im Ordner `server/data/kontoauszuege` abgelegt werden (oder in `bankDir`), werden eingelesen und danach nach `erledigt` verschoben. So lässt sich zum Beispiel ein Banking-Programm anbinden, das Auszüge automatisch als CAMT-Datei speichert.
+
+Von Hand abholen: `node server.js postfach`.
+
+> Eine direkte Verbindung zum Bankkonto (FinTS/EBICS oder ein Dienst wie finAPI) ist bewusst nicht eingebaut. Dafür braucht es einen Vertrag mit der Bank oder dem Dienst und eine Freigabe per TAN. Der Weg über CAMT-Dateien funktioniert mit jeder Bank.
+
+## 7. Mieter- und Eigentümerportal
+
+Mieter und Eigentümer bekommen einen eigenen, stark eingeschränkten Zugang unter `…/portal`. Dort sehen sie:
+
+- ihre eigenen Anliegen mit Bearbeitungsstand
+- den monatlichen Verbrauch ihrer Wohnung
+- das Schwarze Brett
+- die für sie freigegebenen Unterlagen
+
+Sie können Schäden mit Fotos oder Video melden. Daraus entsteht in der Software sofort ein Ticket beim richtigen Objekt. Auf die Verwaltungsdaten haben sie keinen Zugriff.
+
+So lädst du jemanden ein:
+
+1. In der Software unter Objekt › Mieter bzw. Eigentümer bei der Person auf **„Code senden“** klicken. Die E-Mail enthält den Code und die Portal-Adresse.
+2. Die Person öffnet `…/portal/registrieren`, gibt den Code, ihre E-Mail-Adresse und ein Passwort ein. Der Code gilt 90 Tage.
+3. Bei vergessenem Passwort hilft „Passwort vergessen“ auf der Anmeldeseite. Dafür muss der E-Mail-Versand eingerichtet sein.
+
+Zugänge sperren: unter `…/benutzer`.
+
+## 8. Zwei-Faktor-Anmeldung
+
+Unter `…/benutzer` › Zwei-Faktor-Anmeldung lässt sich eine Authenticator-App einrichten, zum Beispiel Microsoft Authenticator, Google Authenticator oder 2FAS. Danach fragt die Anmeldung zusätzlich nach dem 6-stelligen Code. Mit `"totpAdmin": true` in `config.json` ist das für Admins Pflicht: Sie können die Software erst nutzen, wenn die App eingerichtet ist. Verliert ein Admin sein Handy, schaltet ein anderer Admin oder der Befehl `node server.js 2fa-aus <login>` die Abfrage ab.
+
+## 9. Sicherung
 
 - `server/data/docs` enthält alle Daten, als tägliche Kopie in `server/data/backups`.
-- `server/data/files` enthält Fotos, Videos und Belege. Diese Dateien sind **nicht** in der täglichen Sicherung, weil sie zu groß sind. Dafür beim Anbieter die **Server-Backups** bzw. Snapshots einschalten (Hetzner: 20 % Aufpreis), oder den Ordner regelmäßig auf ein anderes Speichersystem kopieren (z. B. `rclone` zu einer Hetzner Storage Box).
+- `server/data/files` enthält Fotos, Videos, Belege und Mail-Anhänge.
+- **Zweitkopie:** Mit `"filesBackupDir"` in `config.json` kopiert der Server jede Nacht alle neuen Dateien und die Sicherungen in einen zweiten Ordner. Das kann eine eingebundene Hetzner Storage Box sein, ein NAS oder ein zweites Laufwerk. Am besten zusätzlich die Server-Backups beim Anbieter einschalten (Hetzner: 20 % Aufpreis).
 - `server/data/audit.log` hält fest, wer wann was gespeichert, versendet oder gelöscht hat.
 
-## 7. Aktualisieren
+## 10. Aktualisieren
 
 ```bash
 cd /home/hv/hausverwaltung && sudo -u hv git pull && sudo systemctl restart hausverwaltung
@@ -191,7 +239,9 @@ node server.js benutzer-anlegen <login> "<Name>" <rolle> Benutzer anlegen (gibt 
 node server.js passwort-neu <login>                      neues Passwort erzeugen
 node server.js benutzer-liste
 node server.js pruefen                                   Prüfung einmal ausführen
-node server.js sicherung                                 Sicherung jetzt schreiben
+node server.js sicherung                                 Sicherung und Zweitkopie jetzt schreiben
+node server.js postfach                                  Postfach und Kontoauszug-Ordner jetzt abholen
+node server.js 2fa-aus <login>                           Zwei-Faktor-Anmeldung eines Benutzers abschalten
 ```
 
 ## Erster Test (lokal oder auf dem Server)
