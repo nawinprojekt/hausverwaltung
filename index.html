@@ -6908,7 +6908,6 @@ Object.assign(SCH,{Abrechnung:(SCH.Abrechnung||'')+' Mietpreisbremse Zeitmietver
 
 /* ---------- Hilfen ---------- */
 function w1252(s){var M={'€':128,'‚':130,'„':132,'…':133,'‘':145,'’':146,'“':147,'”':148,'•':149,'–':150,'—':151,'™':153},a=new Uint8Array(s.length);for(var i=0;i<s.length;i++){var c=s.charCodeAt(i),ch=s[i];a[i]=M[ch]||(c<256?c:63)}return a}
-function yr(d){return String(d||'').slice(0,4)}
 function dauer(d1,d2){return Math.round((new Date(d2)-new Date(d1))/864e5)}
 
 /* ---------- 1. DATENSICHERUNG ---------- */
@@ -6919,7 +6918,7 @@ async function snapSave(){try{var k='snap-'+td();if(await idbGet(k))return;await
 async function snapList(){try{var db=await idb();return await new Promise(function(res){var q=db.transaction('kv').objectStore('kv').getAllKeys();q.onsuccess=function(){res((q.result||[]).filter(function(x){return /^snap-/.test(x)}).sort().reverse())};q.onerror=function(){res([])}})}catch(e){return []}}
 async function snapLoad(k){var j=await idbGet(k);var o;try{o=JSON.parse(j)}catch(e){}if(!isO(o))return mo('Fehler','<p>Der Wiederherstellungspunkt ist beschädigt.</p>');if(PL.mode=='db'&&!PL.adm)return mo('Hinweis','<p>Nur der Admin kann einen Stand einspielen.</p>');S.bko=o;
  mo('Stand vom '+esc(dt(k.slice(5)))+' einspielen?','<p>Alle aktuellen Daten werden durch diesen Stand ersetzt'+(PL.mode=='db'?' – für alle Mitarbeiter':'')+'. Lade vorher zur Sicherheit eine Sicherung herunter.</p><p><button class="btn" onclick="xbkDl()">Erst aktuelle Sicherung herunterladen</button> <button class="btn p" onclick="xbki2()">Ja, ersetzen</button></p>')}
-function bkView(){var l=bkLast(),tage=l?dauer(l,td()):999,db=PL.mode=='db';
+function dsView(){var l=bkLast(),tage=l?dauer(l,td()):999,db=PL.mode=='db';
  setTimeout(async function(){var e=$('snapl');if(!e)return;var ks=await snapList();e.innerHTML=ks.length?ks.map(function(k){return '<div class="f"><span>'+esc(dt(k.slice(5)))+'</span><button class="btn" onclick="snapLoad(\''+k+'\')">Diesen Stand einspielen</button></div>'}).join(''):'<p class="mu">Noch kein Wiederherstellungspunkt – er entsteht beim nächsten Öffnen.</p>'},0);
  return '<div class="card"><h3>Datensicherung</h3>'+
  '<p class="'+(tage>7?'w':'ok')+'"><b>'+(l?'Letzte Sicherung: '+dt(l)+' ('+tage+' Tage)':'Noch keine Sicherung angelegt')+'</b></p>'+
@@ -7216,7 +7215,7 @@ grAdd('Dienstleister',[['Wartungsverträge','WartungsV']]);
 grAdd('Auswertung',[['Darlehen','DarlehenV'],['Grundbuch','GrundbuchV'],['Steuer & Heizung','SteuerV']]);
 grAdd('Abrechnung',[['Hausgeld-Abrechnung','HausgeldV']]);
 grAdd('Büro',[['Forderungen','FordV']]);
-Object.assign(XV,{BkV:bkView,PflichtV:pflichtView,MsV:msView,DatevV:datevExportView,ProtokollV:protokollGenView,WartungsV:wartungsvertraegeView,DarlehenV:darlehenView,GrundbuchV:grundbuchView,SteuerV:steuerView,HausgeldV:hausgeldView,FordV:fordView});
+Object.assign(XV,{BkV:dsView,PflichtV:pflichtView,MsV:msView,DatevV:datevExportView,ProtokollV:protokollGenView,WartungsV:wartungsvertraegeView,DarlehenV:darlehenView,GrundbuchV:grundbuchView,SteuerV:steuerView,HausgeldV:hausgeldView,FordV:fordView});
 Object.assign(SCH,{Abrechnung:(SCH.Abrechnung||'')+' DATEV EXTF Datensicherung Wiederherstellung Verjährung Mahnbescheid Zahlungsverzug Kündigung Weiterbildung Vermögensschadenhaftpflicht Zertifizierter Verwalter Auftragsverarbeitung Transparenzregister Heizungsprüfung Bleileitungen AfA Spekulationsfrist 559e Mietschuldenfreiheit Mietbescheinigung Jobcenter Vormiete 556g Balkonkraftwerk 554 Tod des Mieters Eigentümerwechsel Insolvenz Bürgschaft Hausordnung Tierhaltung Wartungsverträge Darlehen Grundbuch Begehung Hausgeld Abrechnungsspitze Fristen-Mail Google Kalender'});
 
 if(!D.seed1){D.seed1=1;L('objekte').push({id:uid(),name:'Musterstraße 1',art:'WEG',eig:'WEG Musterstraße 1'});['Max Mustermann','Max Musterfrau'].forEach(n=>L('zugaenge').push({id:uid(),name:n,rolle:'Eigentümer',obj:'Musterstraße 1'}));sv()}
