@@ -133,7 +133,7 @@
         if (k === 'length' || k === 'width' || k === 'height' || k === 'scrollTop') return 0;
         if (typeof k === 'string' && STR[k]) return '';
         if (k === 'toString' || k === 'valueOf' || k === 'toJSON') return () => '';
-        if (k === 'getContext' || k === 'closest' || k === 'querySelector' || k === 'getElementById') return () => null;
+        if (k === 'getContext') return () => null;
         if (k === 'querySelectorAll' || k === 'getElementsByTagName' || k === 'getElementsByClassName') return () => [];
         if (k === 'checked' || k === 'disabled' || k === 'files') return k === 'files' ? [] : false;
         return p;
@@ -228,7 +228,7 @@
     };
     const H = o.hostGlobals || {};
     const sb = Object.assign({
-      document: doc, localStorage: ls, sessionStorage: memStorage(), claude,
+      document: doc, localStorage: ls, sessionStorage: memStorage(), claude, HV_SERVER: { headless: true },
       navigator: { userAgent: 'Hausverwaltung-Server', language: 'de-DE', onLine: true, clipboard: { writeText: async () => {} } },
       location: { href: (o.host || 'http://localhost') + '/', origin: o.host || 'http://localhost', host: 'localhost', hostname: 'localhost', protocol: 'http:', pathname: '/', search: '', hash: '', reload() {}, assign() {}, replace() {} },
       history: { pushState() {}, replaceState() {}, back() {} },
@@ -247,7 +247,8 @@
 
     const trailer = '\n;({ready:()=>!!PL.ready,gate:()=>PL.gateT||"",pending:()=>{try{return plDiff().length}catch(e){return 0}},busy:()=>!!PL.busy,' +
       'fa:()=>{try{return fa()}catch(e){return -1}},fm:async()=>{if(typeof cnCheck=="function")await cnCheck();return typeof fmSend=="function"?fmSend(0):null},flush:()=>plFlush(),' +
-      'tickets:()=>(D.tickets||[]).length,fristen:()=>(D.tickets||[]).filter(t=>t.auto&&t.st!="Erledigt").length,err:()=>PL.err||""})';
+      'autoN:()=>(D.tickets||[]).filter(t=>t.auto).length,fristen:()=>(D.tickets||[]).filter(t=>t.auto&&t.st!="Erledigt").length,err:()=>PL.err||""})';
+    const before = (docsToD(o.store).tickets || []).filter(t => t && t.auto).length;
     const api = o.evalFn(code + trailer, sb);
     const t0 = Date.now(), max = o.timeoutMs || 90000, wait = ms => new Promise(r => setTimeout(r, ms));
     try {
@@ -256,12 +257,12 @@
         await wait(200);
       }
       if (!api.ready()) throw new Error('Die App wurde nicht rechtzeitig bereit' + (api.gate() ? ' (' + api.gate() + ')' : '') + '.');
-      const n = api.fa();
+      api.fa();
       try { await api.fm(); } catch (e) { log('Fristen-Mail: ' + (e && e.message)); }
       await wait(800);
       await api.flush();
       while ((api.pending() || api.busy()) && Date.now() - t0 < max) { await wait(300); if (!api.busy() && api.pending()) await api.flush(); }
-      return { ok: true, neu: Math.max(0, n), fristenOffen: api.fristen(), nichtUebertragen: api.pending(), fehler: api.err() };
+      return { ok: true, neu: Math.max(0, api.autoN() - before), fristenOffen: api.fristen(), nichtUebertragen: api.pending(), fehler: api.err() };
     } finally {
       timers.forEach(h => clearTimeout(h)); ivs.forEach(h => clearInterval(h));
     }
