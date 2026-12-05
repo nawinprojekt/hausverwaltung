@@ -7365,7 +7365,7 @@ R();
 /* ===== Servermodus: Beschriftungen, Kalender-Abo, Benutzerverwaltung ===== */
 if(window.HV_SERVER)(function(){var S=window.HV_SERVER,ml=S.mail||'E-Mail-Server';
  var RP=[[/Als Entwurf in Gmail/g,S.drafts?'Als Entwurf in Outlook':'Als Entwurf'],[/Entwurf liegt in Gmail/g,'Entwurf liegt in Outlook'],[/in Gmail unter „Entwürfe“/g,'im Postfach unter „Entwürfe“'],
-  [/Gmail und Google Kalender sind über Claude verbunden\./g,ml+' und Kalender sind über den Server verbunden.'],[/jeden Tag beim ersten Öffnen senden/g,'jeden Morgen senden'],
+  [/Gmail und (Google[ -])?Kalender sind über Claude verbunden\./g,ml+' und Kalender sind über den Server verbunden.'],[/jeden Tag beim ersten Öffnen senden/g,'jeden Morgen senden'],
   [/Hinweis: Die Software prüft, wenn sie geöffnet wird – ist sie mehrere Tage zu, kommt die Mail beim nächsten Öffnen\./g,'Der Server prüft jede Nacht und versendet die Mail auch, wenn niemand die Software geöffnet hat.'],
   [/Fristen nach Google übertragen/g,'Fristen in den Kalender'],[/in den Google Kalender/g,'in den Kalender'],[/im Google[ -]Kalender/g,'im Kalender'],[/Google[ -]Kalender/g,'Kalender'],
   [/über die Gmail-Anbindung/g,'über den Server'],[/\(Gmail\)/g,'('+ml+')'],[/Gmail verbinden/g,'E-Mail auf dem Server einrichten'],[/Gmail/g,ml],
