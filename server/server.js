@@ -655,13 +655,14 @@ function parseMail(raw) {
 function pdfXml(buf) {
   const s = buf.toString('latin1'), rx = /stream\r?\n/g; let m;
   while ((m = rx.exec(s))) {
+    if (s.slice(m.index - 3, m.index) === 'end') continue;
     const a = m.index + m[0].length; let e = s.indexOf('endstream', a); if (e < 0) break;
     const dict = s.slice(Math.max(0, s.lastIndexOf('<<', m.index)), m.index); let z = e;
     while (z > a && (buf[z - 1] === 10 || buf[z - 1] === 13)) z--;
     const raw = buf.subarray(a, z); let t = '';
     try { t = /FlateDecode/.test(dict) ? zlib.inflateSync(raw, { finishFlush: zlib.constants.Z_SYNC_FLUSH }).toString('utf8') : raw.toString('utf8'); } catch (x) { t = ''; }
     if (/CrossIndustryInvoice|<(\w+:)?Invoice[\s>]/.test(t)) return t.slice(t.indexOf('<'), t.lastIndexOf('>') + 1);
-    rx.lastIndex = e;
+    rx.lastIndex = e + 9;
   }
   return '';
 }
