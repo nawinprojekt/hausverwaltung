@@ -6382,6 +6382,527 @@ XV.KautZinsV=function(){
 
 Object.assign(SCH,{Abrechnung:(SCH.Abrechnung||'')+' Mahnwesen Staffelmiete Modernisierungsumlage Mietspiegelabgleich Eigentümerabrechnung Beschlusssammlung ETV-Protokoll Rauchwarnmelder Legionellen Grundsteuer Kautionszinsen DSGVO Versicherungsschäden'});
 
+/* ========== BATCH 3: 40 FEATURES ========== */
+
+/* === GENERIC PRÜFFRISTEN-SYSTEM (45-53 minus VSP/Winterdienst) === */
+var PRUEF={
+aufzug:{key:'aufzugP',t:'Aufzugsprüfung',d:730,iv:'alle 2 Jahre',r:'BetrSichV §16: Aufzüge alle 2 Jahre durch zugelassene Überwachungsstelle (ZÜS) prüfen.'},
+spielplatz:{key:'spielplatzP',t:'Spielplatzprüfung',d:365,iv:'jährlich',r:'DIN EN 1176/1177: Jährliche Hauptinspektion + wöchentliche Sichtkontrolle + 1-3-monatliche operative Inspektion.'},
+feuerloescher:{key:'feuerloeschP',t:'Feuerlöscher',d:730,iv:'alle 2 Jahre',r:'DIN 14406, ASR A2.2: Feuerlöscher alle 2 Jahre durch Sachkundige prüfen. Aussonderung nach 20-25 Jahren.'},
+schornstein:{key:'schornsteinP',t:'Schornsteinfeger',d:365,iv:'jährlich (Kehrtage)',r:'SchfHwG, 1. BImSchV: Feuerstättenschau alle 7 Jahre (§14 SchfHwG). Regelmäßige Kehr-/Überprüfungstermine nach KÜO.'},
+heizung:{key:'heizungP',t:'Heizungswartung',d:365,iv:'jährlich',r:'§60a GEG: Jährliche Wartung und Optimierung. Heizungscheck für Gasheizungen Pflicht.'},
+energieausweis:{key:'energieausweisP',t:'Energieausweis',d:3650,iv:'alle 10 Jahre',r:'§§79-88 GEG: Energieausweis 10 Jahre gültig. Pflicht bei Verkauf, Vermietung, Verpachtung.'},
+trinkwasser:{key:'trinkwasserP',t:'Trinkwasser (erweitert)',d:365,iv:'jährlich',r:'TrinkwV §14: Jährliche Untersuchung auf mikrobiologische + chemische Parameter (coliforme Bakterien, E. coli, Blei, Kupfer, Nitrat).'}
+};
+function pruefDashboard(){
+ var alle=[];
+ L('objekte').forEach(function(o){
+  Object.keys(PRUEF).forEach(function(k){
+   var c=PRUEF[k],last=o[c.key]||null,next=last?ad(last,c.d):null,ue=next&&next<td();
+   alle.push({obj:o.name,typ:c.t,key:c.key,last:last,next:next,ue:ue,iv:c.iv,tg:next?Math.round((new Date(next)-new Date(td()))/86400000):9999})
+  });
+  if(o.legioPruef){var n=ad(o.legioPruef,1095);alle.push({obj:o.name,typ:'Legionellen',key:'legioPruef',last:o.legioPruef,next:n,ue:n<td(),iv:'alle 3 Jahre',tg:Math.round((new Date(n)-new Date(td()))/86400000)})}
+ });
+ alle.sort(function(a,b){return a.tg-b.tg});
+ return '<div class="card"><h3>Prüffristen-Übersicht (alle Objekte)</h3>'+
+  tbl(['Objekt','Prüfung','Intervall','Letzte','Nächste','Status','Aktion'],alle.map(function(a){
+   return '<tr class="'+(a.ue?'w':(!a.last?'w':''))+'"><td>'+esc(a.obj)+'</td><td>'+esc(a.typ)+'</td><td>'+esc(a.iv)+'</td><td>'+(a.last?dt(a.last):'nie')+'</td><td>'+(a.next?dt(a.next):'–')+'</td><td>'+(a.ue?'<b>ÜBERFÄLLIG</b>':a.last?'OK':'offen')+'</td><td><button class="btn" onclick="pruefDoneFor(\''+esc(a.key)+'\',\''+esc(a.obj)+'\')">Geprüft</button></td></tr>'}))+
+  '<p class="mu">Rechtsgrundlagen: BetrSichV (Aufzüge), DIN EN 1176 (Spielplätze), DIN 14406/ASR A2.2 (Feuerlöscher), SchfHwG/1. BImSchV (Schornsteinfeger), §60a GEG (Heizung), §§79-88 GEG (Energieausweis), TrinkwV (Trinkwasser/Legionellen).</p></div>'}
+function pruefDoneFor(key,obj){
+ var o=L('objekte').find(function(x){return x.name==obj});
+ if(o){o[key]=td();sv();R();mo('Prüfung','Dokumentiert für '+esc(obj)+'.')}}
+
+/* === 28. MIETPREISBREMSE (§§556d-g BGB) === */
+function mietpreisbremseView(){
+ var mvs=L('mv').filter(function(m){return !m.ende||m.ende>=td()});
+ if(!mvs.length)return '<div class="card mu">Keine aktiven Mietverträge.</div>';
+ return '<div class="card"><h3>Mietpreisbremse (§§556d-g BGB)</h3>'+
+  tbl(['Mieter','Objekt','Miete/m²','Vergleichsmiete','110%-Grenze','Status'],mvs.map(function(m){
+   var e=L('einheiten').find(function(x){return x.obj==m.obj&&x.einh==m.einh})||{};
+   var fl=fnum(e.flaeche)||1;var qm=Math.round(fnum(m.miete)/fl*100)/100;
+   var vgl=fnum(m.vglmiete)||0;var grenze=vgl?Math.round(vgl*1.1*100)/100:0;
+   var ok=!vgl||qm<=grenze;
+   return '<tr><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td>'+eur(qm)+'</td><td>'+(vgl?eur(vgl):'<span class="w">eintragen</span>')+'</td><td>'+(grenze?eur(grenze):'–')+'</td><td class="'+(ok?'ok':'w')+'">'+(vgl?(ok?'OK':'ÜBER GRENZE'):'prüfen')+'</td></tr>'}))+
+  '<p class="mu">§§556d-g BGB: In Gebieten mit angespanntem Wohnungsmarkt darf die Miete bei Neuvermietung max. 10% über der ortsüblichen Vergleichsmiete liegen. Ausnahmen: Neubau (Erstbezug nach 01.10.2014), umfassende Modernisierung, Vormiete war bereits höher. Vergleichsmiete im MV-Feld „vglmiete" (€/m²) eintragen.</p></div>'}
+
+/* === 29. BK-VORAUSZAHLUNGSANPASSUNG (§560 BGB) === */
+function bkVzView(){
+ var mvs=L('mv').filter(function(m){return !m.ende||m.ende>=td()});
+ return '<div class="card"><h3>Vorauszahlungsanpassung (§560 BGB)</h3>'+
+  tbl(['Mieter','Objekt','VZ/Monat','Letzte NK','Differenz','Neue VZ','Aktion'],mvs.map(function(m){
+   var vz=fnum(m.nkVz)||0;var lnk=fnum(m.letzteNk)||0;
+   var diff=lnk?Math.round((lnk/12-vz)*100)/100:0;
+   return '<tr><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td>'+eur(vz)+'</td><td>'+(lnk?eur(lnk)+'/J':'–')+'</td><td class="'+(diff>0?'w':diff<0?'ok':'')+'">'+eur(diff)+'</td><td>'+eur(Math.max(0,vz+diff))+'</td><td>'+(Math.abs(diff)>5?'<button class="btn" onclick="vzAnpassSchreiben(\''+esc(m.id)+'\')">Schreiben</button>':'–')+'</td></tr>'}))+
+  '<p class="mu">§560 BGB: Nach NK-Abrechnung kann jede Partei die Vorauszahlung auf den Monatsbetrag der letzten Abrechnung anpassen. Felder im MV: „nkVz" (akt. Vorauszahlung/Mon.) und „letzteNk" (letzte NK gesamt/Jahr).</p></div>'}
+function vzAnpassSchreiben(mvid){
+ var m=L('mv').find(function(x){return x.id==mvid});if(!m)return;
+ var vz=fnum(m.nkVz)||0,neueVz=Math.max(0,Math.round(fnum(m.letzteNk)/12*100)/100);
+ var text='Betreff: Anpassung der Betriebskostenvorauszahlung – '+m.obj+', '+m.einh+'\n\nSehr geehrte/r '+m.mieter+',\n\nauf Grundlage der Betriebskostenabrechnung passe ich die monatliche Vorauszahlung an:\n\nBisher: '+eur(vz)+'\nNeu: '+eur(neueVz)+'\n\nDie Anpassung gilt ab dem übernächsten Monat.\n\n§560 BGB\n';
+ dkMake({key:'vza|'+mvid+'|'+td(),art:'Vorauszahlung',quelle:'VZ-Anpassung',text:text});
+ sv();R();mo('VZ-Anpassung','Schreiben als Entwurf erzeugt.')}
+
+/* === 30. ZEITMIETVERTRAG (§575 BGB) === */
+function zeitmietView(){
+ var zmv=L('mv').filter(function(m){return m.ende});
+ if(!zmv.length)return '<div class="card mu">Keine befristeten Mietverträge.</div>';
+ return '<div class="card"><h3>Zeitmietverträge (§575 BGB)</h3>'+
+  tbl(['Mieter','Objekt','Beginn','Ende','Resttage','Grund','Status'],zmv.map(function(m){
+   var tage=Math.round((new Date(m.ende)-new Date(td()))/86400000);
+   return '<tr class="'+(tage<90?'w':'')+'"><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td>'+(m.beginn?dt(m.beginn):'–')+'</td><td>'+dt(m.ende)+'</td><td>'+tage+'</td><td>'+esc(m.befristungsgrund||'nicht angegeben')+'</td><td>'+(tage<0?'abgelaufen':tage<90?'bald!':'OK')+'</td></tr>'}))+
+  '<p class="mu">§575 BGB: Befristung nur bei konkretem Grund (Eigenbedarf, Abriss/Umbau, Werkswohnung). Ohne Grund: unwirksam → unbefristeter Vertrag. Spätestens 4 Monate vor Ablauf Mieter den Grund mitteilen. Feld „befristungsgrund" im MV.</p></div>'}
+
+/* === 31. SCHÖNHEITSREPARATUREN === */
+function schoenheitView(){
+ var mvs=L('mv').filter(function(m){return !m.ende||m.ende>=td()});
+ return '<div class="card"><h3>Schönheitsreparaturen</h3>'+
+  tbl(['Mieter','Objekt','Einzug','Zustand','Klausel','Letzter Anstrich','Status'],mvs.map(function(m){
+   var kl=m.schoenheitKlausel||'';var wirksam=kl&&!/starr|frist/i.test(kl);
+   return '<tr><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td>'+(m.beginn?dt(m.beginn):'–')+'</td><td>'+esc(m.einzugZustand||'?')+'</td><td class="'+(wirksam?'ok':kl?'w':'')+'">'+esc(kl||'nicht erfasst')+'</td><td>'+(m.letzterAnstrich?dt(m.letzterAnstrich):'–')+'</td><td>'+(wirksam?'wirksam':'<b>prüfen</b>')+'</td></tr>'}))+
+  '<p class="mu">BGH VIII ZR 185/14: Starre Fristenpläne unwirksam. Flexible Klauseln mit „im Allgemeinen" zulässig. Unrenoviert übergeben = keine Renovierungspflicht ohne Ausgleich (BGH VIII ZR 163/18). MV-Felder: „einzugZustand", „schoenheitKlausel", „letzterAnstrich".</p></div>'}
+
+/* === 32. EIGENBEDARFSKÜNDIGUNG (§573 Abs. 2 Nr. 2 BGB) === */
+function eigenbedarfView(){
+ var mvs=L('mv').filter(function(m){return !m.ende||m.ende>=td()});
+ return '<div class="card"><h3>Eigenbedarfskündigung (§573 BGB)</h3>'+
+  tbl(['Mieter','Objekt','Mietbeginn','Dauer','Frist','Aktion'],mvs.map(function(m){
+   var d=m.beginn?Math.round((new Date(td())-new Date(m.beginn))/86400000/365):0;
+   var f=d<5?'3 Mon.':d<8?'6 Mon.':'9 Mon.';
+   return '<tr><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td>'+(m.beginn?dt(m.beginn):'–')+'</td><td>~'+d+' J.</td><td>'+f+'</td><td><button class="btn" onclick="eigenbedarfKuend(\''+esc(m.id)+'\')">Kündigung</button></td></tr>'}))+
+  '<p class="mu">§573 Abs. 2 Nr. 2 BGB: Kündigung wegen Eigenbedarf. Kündigungsfrist nach §573c: bis 5 J.→3 Mon., bis 8 J.→6 Mon., ab 8 J.→9 Mon. Bedarfsperson: Vermieter, Familienangehörige, Haushaltsangehörige. Vorgetäuschter Eigenbedarf = Schadensersatz! Widerspruchsrecht des Mieters: §574 BGB (Sozialklausel).</p></div>'}
+function eigenbedarfKuend(mvid){
+ var m=L('mv').find(function(x){return x.id==mvid});if(!m)return;
+ var person=prompt('Bedarfsperson (Name + Verhältnis):')||'';
+ var grund=prompt('Nutzungswunsch:')||'';
+ var d=m.beginn?Math.round((new Date(td())-new Date(m.beginn))/86400000/365):0;
+ var frist=d<5?3:d<8?6:9;
+ var text='Betreff: Kündigung wegen Eigenbedarf – '+m.obj+', '+m.einh+'\n\nSehr geehrte/r '+m.mieter+',\n\nhiermit kündige ich das Mietverhältnis ordentlich wegen Eigenbedarfs zum '+dt(ad(td(),frist*30))+'.\n\nBedarfsperson: '+person+'\nNutzungswunsch: '+grund+'\n\nKündigungsfrist: '+frist+' Monate (Mietdauer ca. '+d+' Jahre, §573c BGB).\n\nIch weise auf Ihr Widerspruchsrecht nach §574 BGB hin (Sozialklausel/Härtefall). Widerspruch spätestens 2 Monate vor Mietende schriftlich.\n\n§573 Abs. 2 Nr. 2 BGB\n';
+ dkMake({key:'eb|'+mvid+'|'+td(),art:'Kündigung',quelle:'Eigenbedarfskündigung',text:text});
+ sv();R();mo('Eigenbedarf','Kündigung als Entwurf erzeugt. Frist: '+frist+' Monate.')}
+
+/* === 33. UNTERVERMIETUNG (§553 BGB) === */
+function untervermietungView(){
+ var uv=L('untervermietung')||[];
+ return '<div class="card"><h3>Untervermietung (§553 BGB)</h3>'+
+  '<button class="btn p" onclick="uvNeu()">+ Antrag erfassen</button>'+
+  (uv.length?tbl(['Mieter','Objekt','Untermieter','Seit','Zuschlag','Status'],uv.map(function(u){
+   return '<tr><td>'+esc(u.mieter||'')+'</td><td>'+esc(u.obj||'')+'</td><td>'+esc(u.untermieter||'')+'</td><td>'+(u.seit?dt(u.seit):'–')+'</td><td>'+(u.zuschlag?eur(fnum(u.zuschlag)):'–')+'</td><td>'+esc(u.status||'beantragt')+'</td></tr>'})):'<p class="mu">Keine Untervermietungen.</p>')+
+  '<p class="mu">§553 BGB: Mieter hat Anspruch auf Erlaubnis bei berechtigtem Interesse. Vermieter darf Zuschlag verlangen. Verweigerung nur bei wichtigem Grund (Person des Dritten, Überbelegung).</p></div>'}
+function uvNeu(){D.untervermietung=D.untervermietung||[];var mi=prompt('Hauptmieter:')||'';var ob=prompt('Objekt:')||'';var um=prompt('Untermieter:')||'';D.untervermietung.push({id:uid(),mieter:mi,obj:ob,untermieter:um,seit:td(),zuschlag:'',status:'beantragt'});sv();R()}
+
+/* === 34. SONDERKÜNDIGUNGSRECHT (§555e BGB) === */
+function sonderKuendView(){
+ var mvs=L('mv').filter(function(m){return !m.ende||m.ende>=td()});
+ return '<div class="card"><h3>Sonderkündigungsrecht nach Modernisierung (§555e BGB)</h3>'+
+  tbl(['Mieter','Objekt','Aktion'],mvs.map(function(m){
+   return '<tr><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td><button class="btn" onclick="sonderKuendInfo(\''+esc(m.id)+'\')">Hinweis erzeugen</button></td></tr>'}))+
+  '<p class="mu">§555e BGB: Nach Modernisierungsankündigung Sonderkündigung zum Ablauf des übernächsten Monats. Vermieter muss in der Ankündigung darauf hinweisen (§555c Abs. 2 BGB).</p></div>'}
+function sonderKuendInfo(mvid){
+ var m=L('mv').find(function(x){return x.id==mvid});if(!m)return;
+ var text='Betreff: Hinweis auf Sonderkündigungsrecht – '+m.obj+', '+m.einh+'\n\nSehr geehrte/r '+m.mieter+',\n\nim Zusammenhang mit der Modernisierungsmaßnahme weise ich auf Ihr Sonderkündigungsrecht hin:\n\nGemäß §555e BGB können Sie zum Ablauf des übernächsten Monats nach Zugang dieser Ankündigung außerordentlich kündigen.\n\n';
+ dkMake({key:'sk|'+mvid+'|'+td(),art:'Hinweis',quelle:'Sonderkündigungsrecht §555e',text:text});
+ sv();R();mo('Sonderkündigung','Hinweisschreiben als Entwurf erzeugt.')}
+
+/* === 35. MIETMINDERUNG (§536 BGB) === */
+function mietminderungView(){
+ var mm=L('mietminderungen')||[];
+ return '<div class="card"><h3>Mietminderungen (§536 BGB)</h3>'+
+  '<button class="btn p" onclick="mmNeu()">+ Minderung erfassen</button>'+
+  (mm.length?tbl(['Mieter','Objekt','Mangel','Quote','Seit','Minderung/Mon.','Status'],mm.map(function(m){
+   var mv=L('mv').find(function(x){return x.id==m.mvid})||{};
+   var miete=fnum(mv.miete)||fnum(m.miete)||0;
+   return '<tr><td>'+esc(m.mieter||mv.mieter||'')+'</td><td>'+esc(m.obj||mv.obj||'')+'</td><td>'+esc(m.mangel||'')+'</td><td>'+esc(m.quote)+'%</td><td>'+(m.seit?dt(m.seit):'–')+'</td><td>'+eur(Math.round(miete*fnum(m.quote)/100*100)/100)+'</td><td>'+esc(m.status||'aktiv')+'</td></tr>'})):'<p class="mu">Keine Mietminderungen.</p>')+
+  '<p class="mu">§536 BGB: Minderung bei Mängeln. Typische Quoten: Heizungsausfall Winter 70-100%, Schimmel 10-30%, Lärm 10-25%, Aufzug defekt 5-15%. Gilt ab Mängelanzeige. Vermieter muss Mangel beseitigen (§535 BGB).</p></div>'}
+function mmNeu(){D.mietminderungen=D.mietminderungen||[];var mi=prompt('Mieter:')||'';var ob=prompt('Objekt:')||'';var ma=prompt('Mangel:')||'';var qu=prompt('Quote %:')||'0';D.mietminderungen.push({id:uid(),mieter:mi,obj:ob,mangel:ma,quote:qu,seit:td(),status:'aktiv'});sv();R()}
+
+/* === 36. HÄRTEINWAND (§559 Abs. 4, §574 BGB) === */
+function haerteView(){
+ var mvs=L('mv').filter(function(m){return !m.ende||m.ende>=td()});
+ return '<div class="card"><h3>Härteinwand-Prüfung</h3>'+
+  tbl(['Mieter','Objekt','Warmmiete','30%-Schwelle','Risiko'],mvs.map(function(m){
+   var warm=fnum(m.miete)+fnum(m.nkVz);var eink=fnum(m.einkommen)||0;
+   var schw=eink?Math.round(eink*0.3*100)/100:0;
+   return '<tr class="'+(eink&&warm>schw?'w':'')+'"><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td>'+eur(warm)+'</td><td>'+(eink?eur(schw):'<span class="w">Einkommen?</span>')+'</td><td>'+(eink?(warm>schw?'HOCH':'gering'):'unbekannt')+'</td></tr>'}))+
+  '<p class="mu">§559 Abs. 4 BGB: Mieterhöhung nach Modernisierung ausgeschlossen bei Härte (Miete >30% Nettoeinkommen). §574 BGB: Widerspruchsrecht bei Kündigung. MV-Feld „einkommen" (Netto/Monat) eintragen, soweit bekannt.</p></div>'}
+
+/* === 37. SONDERUMLAGE (§28 Abs. 1 WEG) === */
+function sonderumlageView(){
+ var obj=cob()||'';if(!obj){var os=L('objekte').filter(function(o){return isW(o)});if(os.length)obj=os[0].name}
+ return '<div class="card"><h3>Sonderumlage (§28 Abs. 1 WEG)</h3>'+
+  '<div class="f"><select onchange="S._suObj=this.value;R()">'+L('objekte').filter(function(o){return isW(o)}).map(function(o){return '<option '+(o.name==obj?'selected':'')+'>'+esc(o.name)+'</option>'}).join('')+'</select>'+
+  '<button class="btn p" onclick="sonderumlageCalc(\''+esc(obj)+'\')">Sonderumlage berechnen</button></div>'+
+  '<p class="mu">§28 Abs. 1 WEG: Sonderumlagen durch Beschluss der ETV. Verteilung nach MEA, sofern nicht anders beschlossen.</p></div>'}
+function sonderumlageCalc(obj){
+ if(!isW(L('objekte').find(function(o){return o.name==obj})))return mo('Hinweis','Nur für WEG.');
+ var betrag=fnum(prompt('Gesamtbetrag €:')||'0');if(!betrag)return;
+ var grund=prompt('Grund:')||'';
+ var es=L('einheiten').filter(function(e){return e.obj==obj});
+ var totalMea=es.reduce(function(a,e){return a+fnum(e.mea)},0);
+ var eigs=L('zugaenge').filter(function(z){return z.obj==obj&&/eigentümer/i.test(z.rolle||'')});
+ mo('Sonderumlage',
+  '<h3>Sonderumlage – '+esc(obj)+'</h3><p>Grund: '+esc(grund)+' · Gesamt: <b>'+eur(betrag)+'</b></p>'+
+  tbl(['Eigentümer','MEA','Anteil','Betrag'],eigs.map(function(eig){
+   var eigEs=es.filter(function(e){var z=L('zugaenge').find(function(z2){return z2.obj==obj&&z2.einh==e.einh&&/eigentümer/i.test(z2.rolle||'')});return z&&z.name==eig.name});
+   var mea=eigEs.reduce(function(a,e){return a+fnum(e.mea)},0);var ant=totalMea>0?mea/totalMea:0;
+   return '<tr><td>'+esc(eig.name)+'</td><td>'+mea+'</td><td>'+String(Math.round(ant*10000)/100).replace('.',',')+' %</td><td><b>'+eur(Math.round(betrag*ant*100)/100)+'</b></td></tr>'})))}
+
+/* === 38. UMLAUFBESCHLUSS (§23 Abs. 3 WEG) === */
+function umlaufView(){
+ var ub=L('umlaufbeschluesse')||[];
+ var obj=cob()||'';if(!obj){var os=L('objekte').filter(function(o){return isW(o)});if(os.length)obj=os[0].name}
+ return '<div class="card"><h3>Umlaufbeschlüsse (§23 Abs. 3 WEG)</h3>'+
+  '<button class="btn p" onclick="umlaufNeu(\''+esc(obj)+'\')">+ Umlaufbeschluss starten</button>'+
+  (ub.filter(function(b){return b.obj==obj}).length?tbl(['Datum','Beschluss','Zustimmungen','Benötigt','Status'],ub.filter(function(b){return b.obj==obj}).map(function(b){
+   return '<tr><td>'+dt(b.datum||'')+'</td><td>'+esc(b.text||'')+'</td><td>'+String(b.zust||0)+'</td><td>'+String(b.ben||0)+'</td><td>'+esc(b.status||'offen')+'</td></tr>'})):'<p class="mu">Keine Umlaufbeschlüsse.</p>')+
+  '<p class="mu">§23 Abs. 3 WEG: Allstimmigkeit erforderlich (alle Eigentümer in Textform). Seit WEG-Reform 2020: laufende Verwaltung auch mit einfacher Mehrheit im Umlauf möglich, wenn GO es erlaubt.</p></div>'}
+function umlaufNeu(obj){D.umlaufbeschluesse=D.umlaufbeschluesse||[];var t=prompt('Beschlusstext:')||'';var eigs=L('zugaenge').filter(function(z){return z.obj==obj&&/eigentümer/i.test(z.rolle||'')});D.umlaufbeschluesse.push({id:uid(),obj:obj,datum:td(),text:t,zust:0,ben:eigs.length,status:'offen'});sv();R();mo('Umlaufbeschluss','Angelegt. Benötigt '+eigs.length+' Zustimmungen.')}
+
+/* === 39. VERWALTERVERTRAG (§26 WEG) === */
+function verwalterView(){
+ var objs=L('objekte').filter(function(o){return isW(o)});
+ if(!objs.length)return '<div class="card mu">Keine WEG-Objekte.</div>';
+ return '<div class="card"><h3>Verwalterverträge (§26 WEG)</h3>'+
+  tbl(['Objekt','Verwalter','Bestellt von','Bestellt bis','Resttage','Status'],objs.map(function(o){
+   var bis=o.verwalterBis||'';var tage=bis?Math.round((new Date(bis)-new Date(td()))/86400000):0;
+   return '<tr class="'+(bis&&tage<180?'w':'')+'"><td>'+esc(o.name)+'</td><td>'+esc(o.verwalter||'?')+'</td><td>'+(o.verwalterVon?dt(o.verwalterVon):'–')+'</td><td>'+(bis?dt(bis):'–')+'</td><td>'+(bis?tage:'–')+'</td><td>'+(bis?(tage<0?'abgelaufen':tage<180?'bald!':'OK'):'prüfen')+'</td></tr>'}))+
+  '<p class="mu">§26 WEG: Erstbestellung max. 3 Jahre, Wiederbestellung max. 5 Jahre. Abberufung jederzeit mit einfacher Mehrheit (§26 Abs. 3 WEG). Felder im Objekt: „verwalter", „verwalterVon", „verwalterBis".</p></div>'}
+
+/* === 40. BAULICHE VERÄNDERUNG (§20 WEG) === */
+function bauVeraendView(){
+ var bv2=L('bauveraenderungen')||[];
+ var obj=cob()||'';if(!obj){var os=L('objekte').filter(function(o){return isW(o)});if(os.length)obj=os[0].name}
+ return '<div class="card"><h3>Bauliche Veränderungen (§20 WEG)</h3>'+
+  '<button class="btn p" onclick="bvNeu2(\''+esc(obj)+'\')">+ Antrag erfassen</button>'+
+  (bv2.filter(function(b){return b.obj==obj}).length?tbl(['Datum','Antragsteller','Maßnahme','Kosten','Status'],bv2.filter(function(b){return b.obj==obj}).map(function(b){
+   return '<tr><td>'+dt(b.datum||'')+'</td><td>'+esc(b.antragsteller||'')+'</td><td>'+esc(b.massnahme||'')+'</td><td>'+(b.kosten?eur(fnum(b.kosten)):'–')+'</td><td>'+esc(b.status||'beantragt')+'</td></tr>'})):'<p class="mu">Keine Anträge.</p>')+
+  '<p class="mu">§20 WEG: Beschluss erforderlich. Privilegierte Maßnahmen (Barrierefreiheit, E-Mobilität, Einbruchschutz, Glasfaser) kann jeder Eigentümer verlangen. Kosten: nur Zustimmende, es sei denn 2/3 Stimmen + >50% MEA → alle.</p></div>'}
+function bvNeu2(obj){D.bauveraenderungen=D.bauveraenderungen||[];var a=prompt('Antragsteller:')||'';var m=prompt('Maßnahme:')||'';var k=prompt('Kosten €:')||'';D.bauveraenderungen.push({id:uid(),obj:obj,datum:td(),antragsteller:a,massnahme:m,kosten:k,status:'beantragt'});sv();R()}
+
+/* === 41. HEIZKOSTENABRECHNUNG (HeizkostenV) === */
+function heizkostenView(){
+ var obj=cob()||L('objekte')[0]&&L('objekte')[0].name||'';
+ var jahr=S.hkJ||String(new Date().getFullYear()-1);S.hkJ=jahr;
+ var es=L('einheiten').filter(function(e){return e.obj==obj});
+ var totalFl=es.reduce(function(a,e){return a+fnum(e.flaeche)},0);
+ var totalVbr=es.reduce(function(a,e){return a+fnum(e['hk'+jahr])},0);
+ var o=L('objekte').find(function(x){return x.name==obj})||{};
+ var gesHK=fnum(o['heizkosten'+jahr])||0;var aV=fnum(o.hkVerbrauchsanteil)||70;var aF=100-aV;
+ return '<div class="card"><h3>Heizkostenabrechnung '+esc(jahr)+'</h3>'+
+  '<div class="f"><select onchange="S._hkO=this.value;R()">'+L('objekte').map(function(x){return '<option '+(x.name==obj?'selected':'')+'>'+esc(x.name)+'</option>'}).join('')+'</select>'+
+  '<input type="number" value="'+esc(jahr)+'" style="max-width:100px" onchange="S.hkJ=this.value;R()"></div>'+
+  '<table><tr><td>Gesamtheizkosten</td><td>'+(gesHK?eur(gesHK):'<span class="w">eintragen: heizkosten'+esc(jahr)+'</span>')+'</td></tr>'+
+  '<tr><td>Verteilung</td><td>'+aV+'% Verbrauch / '+aF+'% Fläche</td></tr></table>'+
+  (gesHK?tbl(['Einheit','Fläche','Verbrauch','Flächenanteil','Verbrauchsanteil','Gesamt'],es.map(function(e){
+   var fl=fnum(e.flaeche)||0;var vbr=fnum(e['hk'+jahr])||0;
+   var kF=totalFl>0?Math.round(gesHK*aF/100*(fl/totalFl)*100)/100:0;
+   var kV=totalVbr>0?Math.round(gesHK*aV/100*(vbr/totalVbr)*100)/100:0;
+   return '<tr><td>'+esc(e.einh)+'</td><td>'+String(fl).replace('.',',')+'</td><td>'+String(vbr).replace('.',',')+'</td><td>'+eur(kF)+'</td><td>'+eur(kV)+'</td><td><b>'+eur(kF+kV)+'</b></td></tr>'})):'')+
+  '<p class="mu">HeizkostenV §§6-9: 50-70% nach Verbrauch (Standard 70/30). Im Objekt „heizkostenJAHR" und „hkVerbrauchsanteil" eintragen. Pro Einheit: „hkJAHR" (Verbrauchswert). Fernablesbare Zähler seit 01.12.2021 Pflicht (§5 Abs. 3).</p></div>'}
+
+/* === 42. BELEGEINSICHT (§259 BGB) === */
+function belegeinsichtView(){
+ var be=L('belegeinsichten')||[];
+ return '<div class="card"><h3>Belegeinsicht (§259 BGB)</h3>'+
+  '<button class="btn p" onclick="beNeu()">+ Termin eintragen</button>'+
+  (be.length?tbl(['Datum','Person','Objekt','Jahr','Notizen'],be.map(function(b){
+   return '<tr><td>'+dt(b.datum||'')+'</td><td>'+esc(b.person||'')+'</td><td>'+esc(b.obj||'')+'</td><td>'+esc(b.jahr||'')+'</td><td>'+esc(b.notizen||'')+'</td></tr>'})):'<p class="mu">Keine Belegeinsichten.</p>')+
+  '<p class="mu">§259 BGB / §28 WEG: Recht auf Belegeinsicht innerhalb der Einwendungsfrist (12 Mon. nach Zugang). Kopien auf eigene Kosten.</p></div>'}
+function beNeu(){D.belegeinsichten=D.belegeinsichten||[];var p=prompt('Person:')||'';var o=prompt('Objekt:')||'';var j=prompt('Abrechnungsjahr:')||'';D.belegeinsichten.push({id:uid(),datum:td(),person:p,obj:o,jahr:j,notizen:''});sv();R()}
+
+/* === 43. ABRECHNUNGSFRIST-WARNER (§556 Abs. 3 BGB) === */
+function fristWarnerView(){
+ var objs=L('objekte');var jahr=String(new Date().getFullYear()-1);
+ return '<div class="card"><h3>Abrechnungsfristen (§556 Abs. 3 BGB)</h3>'+
+  tbl(['Objekt','Jahr','Frist bis','Verbleibend','Status'],objs.map(function(o){
+   var abrD=o['nkAbr'+jahr]||'';var st=o.abrStichtag||'12-31';
+   var fristEnde=ad(jahr+'-'+st,365);
+   var tage=Math.round((new Date(fristEnde)-new Date(td()))/86400000);
+   return '<tr class="'+(abrD?'':(tage<90?'w':''))+'"><td>'+esc(o.name)+'</td><td>'+jahr+'</td><td>'+dt(fristEnde)+'</td><td>'+(abrD?'erledigt':tage+' Tage')+'</td><td>'+(abrD?'<span class="ok">erstellt</span>':(tage<0?'<b>VERFRISTET!</b>':tage<90?'<b>Eile!</b>':'OK'))+'</td></tr>'}))+
+  '<p class="mu">§556 Abs. 3 BGB: NK-Abrechnung innerhalb 12 Monaten nach Abrechnungszeitraum. Verspätete Nachforderungen ausgeschlossen! Guthaben trotzdem erstatten. Im Objekt „nkAbrJAHR" (Datum) eintragen.</p></div>'}
+
+/* === 44. BETRIEBSKOSTENSPIEGEL === */
+function bkSpiegelView(){
+ var objs=L('objekte');var dmbGes=2.88;
+ return '<div class="card"><h3>Betriebskostenspiegel-Vergleich</h3>'+
+  tbl(['Objekt','Fläche','NK/m²/Mon.','DMB-Schnitt','Differenz','Bewertung'],objs.map(function(o){
+   var es=L('einheiten').filter(function(e){return e.obj==o.name});
+   var fl=es.reduce(function(a,e){return a+fnum(e.flaeche)},0);
+   var jahr=String(new Date().getFullYear()-1);
+   var kosten=nkKosten(o.name,jahr);var gK=0;Object.values(kosten).forEach(function(v){gK+=v});
+   var qm=fl>0?Math.round(gK/fl/12*100)/100:0;var diff=Math.round((qm-dmbGes)*100)/100;
+   return '<tr><td>'+esc(o.name)+'</td><td>'+String(Math.round(fl))+'</td><td>'+eur(qm)+'</td><td>'+eur(dmbGes)+'</td><td class="'+(diff>0.5?'w':diff<-0.3?'ok':'')+'">'+eur(diff)+'</td><td>'+(diff>0.5?'über Schnitt':diff<-0.3?'günstig':'normal')+'</td></tr>'}))+
+  '<p class="mu">Vergleich mit Deutschem Betriebskostenspiegel (DMB). Durchschnitt: 2,88 €/m²/Mon. Größter Posten: Heizung (~1,07 €/m²). Deutliche Abweichungen nach oben prüfen.</p></div>'}
+
+/* === 49. VERKEHRSSICHERUNGSPFLICHT (§823 BGB) === */
+function vspView(){
+ var obj=cob()||L('objekte')[0]&&L('objekte')[0].name||'';
+ var o=L('objekte').find(function(x){return x.name==obj})||{};
+ var items=['Treppenhausbeleuchtung','Handläufe/Geländer','Gehwege','Bäume (Totholz)','Dach','Spielgeräte','Winterdienst-Bereitschaft','Parkplatz','Kellerzugänge','Müllplatz','Eingang/Schließanlage','Briefkästen'];
+ var ch=o.vspChecks||{};
+ return '<div class="card"><h3>Verkehrssicherung – '+esc(obj)+'</h3>'+
+  '<div class="f"><select onchange="S._vspO=this.value;R()">'+L('objekte').map(function(x){return '<option '+(x.name==obj?'selected':'')+'>'+esc(x.name)+'</option>'}).join('')+'</select>'+
+  '<button class="btn p" onclick="vspPruef(\''+esc(obj)+'\')">Alle geprüft</button></div>'+
+  '<table>'+items.map(function(i){var l=ch[i]||'';var alt=l&&Math.round((new Date(td())-new Date(l))/86400000)>90;
+   return '<tr class="'+(alt||!l?'w':'')+'"><td>'+esc(i)+'</td><td>'+(l?dt(l):'nie')+'</td><td>'+(alt||!l?'prüfen':'OK')+'</td></tr>'}).join('')+'</table>'+
+  '<p class="mu">§823 BGB: Eigentümer/Verwalter haftet für Schäden durch mangelnde Verkehrssicherung. Regelmäßige Kontrolle aller Gemeinschaftsflächen Pflicht.</p></div>'}
+function vspPruef(obj){var o=L('objekte').find(function(x){return x.name==obj});if(!o)return;o.vspChecks=o.vspChecks||{};['Treppenhausbeleuchtung','Handläufe/Geländer','Gehwege','Bäume (Totholz)','Dach','Spielgeräte','Winterdienst-Bereitschaft','Parkplatz','Kellerzugänge','Müllplatz','Eingang/Schließanlage','Briefkästen'].forEach(function(i){o.vspChecks[i]=td()});sv();R();mo('Verkehrssicherung','Alle Punkte geprüft.')}
+
+/* === 50. WINTERDIENST (§823 BGB, kommunale Satzungen) === */
+function winterdienstView(){
+ var wd=L('winterdienst')||[];var obj=cob()||L('objekte')[0]&&L('objekte')[0].name||'';
+ return '<div class="card"><h3>Winterdienst – '+esc(obj)+'</h3>'+
+  '<div class="f"><select onchange="S._wdO=this.value;R()">'+L('objekte').map(function(x){return '<option '+(x.name==obj?'selected':'')+'>'+esc(x.name)+'</option>'}).join('')+'</select>'+
+  '<button class="btn p" onclick="wdNeu(\''+esc(obj)+'\')">+ Einsatz dokumentieren</button></div>'+
+  (wd.filter(function(w){return w.obj==obj}).length?tbl(['Datum','Uhrzeit','Wer','Maßnahme','Witterung'],wd.filter(function(w){return w.obj==obj}).map(function(w){
+   return '<tr><td>'+dt(w.datum||'')+'</td><td>'+esc(w.uhrzeit||'')+'</td><td>'+esc(w.wer||'')+'</td><td>'+esc(w.massnahme||'')+'</td><td>'+esc(w.witterung||'')+'</td></tr>'})):'<p class="mu">Keine Einsätze.</p>')+
+  '<p class="mu">Räum-/Streupflicht: Werktags 7-20 Uhr, Sonn-/Feiertags 8/9-20 Uhr. Räumbreite mind. 1,20 m. Dokumentation = Beweis bei Unfällen (§823 BGB).</p></div>'}
+function wdNeu(obj){D.winterdienst=D.winterdienst||[];var uz=prompt('Uhrzeit:')||'';var w=prompt('Durchgeführt von:')||'';var ma=prompt('Maßnahme:')||'';var wi=prompt('Witterung:')||'';D.winterdienst.push({id:uid(),obj:obj,datum:td(),uhrzeit:uz,wer:w,massnahme:ma,witterung:wi});sv();R()}
+
+/* === 54. VERZUGSZINSEN (§288 BGB) === */
+function verzugszinsenView(){
+ return '<div class="card"><h3>Verzugszinsen (§288 BGB)</h3>'+
+  '<div class="f"><button class="btn p" onclick="verzugszinsenCalc()">Verzugszinsen berechnen</button></div>'+
+  '<p class="mu">§288 BGB: Verzugszins = Basiszinssatz (§247 BGB) + 5 Prozentpunkte (Verbraucher) bzw. +9 PP (B2B). Basiszinssatz wird halbjährlich angepasst.</p></div>'}
+function verzugszinsenCalc(){
+ var betrag=fnum(prompt('Offener Betrag €:')||'0');if(!betrag)return;
+ var seit=prompt('Verzug seit (JJJJ-MM-TT):')||td();
+ var tage=Math.max(0,Math.round((new Date(td())-new Date(seit))/86400000));
+ var basis=3.37,satz=basis+5;
+ var zinsen=Math.round(betrag*satz/100*tage/365*100)/100;
+ mo('Verzugszinsen','<table><tr><td>Betrag</td><td>'+eur(betrag)+'</td></tr><tr><td>Verzug seit</td><td>'+dt(seit)+' ('+tage+' Tage)</td></tr><tr><td>Basiszins</td><td>'+String(basis).replace('.',',')+' %</td></tr><tr><td>Verzugszins</td><td>'+String(satz).replace('.',',')+' %</td></tr><tr><td><b>Zinsen</b></td><td><b>'+eur(zinsen)+'</b></td></tr><tr><td><b>Gesamt</b></td><td><b>'+eur(betrag+zinsen)+'</b></td></tr></table><p class="mu">Basiszinssatz manuell aktualisieren!</p>')}
+
+/* === 55. ANLAGE V (§21 EStG) === */
+function anlageVView(){
+ var obj=cob()||L('objekte')[0]&&L('objekte')[0].name||'';
+ var jahr=S.avJ||String(new Date().getFullYear()-1);S.avJ=jahr;
+ var einn=0,wk=0;
+ L('buchungen').filter(function(b){return b.obj==obj&&(b.datum||'').startsWith(jahr)}).forEach(function(b){
+  var bt=Math.abs(fnum(b.betrag));
+  if(/miete|hausgeld/i.test(b.konto||''))einn+=bt;
+  if(/repar|instandh|versicher|verwal|steuer|zins/i.test(b.konto||''))wk+=bt});
+ return '<div class="card"><h3>Anlage V – '+esc(jahr)+' – '+esc(obj)+'</h3>'+
+  '<div class="f"><select onchange="S._avO=this.value;R()">'+L('objekte').map(function(x){return '<option '+(x.name==obj?'selected':'')+'>'+esc(x.name)+'</option>'}).join('')+'</select>'+
+  '<input type="number" value="'+esc(jahr)+'" style="max-width:100px" onchange="S.avJ=this.value;R()"></div>'+
+  '<table><tr><td>Mieteinnahmen</td><td>'+eur(einn)+'</td></tr>'+
+  '<tr><td>Werbungskosten (erkannt)</td><td>'+eur(wk)+'</td></tr>'+
+  '<tr><td><b>Einkünfte V+V</b></td><td><b>'+eur(einn-wk)+'</b></td></tr></table>'+
+  '<p class="mu">§21 EStG: Einkünfte aus V+V. Absetzbar: AfA (§7 EStG), Zinsen, Reparaturen, Versicherungen, Verwaltungskosten, Grundsteuer. Keine Steuerberatung! Konten prüfen, Steuerberater einschalten.</p></div>'}
+
+/* === 56. UST-OPTIERUNG (§9 UStG) === */
+function ustView(){
+ var objs=L('objekte').filter(function(o){return /gewerbe|büro|laden|halle/i.test(o.art||'')});
+ if(!objs.length)return '<div class="card mu">Keine gewerblichen Objekte. USt-Optierung nur bei Vermietung an vorsteuerabzugsberechtigte Unternehmer (§9 UStG).</div>';
+ return '<div class="card"><h3>USt-Optierung (§9 UStG)</h3>'+
+  tbl(['Objekt','Art','Mieter','Optierung','Netto','USt 19%','Brutto'],objs.map(function(o){
+   return L('mv').filter(function(m){return m.obj==o.name&&(!m.ende||m.ende>=td())}).map(function(m){
+    var n=fnum(m.miete);var u=o.ustOptierung?Math.round(n*0.19*100)/100:0;
+    return '<tr><td>'+esc(o.name)+'</td><td>'+esc(o.art)+'</td><td>'+esc(m.mieter)+'</td><td>'+(o.ustOptierung?'ja':'nein')+'</td><td>'+eur(n)+'</td><td>'+eur(u)+'</td><td>'+eur(n+u)+'</td></tr>'}).join('')}))+
+  '<p class="mu">§9 UStG: Verzicht auf Steuerbefreiung bei gewerblicher Vermietung. Vorteil: Vorsteuerabzug auf Baukosten. Voraussetzung: Mieter ist vorsteuerabzugsberechtigt. Im Objekt „ustOptierung: true" eintragen.</p></div>'}
+
+/* === 57. MIETEINNAHMEN-PROGNOSE === */
+function mietprognoseView(){
+ var total=0,leer=0;
+ var rows=L('objekte').map(function(o){
+  var es=L('einheiten').filter(function(e){return e.obj==o.name});
+  var mvs=L('mv').filter(function(m){return m.obj==o.name&&(!m.ende||m.ende>=td())});
+  var mi=mvs.reduce(function(a,m){return a+fnum(m.miete)},0);
+  var l=es.length-mvs.length;total+=mi;leer+=l;
+  return '<tr><td>'+esc(o.name)+'</td><td>'+es.length+'</td><td>'+mvs.length+'</td><td>'+l+'</td><td>'+eur(mi)+'</td><td>'+eur(mi*12)+'</td></tr>'});
+ return '<div class="card"><h3>Mieteinnahmen-Prognose</h3>'+
+  tbl(['Objekt','Einheiten','Vermietet','Leer','Miete/Mon.','Prognose/Jahr'],rows)+
+  '<table><tr><td><b>Gesamt/Monat</b></td><td><b>'+eur(total)+'</b></td></tr><tr><td><b>Prognose/Jahr</b></td><td><b>'+eur(total*12)+'</b></td></tr><tr><td>Leerstand</td><td>'+leer+' Einheiten</td></tr></table></div>'}
+
+/* === 58. KAUTIONSKONTO (§551 Abs. 3 BGB) === */
+function kautionskontoView(){
+ var mvs=L('mv').filter(function(m){return fnum(m.kaution)>0});
+ var ges=mvs.reduce(function(a,m){return a+fnum(m.kaution)},0);
+ return '<div class="card"><h3>Kautionskonto-Zuordnung (§551 Abs. 3 BGB)</h3>'+
+  (mvs.length?tbl(['Mieter','Objekt','Kaution','Bank/Konto','Status'],mvs.map(function(m){
+   return '<tr><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td>'+eur(fnum(m.kaution))+'</td><td>'+esc(m.kbank||'')+'</td><td>'+(m.kbank?'OK':'<span class="w">zuordnen!</span>')+'</td></tr>'})):'<p class="mu">Keine Kautionen.</p>')+
+  '<p><b>Summe: '+eur(ges)+'</b></p>'+
+  '<p class="mu">§551 Abs. 3 BGB: Kaution getrennt vom Vermögen des Vermieters anlegen (Treuhandpflicht). Zinsen stehen dem Mieter zu. MV-Felder: „kbank", „kIban".</p></div>'}
+
+/* === 59. AUFBEWAHRUNGSFRISTEN (§257 HGB, §147 AO) === */
+function aufbewahrungView(){
+ var fr=[['Mietverträge','10 Jahre','§257 HGB, §147 AO','Vertragsende'],['NK-Abrechnungen','10 Jahre','§257 HGB','Erstellung'],['Buchungsbelege','10 Jahre','§147 Abs.1 Nr.4 AO','Ende Geschäftsjahr'],['Kontoauszüge','10 Jahre','§147 AO','Ende Geschäftsjahr'],['Rechnungen','10 Jahre','§14b UStG','Ende Geschäftsjahr'],['Geschäftsbriefe','6 Jahre','§257 Abs.1 Nr.2 HGB','Empfang/Versand'],['Versicherungspolicen','6 Jahre','§257 HGB','Vertragsende'],['Übergabeprotokolle','10 Jahre','Beweissicherung','Mietende'],['ETV-Protokolle','dauerhaft','§24 Abs.7 WEG','–'],['Beschlusssammlung','dauerhaft','§24 Abs.7 WEG','–'],['Wartungsprotokolle','5 Jahre','Verkehrssicherung','Erstellung'],['Bewerbungsunterlagen','6 Monate','AGG, DSGVO','Absage']];
+ return '<div class="card"><h3>Aufbewahrungsfristen</h3>'+
+  tbl(['Dokumentenart','Frist','Rechtsgrundlage','Fristbeginn'],fr.map(function(f){
+   return '<tr><td>'+esc(f[0])+'</td><td>'+esc(f[1])+'</td><td>'+esc(f[2])+'</td><td>'+esc(f[3])+'</td></tr>'}))+
+  '<p class="mu">§257 HGB / §147 AO: Handelsbriefe 6 Jahre, Buchungsbelege 10 Jahre. Fristbeginn: Ende des Kalenderjahres. Digitale Aufbewahrung zulässig (GoBD).</p></div>'}
+
+/* === 60. DSGVO-VERARBEITUNGSVERZEICHNIS (Art. 30 DSGVO) === */
+function vvtView(){
+ var vv=[['Mietverwaltung','Mieter, Eigentümer','Name, Adresse, IBAN, Vertragsdaten','Art.6 Abs.1 lit.b','10 J. nach Vertragsende'],['Betriebskostenabr.','Mieter','Verbrauchsdaten, Zähler, Flächen','Art.6 Abs.1 lit.b','10 Jahre'],['Mahnwesen','Mieter','Forderungen, Zahlungshistorie','Art.6 Abs.1 lit.f','3 J. nach Verjährung'],['Kautionsverwaltung','Mieter','Kaution, Konto, Zinsen','Art.6 Abs.1 lit.b','6 Mon. nach Rückgabe'],['Interessenten','Bewerber','Name, Kontakt, Selbstauskunft','Art.6 Abs.1 lit.b','6 Mon. nach Absage'],['Dienstleister','Handwerker','Firma, Kontakt, Rechnungen','Art.6 Abs.1 lit.b','10 Jahre'],['WEG-Verwaltung','Eigentümer','Name, MEA, Hausgeld, Konten','Art.6 Abs.1 lit.b','10 J. nach Amt']];
+ return '<div class="card"><h3>Verarbeitungsverzeichnis (Art. 30 DSGVO)</h3>'+
+  tbl(['Zweck','Betroffene','Daten','Rechtsgrundlage','Löschfrist'],vv.map(function(v){
+   return '<tr><td>'+esc(v[0])+'</td><td>'+esc(v[1])+'</td><td>'+esc(v[2])+'</td><td>'+esc(v[3])+'</td><td>'+esc(v[4])+'</td></tr>'}))+
+  '<p class="mu">Art. 30 DSGVO: Verzeichnis aller Verarbeitungstätigkeiten Pflicht. Hausverwaltung = regelmäßige Verarbeitung → kein Ausnahme von der Pflicht. Auf Anfrage der Aufsichtsbehörde vorlegen.</p></div>'}
+
+/* === 61. GWG-PRÜFUNG (§§10-12 GwG) === */
+function gwgView(){
+ var ch=[['Identifizierung (Ausweis)','immer bei Vertragsabschluss'],['PEP-Status prüfen','bei Verdacht'],['Wirtschaftlich Berechtigter','bei jur. Personen'],['Transparenzregister','bei jur. Personen'],['Verdachtsmeldung FIU','bei Geldwäscheverdacht'],['Dokumentation','5 J. nach Vertragsende']];
+ return '<div class="card"><h3>GwG-Prüfung (Geldwäschegesetz)</h3>'+
+  tbl(['Prüfschritt','Pflicht'],ch.map(function(c){return '<tr><td>'+esc(c[0])+'</td><td>'+esc(c[1])+'</td></tr>'}))+
+  '<p class="mu">§2 Abs.1 Nr.10 GwG: Immobilienverwalter sind geldwäscherechtlich Verpflichtete. §§10-12 GwG: Sorgfaltspflichten bei Vertragsabschluss. Verstöße: Bußgeld bis 100.000 €.</p></div>'}
+
+/* === 62. DATENLÖSCHKONZEPT (Art. 17 DSGVO) === */
+function datenloeschView(){
+ var mvEnde=L('mv').filter(function(m){return m.ende&&m.ende<td()});
+ return '<div class="card"><h3>Datenlöschkonzept (Art. 17 DSGVO)</h3>'+
+  tbl(['Mieter','Objekt','Mietende','Aufbewahren bis','Löschbar?'],mvEnde.map(function(m){
+   var e=new Date(m.ende);var fr=new Date(e.getFullYear()+10,11,31);
+   var lb=new Date(td())>fr;
+   return '<tr class="'+(lb?'w':'')+'"><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td>'+dt(m.ende)+'</td><td>'+dt(fr.toISOString().slice(0,10))+'</td><td>'+(lb?'<b>JA</b>':'nein')+'</td></tr>'}))+
+  '<p class="mu">Art. 17 DSGVO / §35 BDSG: Daten löschen wenn Zweck entfällt + keine Aufbewahrungspflicht mehr. Praxis: 10 Jahre nach Vertragsende prüfen, dann löschen oder anonymisieren.</p></div>'}
+
+/* === 63. RUNDSCHREIBEN === */
+function rundschreibenView(){
+ return '<div class="card"><h3>Rundschreiben-Generator</h3>'+
+  '<div class="f"><button class="btn p" onclick="rundschreibenGen()">Rundschreiben erstellen</button></div>'+
+  '<p class="mu">Erzeugt Massenbriefe an alle Mieter/Eigentümer eines Objekts als Entwürfe (Büro › Schreiben).</p></div>'}
+function rundschreibenGen(){
+ var obj=prompt('Objekt (oder "alle"):')||'';var betr=prompt('Betreff:')||'';var txt=prompt('Text:')||'';
+ var empf=[];
+ if(obj=='alle'){L('zugaenge').forEach(function(z){if(empf.indexOf(z.name)<0)empf.push(z.name)})}
+ else{L('zugaenge').filter(function(z){return z.obj==obj}).forEach(function(z){if(empf.indexOf(z.name)<0)empf.push(z.name)})}
+ empf.forEach(function(n){dkMake({key:'rs|'+uid(),art:'Rundschreiben',quelle:betr,text:'Betreff: '+betr+'\n\nSehr geehrte/r '+n+',\n\n'+txt+'\n\nMit freundlichen Grüßen\n'})});
+ sv();R();mo('Rundschreiben',empf.length+' Schreiben als Entwürfe erzeugt.')}
+
+/* === 64. SCHLÜSSELVERWALTUNG === */
+function schluesselView(){
+ var sk=L('schluessel')||[];var obj=cob()||L('objekte')[0]&&L('objekte')[0].name||'';
+ return '<div class="card"><h3>Schlüsselverwaltung – '+esc(obj)+'</h3>'+
+  '<div class="f"><select onchange="S._skO=this.value;R()">'+L('objekte').map(function(x){return '<option '+(x.name==obj?'selected':'')+'>'+esc(x.name)+'</option>'}).join('')+'</select>'+
+  '<button class="btn p" onclick="skNeu3(\''+esc(obj)+'\')">+ Schlüssel ausgeben</button></div>'+
+  (sk.filter(function(s){return s.obj==obj}).length?tbl(['Nr.','Typ','Person','Ausgabe','Rückgabe','Aktion'],sk.filter(function(s){return s.obj==obj}).map(function(s){
+   return '<tr><td>'+esc(s.nr||'')+'</td><td>'+esc(s.typ||'')+'</td><td>'+esc(s.person||'')+'</td><td>'+dt(s.ausgabe||'')+'</td><td>'+(s.rueckgabe?dt(s.rueckgabe):'–')+'</td><td>'+(s.rueckgabe?'zurück':'<button class="btn" onclick="skRueck3(\''+esc(s.id)+'\')">Rückgabe</button>')+'</td></tr>'})):'<p class="mu">Keine Schlüssel.</p>')+
+  '<p class="mu">Schlüsselausgabe/-rückgabe immer quittieren. Bei Schließanlagenwechsel: alle Schlüssel dokumentieren.</p></div>'}
+function skNeu3(obj){D.schluessel=D.schluessel||[];var nr=prompt('Schlüssel-Nr.:')||'';var ty=prompt('Typ (Haupt/Einheit/Keller/Briefkasten):')||'';var pe=prompt('Ausgabe an:')||'';D.schluessel.push({id:uid(),obj:obj,nr:nr,typ:ty,person:pe,ausgabe:td(),rueckgabe:null});sv();R()}
+function skRueck3(sid){var s=(D.schluessel||[]).find(function(x){return x.id==sid});if(s){s.rueckgabe=td();sv();R()}}
+
+/* === 65. ZÄHLERSTANDERFASSUNG === */
+function zaehlerView(){
+ var zs=L('zaehler')||[];var obj=cob()||L('objekte')[0]&&L('objekte')[0].name||'';
+ return '<div class="card"><h3>Zählerstände – '+esc(obj)+'</h3>'+
+  '<div class="f"><select onchange="S._zsO=this.value;R()">'+L('objekte').map(function(x){return '<option '+(x.name==obj?'selected':'')+'>'+esc(x.name)+'</option>'}).join('')+'</select>'+
+  '<button class="btn p" onclick="zsNeu3(\''+esc(obj)+'\')">+ Zählerstand erfassen</button></div>'+
+  (zs.filter(function(z){return z.obj==obj}).length?tbl(['Einheit','Zähler-Nr.','Medium','Datum','Stand','Verbrauch'],zs.filter(function(z){return z.obj==obj}).sort(function(a,b){return (b.datum||'').localeCompare(a.datum||'')}).map(function(z){
+   return '<tr><td>'+esc(z.einh||'Allg.')+'</td><td>'+esc(z.nr||'')+'</td><td>'+esc(z.medium||'')+'</td><td>'+dt(z.datum||'')+'</td><td>'+String(fnum(z.stand)).replace('.',',')+'</td><td>'+(z.diff!=null?String(z.diff).replace('.',','):'–')+'</td></tr>'})):'<p class="mu">Keine Zählerstände.</p>')+
+  '<p class="mu">§5 HeizkostenV: Fernablesbare Zähler seit 01.12.2021 Pflicht. Jährliche Ablesung für NK-Abrechnung. Medien: Strom, Gas, Wasser (kalt/warm), Wärme.</p></div>'}
+function zsNeu3(obj){D.zaehler=D.zaehler||[];var ei=prompt('Einheit (leer=Allgemein):')||'';var nr=prompt('Zähler-Nr.:')||'';var me=prompt('Medium (Strom/Gas/Wasser/Wärme):')||'';var st=prompt('Stand:')||'0';var prev=(D.zaehler||[]).filter(function(z){return z.obj==obj&&z.nr==nr}).sort(function(a,b){return (b.datum||'').localeCompare(a.datum||'')});var di=prev.length?Math.round((fnum(st)-fnum(prev[0].stand))*100)/100:null;D.zaehler.push({id:uid(),obj:obj,einh:ei,nr:nr,medium:me,datum:td(),stand:st,diff:di});sv();R()}
+
+/* === 66. ANGEBOTSVERGLEICH === */
+function angebotsvergleichView(){
+ var av=L('angebotsvergleiche')||[];
+ return '<div class="card"><h3>Angebotsvergleich</h3>'+
+  '<button class="btn p" onclick="avNeu3()">+ Vergleich anlegen</button>'+
+  (av.length?tbl(['Datum','Maßnahme','Objekt','Angebote','Günstigstes','Status'],av.map(function(a){
+   var ang=a.angebote||[];var g=ang.length?ang.reduce(function(min,x){return fnum(x.betrag)<fnum(min.betrag)?x:min},ang[0]):null;
+   return '<tr><td>'+dt(a.datum||'')+'</td><td>'+esc(a.massnahme||'')+'</td><td>'+esc(a.obj||'')+'</td><td>'+ang.length+'</td><td>'+(g?esc(g.firma)+': '+eur(fnum(g.betrag)):'–')+'</td><td>'+esc(a.status||'offen')+'</td></tr>'})):'<p class="mu">Keine Vergleiche.</p>')+
+  '<p class="mu">§28 WEG (Wirtschaftlichkeitsgebot): Bei WEG mind. 3 Angebote einholen (üblich ab ~3.000 €). Vergabeentscheidung dokumentieren.</p></div>'}
+function avNeu3(){D.angebotsvergleiche=D.angebotsvergleiche||[];var ma=prompt('Maßnahme:')||'';var ob=prompt('Objekt:')||'';var n=fnum(prompt('Anzahl Angebote:')||'3');var ang=[];for(var i=0;i<n;i++){var fi=prompt('Angebot '+(i+1)+' Firma:')||'';var be=prompt('Angebot '+(i+1)+' Betrag €:')||'0';if(fi)ang.push({firma:fi,betrag:be})}D.angebotsvergleiche.push({id:uid(),datum:td(),massnahme:ma,obj:ob,angebote:ang,status:'offen'});sv();R()}
+
+/* === 67. PORTFOLIO-DASHBOARD === */
+function portfolioView(){
+ var tM=0,tL=0,tE=0;
+ var rows=L('objekte').map(function(o){
+  var es=L('einheiten').filter(function(e){return e.obj==o.name});
+  var mvs=L('mv').filter(function(m){return m.obj==o.name&&(!m.ende||m.ende>=td())});
+  var fl=es.reduce(function(a,e){return a+fnum(e.flaeche)},0);
+  var mi=mvs.reduce(function(a,m){return a+fnum(m.miete)},0);
+  var l=es.length-mvs.length;tE+=es.length;tM+=mi;tL+=l;
+  var re=fl>0&&fnum(o.kaufpreis)>0?Math.round(mi*12/fnum(o.kaufpreis)*10000)/100:0;
+  return '<tr><td>'+esc(o.name)+'</td><td>'+esc(o.art||'')+'</td><td>'+es.length+'</td><td>'+mvs.length+'</td><td>'+l+'</td><td>'+String(Math.round(fl))+'</td><td>'+eur(mi)+'</td><td>'+(re?String(re).replace('.',',')+' %':'–')+'</td></tr>'});
+ var lq=tE>0?Math.round(tL/tE*10000)/100:0;
+ return '<div class="card"><h3>Portfolio-Dashboard</h3>'+
+  tbl(['Objekt','Art','Einheiten','Vermietet','Leer','m²','Miete/Mon.','Rendite'],rows)+
+  '<h4>Kennzahlen</h4><table>'+
+  '<tr><td>Objekte</td><td><b>'+L('objekte').length+'</b></td></tr>'+
+  '<tr><td>Einheiten</td><td><b>'+tE+'</b></td></tr>'+
+  '<tr><td>Leerstandsquote</td><td class="'+(lq>10?'w':'ok')+'"><b>'+String(lq).replace('.',',')+' %</b></td></tr>'+
+  '<tr><td>Miete/Monat</td><td><b>'+eur(tM)+'</b></td></tr>'+
+  '<tr><td>Prognose/Jahr</td><td><b>'+eur(tM*12)+'</b></td></tr></table>'+
+  '<p class="mu">Rendite = Jahresnettokaltmiete / Kaufpreis × 100. Feld „kaufpreis" im Objekt eintragen. Leerstand >5% untersuchen.</p></div>'}
+
+/* === OBJEKT-FELDER === */
+OF.push({k:'verwalter',l:'Verwalter',t:'text'});
+OF.push({k:'verwalterVon',l:'Verwalter bestellt von',t:'date'});
+OF.push({k:'verwalterBis',l:'Verwalter bestellt bis',t:'date'});
+OF.push({k:'kaufpreis',l:'Kaufpreis (€)',t:'number'});
+OF.push({k:'hkVerbrauchsanteil',l:'HK-Verbrauchsanteil (%)',t:'number'});
+OF.push({k:'ustOptierung',l:'USt-Optierung',t:'text'});
+
+/* === NAVIGATION === */
+/* Vermietung (GR.Vermarktung) */
+if(GR.Vermarktung){
+ [['Mietpreisbremse','MietpreisbremseV'],['Zeitmietvertrag','ZeitmietV'],['Schönheitsrep.','SchoenheitV'],['Eigenbedarf','EigenbedarfV'],['Untervermietung','UntervermietungV'],['Sonderkündigung','SonderKuendV'],['Mietminderung','MietminderungV'],['Härtefall','HaerteV']].forEach(function(e){
+  if(!GR.Vermarktung.some(function(x){return x[0]==e[0]}))GR.Vermarktung.push([e[0],e[1],null])})
+}
+XV.MietpreisbremseV=function(){return mietpreisbremseView()};
+XV.ZeitmietV=function(){return zeitmietView()};
+XV.SchoenheitV=function(){return schoenheitView()};
+XV.EigenbedarfV=function(){return eigenbedarfView()};
+XV.UntervermietungV=function(){return untervermietungView()};
+XV.SonderKuendV=function(){return sonderKuendView()};
+XV.MietminderungV=function(){return mietminderungView()};
+XV.HaerteV=function(){return haerteView()};
+
+/* Abrechnung (GR.Abrechnung) */
+[['VZ-Anpassung','BkVzV'],['Sonderumlage','SonderumlageV'],['Heizkosten','HeizkostenV'],['Belegeinsicht','BelegeinsichtV'],['Frist-Warner','FristWarnerV'],['BK-Spiegel','BkSpiegelV'],['Umlaufbeschluss','UmlaufV'],['Verwaltervertrag','VerwalterV'],['Bauliche Veränderung','BauVeraendV'],['Prüffristen','PruefDashV']].forEach(function(e){
+ if(!GR.Abrechnung.some(function(x){return x[0]==e[0]}))GR.Abrechnung.push([e[0],e[1],null])});
+XV.BkVzV=function(){return bkVzView()};
+XV.SonderumlageV=function(){return sonderumlageView()};
+XV.HeizkostenV=function(){return heizkostenView()};
+XV.BelegeinsichtV=function(){return belegeinsichtView()};
+XV.FristWarnerV=function(){return fristWarnerView()};
+XV.BkSpiegelV=function(){return bkSpiegelView()};
+XV.UmlaufV=function(){return umlaufView()};
+XV.VerwalterV=function(){return verwalterView()};
+XV.BauVeraendV=function(){return bauVeraendView()};
+XV.PruefDashV=function(){return pruefDashboard()};
+
+/* Dienstleister */
+if(GR.Dienstleister){
+ [['Angebotsvergleich','AngebotsV'],['Verkehrssicherung','VspV'],['Winterdienst','WinterdienstV']].forEach(function(e){
+  if(!GR.Dienstleister.some(function(x){return x[0]==e[0]}))GR.Dienstleister.push([e[0],e[1],null])})
+}
+XV.AngebotsV=function(){return angebotsvergleichView()};
+XV.VspV=function(){return vspView()};
+XV.WinterdienstV=function(){return winterdienstView()};
+
+/* Büro */
+if(GR.Büro){
+ [['Aufbewahrungsfristen','AufbewV'],['DSGVO-Verzeichnis','VvtV'],['GwG-Prüfung','GwgV'],['Datenlöschung','DatenloeschV'],['Rundschreiben','RundschreibenV'],['Schlüssel','SchluesselV'],['Zähler','ZaehlerV']].forEach(function(e){
+  if(!GR.Büro.some(function(x){return x[0]==e[0]}))GR.Büro.push([e[0],e[1],null])})
+}
+XV.AufbewV=function(){return aufbewahrungView()};
+XV.VvtV=function(){return vvtView()};
+XV.GwgV=function(){return gwgView()};
+XV.DatenloeschV=function(){return datenloeschView()};
+XV.RundschreibenV=function(){return rundschreibenView()};
+XV.SchluesselV=function(){return schluesselView()};
+XV.ZaehlerV=function(){return zaehlerView()};
+
+/* Zahlungen (SU) */
+if(SU.Zahlungen){
+ if(SU.Zahlungen.indexOf('Verzugszinsen')<0)SU.Zahlungen.push('Verzugszinsen');
+ if(SU.Zahlungen.indexOf('Kautionskonto')<0)SU.Zahlungen.push('Kautionskonto');
+}
+XV.Verzugszinsen=function(){return verzugszinsenView()};
+XV.Kautionskonto=function(){return kautionskontoView()};
+
+/* Auswertung */
+if(GR.Auswertung){
+ [['Anlage V','AnlageVV'],['USt-Optierung','UstV'],['Mietprognose','MietprognoseV'],['Portfolio','PortfolioV']].forEach(function(e){
+  if(!GR.Auswertung.some(function(x){return x[0]==e[0]}))GR.Auswertung.push([e[0],e[1],null])})
+}
+XV.AnlageVV=function(){return anlageVView()};
+XV.UstV=function(){return ustView()};
+XV.MietprognoseV=function(){return mietprognoseView()};
+XV.PortfolioV=function(){return portfolioView()};
+
+/* Suchindex */
+Object.assign(SCH,{Abrechnung:(SCH.Abrechnung||'')+' Mietpreisbremse Zeitmietvertrag Schönheitsreparaturen Eigenbedarf Untervermietung Sonderkündigung Mietminderung Härtefall Vorauszahlungsanpassung Sonderumlage Heizkostenabrechnung Belegeinsicht Abrechnungsfrist Betriebskostenspiegel Umlaufbeschluss Verwaltervertrag Bauliche Veränderung Prüffristen Aufzug Spielplatz Feuerlöscher Schornsteinfeger Heizungswartung Energieausweis Trinkwasser Verkehrssicherung Winterdienst Verzugszinsen Anlage-V Umsatzsteuer Mietprognose Portfolio Kautionskonto Aufbewahrungsfristen DSGVO-Verzeichnis GwG Datenlöschung Rundschreiben Schlüssel Zähler Angebotsvergleich'});
+
 if(!D.seed1){D.seed1=1;L('objekte').push({id:uid(),name:'Musterstraße 1',art:'WEG',eig:'WEG Musterstraße 1'});['Max Mustermann','Max Musterfrau'].forEach(n=>L('zugaenge').push({id:uid(),name:n,rolle:'Eigentümer',obj:'Musterstraße 1'}));sv()}
 R();
 </script></body></html>
