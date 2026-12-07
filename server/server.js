@@ -19,6 +19,7 @@ const zlib = require('zlib');
 const os = require('os');
 const Core = require('./core.js');
 const Bank = require('./bank.js');
+const PWA = require('./pwa.js');
 
 const VERSION = '1.0';
 const DIR = __dirname;
@@ -28,7 +29,8 @@ const CFG_FILE = process.env.HV_CONFIG || path.join(DIR, 'config.json');
 const DEF = {
   port: 8080, host: '127.0.0.1', dataDir: './data', appFile: '../index.html', name: 'Hausverwaltung',
   publicUrl: '', maxUploadMB: 500, nightly: '03:00', backupsKeep: 30, trustProxy: true, sessionDays: 14,
-  mail: { type: 'aus' }, calendar: { graph: false }, inbox: { type: 'aus' }, totpAdmin: false, filesBackupDir: '', bankDir: '', fintsProduct: '', bankEveryHours: 6
+  mail: { type: 'aus' }, calendar: { graph: false }, inbox: { type: 'aus' }, totpAdmin: false, filesBackupDir: '', bankDir: '', fintsProduct: '', bankEveryHours: 6,
+  push: { subject: '' }, vpi: { user: '', pass: '' }, themeColor: '#1f5fbf'
 };
 let CFG = Object.assign({}, DEF);
 try { if (fs.existsSync(CFG_FILE)) CFG = Object.assign({}, DEF, JSON.parse(fs.readFileSync(CFG_FILE, 'utf8'))); }
@@ -42,7 +44,8 @@ const P = {
   docs: path.join(DATA, 'docs'), files: path.join(DATA, 'files'), backups: path.join(DATA, 'backups'),
   users: path.join(DATA, 'users.json'), sessions: path.join(DATA, 'sessions.json'), events: path.join(DATA, 'events.json'),
   secret: path.join(DATA, 'secret.json'), status: path.join(DATA, 'status.json'), audit: path.join(DATA, 'audit.log'),
-  eingang: path.join(DATA, 'eingang.json'), bank: CFG.bankDir ? path.resolve(DIR, CFG.bankDir) : path.join(DATA, 'kontoauszuege')
+  eingang: path.join(DATA, 'eingang.json'), bank: CFG.bankDir ? path.resolve(DIR, CFG.bankDir) : path.join(DATA, 'kontoauszuege'),
+  push: path.join(DATA, 'push.json')
 };
 for (const d of [DATA, P.docs, P.files, P.backups, P.bank, path.join(P.bank, 'erledigt')]) fs.mkdirSync(d, { recursive: true });
 
@@ -67,6 +70,7 @@ const SECRET = (() => {
   if (!s.calToken) { s.calToken = rnd(20); ch = true; }
   if (!s.setupCode) { s.setupCode = rnd(4); ch = true; }
   if (!s.bankKey) { s.bankKey = rnd(32); ch = true; }
+  if (!s.vapid || !s.vapid.pub || !s.vapid.priv) { try { s.vapid = PWA.vapidKeys(); ch = true; } catch (e) { /* ohne Push weiter */ } }
   if (ch) writeJson(P.secret, s);
   return s;
 })();
@@ -275,7 +279,7 @@ function serveApp(req, res, u) {
   let html;
   try { html = appHtml(); } catch (e) { return send(res, 500, 'Die App-Datei wurde nicht gefunden: ' + APP); }
   const info = { v: VERSION, name: CFG.name, user: { id: u.id, name: u.name, role: u.role }, mail: mailName(), drafts: CFG.mail.type === 'graph', kal: '/kalender/' + CAL_TOKEN + '.ics', kalGraph: !!(CFG.calendar.graph && CFG.mail.type === 'graph'), maxUploadMB: CFG.maxUploadMB, epoch: EPOCH };
-  const inj = '<script>window.HV_SERVER=' + JSON.stringify(info).replace(/</g, '\\u003c') + '</script>';
+  const inj = '<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="' + esc(CFG.themeColor || '#1f5fbf') + '"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="apple-touch-icon" href="/icon-192.png"><script>window.HV_SERVER=' + JSON.stringify(info).replace(/</g, '\\u003c') + '</script>';
   html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, m => m + inj) : inj + html;
   send(res, 200, html, 'text/html; charset=utf-8');
 }
@@ -583,6 +587,22 @@ function inboxDone(items, done) {
   INBOX = INBOX.filter(x => { if (ok.has(x.id)) return false; if ((x.tries || 0) >= 5) { log('Eingang nach 5 Versuchen verworfen: ' + x.id + ' ' + (x.betr || '')); audit('Server', 'eingang verworfen', x.id); return false; } return true; });
   inboxSave();
 }
+/* ---- Web Push: Geräte der Mitarbeiter (data/push.json) ---- */
+let PUSH = readJson(P.push, []);
+const pushSave = () => writeJson(P.push, PUSH);
+const pushSubject = () => (CFG.push && CFG.push.subject) || (/^https:/.test(CFG.publicUrl || '') ? CFG.publicUrl : 'mailto:hausverwaltung@example.com');
+/* An alle Geräte der Verwaltung (nicht Portal); uids = nur diese Benutzer */
+async function pushStaff(payload, uids) {
+  if (!SECRET.vapid || !PUSH.length) return 0;
+  const l = PUSH.filter(s => !uids || uids.includes(s.uid));
+  let n = 0, drop = [];
+  for (const s of l) {
+    const r = await PWA.send(s.sub, payload, SECRET.vapid, pushSubject());
+    if (r.ok) n++; else if (r.gone) drop.push(s.id); else log('Push an ' + (s.ua || s.id) + ': ' + (r.error || r.status));
+  }
+  if (drop.length) { PUSH = PUSH.filter(s => !drop.includes(s.id)); pushSave(); }
+  return n;
+}
 let INBT = null;
 function scheduleInbox(ms) { clearTimeout(INBT); INBT = setTimeout(() => processInbox().catch(e => log('Eingang: ' + e.message)), ms || 0); }
 async function processInbox() {
@@ -887,12 +907,16 @@ async function load(){const d=await api('GET','/api/portal/daten');$('t').textCo
  h+='<p class="mu">Ihre Hausverwaltung: '+E(d.verwaltung.name)+(d.verwaltung.mail?' · <a href="mailto:'+E(d.verwaltung.mail)+'">'+E(d.verwaltung.mail)+'</a>':'')+(d.verwaltung.tel?' · '+E(d.verwaltung.tel):'')+'</p>';
  h+='<h3>Meine Anliegen</h3>'+(d.anliegen.length?'<table>'+d.anliegen.map(a=>'<tr><td>'+E(dd(a.datum))+'</td><td>'+E(a.titel)+'</td><td><b>'+E(a.st=='Offen'?'eingegangen':a.st=='In Arbeit'?'in Bearbeitung':a.st=='Erledigt'?'erledigt':a.st)+'</b></td></tr>').join('')+'</table>':'<p class="mu">Keine Anliegen.</p>');
  if(d.verbrauch.length){const l=d.verbrauch.slice().reverse(),mx=Math.max(1,...l.map(v=>+v.heiz||0));h+='<h3>Mein Verbrauch</h3><table><tr><th>Monat</th><th>Heizung (kWh)</th><th></th><th>Warmwasser (m³)</th><th>Kaltwasser (m³)</th></tr>'+l.map(v=>'<tr><td>'+E(mn(v.monat))+'</td><td>'+nf(v.heiz)+'</td><td style="width:30%"><div style="background:#2f5bd3;height:8px;border-radius:4px;width:'+Math.round((+v.heiz||0)/mx*100)+'%"></div></td><td>'+nf(v.ww)+'</td><td>'+nf(v.kw)+'</td></tr>').join('')+'</table>'}
+ if(d.abstimmungen&&d.abstimmungen.length){h+='<h3>Abstimmungen</h3>'+d.abstimmungen.map(a=>'<div style="border:1px solid #eceff3;border-radius:8px;padding:8px 12px;margin:6px 0"><b>'+E(a.titel)+'</b> <span class="mu">'+E(a.art)+' · bis '+E(dd(a.bis))+'</span>'+(a.text?'<br>'+E(a.text).replace(/\\n/g,'<br>'):'')+'<br>'+(a.meine?'<span class="ok">Ihre Stimme: '+E({ja:'Ja',nein:'Nein',enth:'Enthaltung'}[a.meine]||a.meine)+'</span> <span class="mu">(bis zum Ende änderbar)</span><br>':'')+'<button class="s" onclick="vote(\\''+E(a.id)+'\\',\\'ja\\')">Ja</button><button class="s" onclick="vote(\\''+E(a.id)+'\\',\\'nein\\')">Nein</button><button class="s" onclick="vote(\\''+E(a.id)+'\\',\\'enth\\')">Enthaltung</button> <span id="vr_'+E(a.id)+'"></span></div>').join('')}
+ if(d.zaehler&&d.zaehler.length){h+='<h3>Zählerstand melden</h3><p class="mu">Bitte den aktuellen Stand ohne Nachkommastellen eingeben, gern mit Foto. Die Verwaltung prüft den Wert.</p><table><tr><th>Zähler</th><th>letzter Stand</th><th>neuer Stand</th><th></th></tr>'+d.zaehler.map((z,i)=>'<tr><td>'+E(z.nr)+(z.art?'<br><span class="mu">'+E(z.art)+(z.standort?' · '+E(z.standort):'')+'</span>':'')+'</td><td>'+E(z.stand)+'<br><span class="mu">'+E(dd(z.datum))+'</span></td><td><input id="zs_'+i+'" inputmode="decimal" style="width:110px"></td><td><input id="zf_'+i+'" type="file" accept="image/*" capture="environment" style="width:150px"><button class="s" onclick="zs('+i+',\\''+E(z.nr)+'\\')">Senden</button><span id="zr_'+i+'"></span></td></tr>').join('')+'</table>'}
  h+='<h3>Schwarzes Brett</h3>'+(d.brett.map(b=>'<div style="border:1px solid #eceff3;border-radius:8px;padding:8px 12px;margin:6px 0"><b>'+(b.pin?'📌 ':'')+E(b.titel)+'</b><br>'+E(b.text).replace(/\\n/g,'<br>')+'<br><span class="mu">'+E(dd(b.datum))+'</span></div>').join('')||'<p class="mu">Keine Aushänge.</p>');
  h+='<h3>Unterlagen</h3>'+(d.unterlagen.map(u=>'<div>'+E(u.kat)+': '+(u.url?'<a href="'+E(u.url)+'" target="_blank" rel="noopener">'+E(u.titel)+'</a>':E(u.titel))+'</div>').join('')||'<p class="mu">Keine Unterlagen freigegeben.</p>');
  $('c').innerHTML=h}
 function up(f){return new Promise((res,rej)=>{const x=new XMLHttpRequest();x.open('POST','/api/portal/files');x.setRequestHeader('X-HV','1');x.setRequestHeader('X-Filename',encodeURIComponent(f.name));x.setRequestHeader('Content-Type',f.type||'application/octet-stream');x.upload.onprogress=e=>{if(e.lengthComputable)$('mr').textContent=f.name+': '+Math.round(e.loaded/e.total*100)+' %'};x.onload=()=>{let j={};try{j=JSON.parse(x.responseText)}catch(e){}x.status<300?res(j.id):rej(new Error((j.error&&j.error.message)||x.status))};x.onerror=()=>rej(new Error('Keine Verbindung'));x.send(f)})}
 async function send(){const t=$('mt').value.trim();if(!t){$('mr').textContent='Bitte beschreiben Sie Ihr Anliegen.';return}try{const ids=[];for(const f of $('mf').files)ids.push(await up(f));await api('POST','/api/portal/meldung',{betr:$('mb').value,ort:$('mo2').value,text:t,fotos:ids});$('mr').textContent='✓ Danke, Ihre Meldung ist eingegangen.';$('mt').value=$('mo2').value='';$('mf').value='';setTimeout(load,15000)}catch(e){$('mr').textContent=e.message}}
 async function pw(){try{await api('POST','/api/password',{old:$('o').value,pw:$('n').value});$('pr').textContent='✓ geändert';$('o').value=$('n').value=''}catch(e){$('pr').textContent=e.message}}
+async function zs(i,nr){const v=$('zs_'+i).value.trim().replace(',','.'),r=$('zr_'+i);if(!/^\\d+(\\.\\d+)?$/.test(v)){r.textContent='Bitte eine Zahl eingeben.';return}try{let foto='';const f=$('zf_'+i).files[0];if(f){r.textContent='Foto lädt …';foto=await up(f)}await api('POST','/api/portal/zaehler',{nr,stand:v,foto});r.textContent='✓ gemeldet';$('zs_'+i).value='';$('zf_'+i).value=''}catch(e){r.textContent=e.message}}
+async function vote(aid,v){const r=$('vr_'+aid);try{await api('POST','/api/portal/stimme',{aid,v});r.textContent='✓ Stimme übermittelt';setTimeout(load,6000)}catch(e){r.textContent=e.message}}
 load().catch(e=>{$('c').innerHTML='<p class="w">'+E(e.message)+'</p>'});
 </script>`);
 }
@@ -938,6 +962,7 @@ async function nightlyCheck(trigger) {
     const st = readJson(P.status, {}); st.last = r; if (trigger === 'nacht') st.nightDate = today(); writeJson(P.status, st);
     ICSC.t = 0;
     log('Prüfung (' + trigger + '): ' + (r.ok ? r.neu + ' neue Fristen, ' + r.fristenOffen + ' offen' : 'Fehler: ' + r.fehler));
+    if (trigger === 'nacht' && r.ok && r.neu > 0) pushStaff({ title: 'Nächtliche Prüfung', body: r.neu + ' neue Fristen oder Vorgänge, ' + r.fristenOffen + ' offen. Tickets › Heute.', url: '/', tag: 'nacht' }).catch(() => {});
     delete r.tasks;
     audit('Server', 'prüfung', JSON.stringify(r));
     return r;
@@ -973,6 +998,35 @@ function scheduler() {
   setInterval(bankRun, 3600e3).unref();
   setTimeout(bankRun, 60e3).unref();
   setInterval(() => { const n = Date.now(); for (const [k, v] of PEND) if (v.exp < n) PEND.delete(k); for (const [k, v] of RESETS) if (v.exp < n) RESETS.delete(k); if (PMELD.size > 5000) PMELD.clear(); }, 10 * 60e3).unref();
+  /* Verbraucherpreisindex: einmal im Monat (ab dem 15.) beim Statistischen Bundesamt holen, wenn Zugangsdaten eingetragen sind */
+  setInterval(() => { vpiFetch().catch(e => log('VPI: ' + e.message)); }, 6 * 3600e3).unref();
+  setTimeout(() => { vpiFetch().catch(e => log('VPI: ' + e.message)); }, 90e3).unref();
+}
+
+/* ---------------- Verbraucherpreisindex (Destatis GENESIS-Online, Tabelle 61111-0002, Basis 2020 = 100) ----------------
+   Kostenloses Konto unter www-genesis.destatis.de anlegen und in config.json unter "vpi": {"user": "...", "pass": "..."} eintragen.
+   Die Werte landen als Eingang {typ:'vpi'} in der App (Vermietung › Erhöhungs-Radar) und steuern die Indexmieten-Prüfung. */
+async function vpiFetch(force) {
+  if (!CFG.vpi || !CFG.vpi.user || !CFG.vpi.pass) return null;
+  const st = readJson(P.status, {}), ym = today().slice(0, 7);
+  if (!force && (st.vpiMonth === ym || +today().slice(8, 10) < 15)) return null;
+  const year = +today().slice(0, 4);
+  const q = new URLSearchParams({ username: CFG.vpi.user, password: CFG.vpi.pass, name: '61111-0002', area: 'all', compress: 'false', transpose: 'false', startyear: String(year - 2), endyear: String(year), format: 'ffcsv', language: 'de' });
+  const txt = await new Promise((resolve, reject) => {
+    const req = require('https').request('https://www-genesis.destatis.de/genesisWS/rest/2020/data/tablefile', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }, res => { const b = []; res.on('data', d => b.push(d)); res.on('end', () => resolve(Buffer.concat(b).toString('utf8'))); });
+    req.on('error', reject); req.setTimeout(30000, () => { req.destroy(); reject(new Error('Zeitüberschreitung')); }); req.end(q.toString());
+  });
+  if (/^\s*\{/.test(txt)) { let j = {}; try { j = JSON.parse(txt); } catch (e) { /* kein JSON */ } throw new Error((j.Status && j.Status.Content) || 'Antwort ohne Tabelle (Zugangsdaten prüfen)'); }
+  const lines = txt.split(/\r?\n/).filter(Boolean); if (lines.length < 2) throw new Error('leere Tabelle');
+  const head = lines[0].split(';').map(s => s.replace(/"/g, '').trim()), iT = head.findIndex(h => /^Zeit$|time/i.test(h)), iM = head.findIndex(h => /Auspraegung_Code|Monat|MONAT/i.test(h) && /1_|Code/i.test(h)), iV = head.findIndex(h => /Verbraucherpreisindex|PREIS1/i.test(h));
+  if (iT < 0 || iM < 0 || iV < 0) throw new Error('Spalten nicht erkannt: ' + head.join(' | '));
+  const werte = {};
+  lines.slice(1).forEach(l => { const c = l.split(';').map(s => s.replace(/"/g, '').trim()), m = /MONAT(\d\d)/.exec(c[iM] || ''), v = parseFloat(String(c[iV] || '').replace(',', '.')); if (m && c[iT] && !isNaN(v)) werte[c[iT] + '-' + m[1]] = v; });
+  const n = Object.keys(werte).length; if (!n) throw new Error('keine Monatswerte');
+  inboxAdd([{ id: 'vpi' + ym, quelle: 'system', typ: 'vpi', werte, datum: today() }]); scheduleInbox(2000);
+  st.vpiMonth = ym; st.vpiN = n; writeJson(P.status, st);
+  log('VPI: ' + n + ' Monatswerte übernommen');
+  return werte;
 }
 
 /* ---------------- Anfragen verteilen ---------------- */
@@ -984,6 +1038,15 @@ async function handle(req, res) {
     const m = /^\/kalender\/([A-Za-z0-9_-]{16,})\.ics$/.exec(p);
     if (!m || m[1].length !== CAL_TOKEN.length || !crypto.timingSafeEqual(Buffer.from(m[1]), Buffer.from(CAL_TOKEN))) return send(res, 404, 'Nicht gefunden');
     return send(res, 200, icsFeed(), 'text/calendar; charset=utf-8', { 'Cache-Control': 'private, max-age=300' });
+  }
+
+  /* App-Dateien für „Zum Startbildschirm hinzufügen“ – ohne Anmeldung abrufbar, enthalten nichts Vertrauliches */
+  if (M === 'GET') {
+    const cache = { 'Cache-Control': 'public, max-age=86400' };
+    if (p === '/manifest.webmanifest') return send(res, 200, PWA.manifest(CFG.name, CFG.themeColor), 'application/manifest+json; charset=utf-8', cache);
+    if (p === '/sw.js') return send(res, 200, PWA.sw(), 'application/javascript; charset=utf-8', { 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/' });
+    const ic = /^\/icon-(192|512)\.png$/.exec(p);
+    if (ic) return send(res, 200, PWA.icon(+ic[1], CFG.themeColor), 'image/png', cache);
   }
 
   if (p === '/setup') {
@@ -1105,6 +1168,36 @@ async function handle(req, res) {
       inboxAdd([{ id: 'p' + rnd(10), quelle: 'portal', datum: today(), zid: z.id, von: u.mail || u.login, name: z.name, betr: String(j.betr || 'Anliegen').slice(0, 120), ort: String(j.ort || '').slice(0, 120), text: text.slice(0, 5000), att }]);
       audit(u.name, 'portal-meldung', String(j.betr || ''));
       scheduleInbox(5000);
+      pushStaff({ title: 'Neue Portal-Meldung', body: z.name + ' (' + z.obj + (z.einh ? ' ' + z.einh : '') + '): ' + String(j.betr || 'Anliegen').slice(0, 80), url: '/', tag: 'portal' }).catch(() => {});
+      return json(res, 200, { ok: true });
+    }
+    /* Zählerstand aus dem Portal: die App prüft die Plausibilität und übernimmt oder legt ein Ticket an */
+    if (p === '/api/portal/zaehler' && M === 'POST') {
+      const k = u.id + '|z|' + today(), c = PMELD.get(k) || 0;
+      if (c >= 30) return fail(res, 429, 'too_many', 'Heute wurden schon viele Zählerstände gemeldet.');
+      const j = await bodyJson(req, 16384), nr = String(j.nr || '').trim().slice(0, 40), stand = String(j.stand || '').trim().replace(',', '.');
+      if (!nr || !/^\d+(\.\d+)?$/.test(stand)) return fail(res, 400, 'invalid_argument', 'Bitte Zählernummer wählen und den Stand als Zahl eingeben.');
+      const D = Core.docsToD(store), z = (D.zugaenge || []).find(x => x && x.id === u.zid);
+      if (!z) return fail(res, 404, 'not_found', 'Ihr Zugang wurde von der Hausverwaltung beendet.');
+      let foto = ''; if (j.foto && FILE_ID.test(String(j.foto))) { const m = readJson(path.join(P.files, j.foto + '.json'), null); if (m && m.by === u.id) foto = '/api/files/' + m.id; }
+      PMELD.set(k, c + 1);
+      inboxAdd([{ id: 'z' + rnd(10), quelle: 'portal', typ: 'zaehler', datum: today(), zid: z.id, von: u.mail || u.login, nr, stand, foto }]);
+      audit(u.name, 'portal-zaehler', nr + ' ' + stand);
+      scheduleInbox(5000);
+      return json(res, 200, { ok: true });
+    }
+    /* Stimme zu einer Abstimmung (Umlaufbeschluss / Online-Abstimmung) */
+    if (p === '/api/portal/stimme' && M === 'POST') {
+      const j = await bodyJson(req, 4096), aid = String(j.aid || '').slice(0, 40), v = String(j.v || '');
+      if (!aid || !['ja', 'nein', 'enth'].includes(v)) return fail(res, 400, 'invalid_argument', 'Ungültige Stimme.');
+      const D = Core.docsToD(store), z = (D.zugaenge || []).find(x => x && x.id === u.zid);
+      if (!z) return fail(res, 404, 'not_found', 'Ihr Zugang wurde von der Hausverwaltung beendet.');
+      if (z.rolle !== 'Eigentümer') return fail(res, 403, 'forbidden', 'Abstimmen können nur Eigentümer.');
+      const a = (D.abstimm || []).find(x => x && x.id === aid && x.obj === z.obj && x.st === 'offen' && (!x.bis || x.bis >= today()));
+      if (!a) return fail(res, 404, 'not_found', 'Diese Abstimmung ist nicht mehr offen.');
+      inboxAdd([{ id: 'v' + rnd(10), quelle: 'system', typ: 'stimme', aid, zid: z.id, v, datum: today() }]);
+      audit(u.name, 'portal-stimme', a.titel + ': ' + v);
+      scheduleInbox(3000);
       return json(res, 200, { ok: true });
     }
     const pf = /^\/api\/files\/([a-f0-9]+)$/.exec(p);
@@ -1138,6 +1231,23 @@ async function handle(req, res) {
   const admin = u.role === 'admin';
 
   if (p === '/api/me') return json(res, 200, { id: u.id, name: u.name, role: u.role, isOwner: admin, canEdit: admin, canWrite: u.role !== 'lesen', totpOn: !!u.totpOn });
+  /* Web Push: Schlüssel holen, Gerät anmelden oder abmelden */
+  if (p === '/api/push/key') return json(res, 200, { key: SECRET.vapid ? SECRET.vapid.pub : '', n: PUSH.filter(s => s.uid === u.id).length });
+  if (p === '/api/push/subscribe' && M === 'POST') {
+    const j = await bodyJson(req, 16384), s = j.sub || {};
+    if (!s.endpoint || !/^https:\/\//.test(s.endpoint) || !s.keys || !s.keys.p256dh || !s.keys.auth) return fail(res, 400, 'invalid_argument', 'Push-Abo unvollständig.');
+    PUSH = PUSH.filter(x => x.sub.endpoint !== s.endpoint);
+    PUSH.push({ id: rnd(6), uid: u.id, sub: { endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth } }, ua: String(j.ua || '').slice(0, 120), at: today() });
+    pushSave(); audit(u.name, 'push an', String(j.ua || '').slice(0, 60));
+    PWA.send(PUSH[PUSH.length - 1].sub, { title: CFG.name, body: 'Push ist eingeschaltet. So sehen Benachrichtigungen aus.', url: '/' }, SECRET.vapid, pushSubject()).catch(() => {});
+    return json(res, 200, { ok: true });
+  }
+  if (p === '/api/push/unsubscribe' && M === 'POST') {
+    const j = await bodyJson(req, 4096); const before = PUSH.length;
+    PUSH = PUSH.filter(x => !(x.uid === u.id && (!j.endpoint || x.sub.endpoint === j.endpoint)));
+    if (PUSH.length !== before) pushSave();
+    return json(res, 200, { ok: true });
+  }
   if (p === '/api/totp/start' && M === 'POST') {
     u.totpNew = b32enc(crypto.randomBytes(20)); saveUsers();
     const label = encodeURIComponent(CFG.name + ':' + u.login);

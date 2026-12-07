@@ -201,6 +201,8 @@ Mieter und Eigentümer bekommen einen eigenen, stark eingeschränkten Zugang unt
 - den monatlichen Verbrauch ihrer Wohnung
 - das Schwarze Brett
 - die für sie freigegebenen Unterlagen
+- die Zähler ihrer Wohnung mit dem letzten Stand – neue Stände melden sie direkt dort, gern mit Foto. Die Software prüft die Plausibilität (nicht kleiner als zuletzt, kein Verbrauchssprung, Zähler bekannt) und übernimmt den Wert; bei Zweifeln entsteht ein Prüf-Ticket.
+- Eigentümer zusätzlich die offenen Abstimmungen ihrer WEG (Umlaufbeschluss, Abstimmung in Textform, Online-Abstimmung zur Versammlung) und stimmen mit Ja, Nein oder Enthaltung ab. Die Verwaltung legt Abstimmungen unter ETV › Abstimmungen an, sieht dort das Ergebnis nach Köpfen und Miteigentumsanteilen und überträgt den Beschluss in die Beschluss-Sammlung.
 
 Sie können Schäden mit Fotos oder Video melden. Daraus entsteht in der Software sofort ein Ticket beim richtigen Objekt. Auf die Verwaltungsdaten haben sie keinen Zugriff.
 
@@ -269,7 +271,23 @@ In der Software unter Finanzen › Überweisungen bzw. Lastschriften entsteht wi
 - Für FinTS-Zahlungen muss die Bank die Aufträge über FinTS anbieten. Sonst meldet die Software, welcher Auftrag fehlt, und der Weg über die SEPA-Datei bleibt.
 - **Erste Zahlungen** über einen neuen Zugang mit einem kleinen Betrag ausprobieren.
 
-## 12. Aktualisieren
+## 12. Aufs Handy: App-Installation und Push-Benachrichtigungen
+
+Der Server liefert alles, was ein Handy für **„Zum Startbildschirm hinzufügen“** braucht (Manifest, Symbol, Service Worker). Voraussetzung ist HTTPS (siehe Caddy). Danach:
+
+- iPhone: Seite in Safari öffnen › Teilen › „Zum Home-Bildschirm“. Android: Chrome-Menü › „App installieren“.
+- Die Software startet dann wie eine App im Vollbild; Fotos gehen direkt aus der Kamera in Ticket, Übergabe und Begehung. Die Daten liegen auf dem Server, das Handy braucht Verbindung.
+- **Push:** In der Software unter ⚙ Einstellungen › „Aufs Handy“ auf jedem Gerät einmal „Push einschalten“. Der Server meldet dann neue Portal-Meldungen und das Ergebnis der nächtlichen Prüfung – auch bei geschlossener Software. iPhone: nur aus der installierten App heraus (ab iOS 16.4).
+- Die Schlüssel dafür erzeugt der Server beim ersten Start selbst (`data/secret.json`, Feld `vapid`). In `config.json` sollte unter `"push": {"subject": "mailto:…"}` eine Kontaktadresse stehen; die Push-Dienste der Browser verlangen sie.
+- Geräte stehen in `data/push.json`; abgemeldete Geräte entfernt der Server von selbst.
+
+Die Symbolfarbe (`themeColor`) lässt sich in `config.json` ändern.
+
+## 13. Verbraucherpreisindex für Indexmieten
+
+Mit einem kostenlosen Konto bei GENESIS-Online (www-genesis.destatis.de, Registrierung) holt der Server einmal im Monat den Verbraucherpreisindex (Tabelle 61111-0002, Basis 2020 = 100). Zugangsdaten in `config.json` unter `"vpi": {"user": "…", "pass": "…"}` eintragen. Die Werte erscheinen unter Vermietung › Erhöhungs-Radar; die Software prüft damit jede Indexmiete und legt bei ausreichendem Anstieg (Standard 3 %) ein Ticket mit dem Erhöhungsvorschlag an. Ohne Konto trägst du die Werte dort von Hand ein.
+
+## 14. Aktualisieren
 
 ```bash
 cd /home/hv/hausverwaltung && sudo -u hv git pull && sudo systemctl restart hausverwaltung
@@ -300,8 +318,17 @@ node server.js bank                                      alle aktiven Bankzugän
 5. `node server.js pruefen` ausführen. Die Ausgabe soll `"ok": true` zeigen.
 6. Die Kalender-Adresse in Outlook oder auf dem Handy abonnieren.
 
+## Tests der Fachlogik
+
+```
+node tests/app-test.js
+```
+
+lädt die App ohne Browser mit einem festen Testbestand und prüft Nebenkostenabrechnung, Mahnwesen, die Fristen-Automatik (Prüfserien, Rechtsfälle, Anträge, Liquidität, GEG, Erhöhungs-Radar, Skonto, Kündigungskette, Mahnlauf), die lernende Bankzuordnung, Zählerstände aus dem Portal, Abstimmungen, das Änderungsprotokoll mit Papierkorb, Instandhaltungsplan, Liquidität, Suche, Cockpit, Rollenvorlagen und Importziele. Ergebnis in `tests/app-test.txt`, Exit-Code 1 bei Fehlern. Vor jeder Änderung an der Fachlogik laufen lassen.
+
 ## Technik in Kürze
 
-- `server.js`: HTTP-Server, Anmeldung (Passwörter mit scrypt), Rollen, Datenhaltung als JSON-Dateien, Live-Änderungen per Server-Sent Events, Dateiablage mit Range-Anfragen (Videos lassen sich spulen), SMTP- und Microsoft-Graph-Versand, ICS-Feed, Zeitplan
-- `core.js`: Datenspeicher, Kalender-Feed und der Kopflos-Betrieb. Für die nächtliche Prüfung führt der Server die App selbst ohne Bildschirm aus. So gelten dieselben Regeln wie im Browser, und die Prüflogik muss nicht doppelt gepflegt werden.
+- `server.js`: HTTP-Server, Anmeldung (Passwörter mit scrypt), Rollen, Datenhaltung als JSON-Dateien, Live-Änderungen per Server-Sent Events, Dateiablage mit Range-Anfragen (Videos lassen sich spulen), SMTP- und Microsoft-Graph-Versand, ICS-Feed, Zeitplan, Portal-Schnittstelle (Meldungen, Zählerstände, Stimmen), Web Push, VPI-Abruf
+- `pwa.js`: Manifest, Service Worker und Symbol für die App-Installation; Web Push nach RFC 8291/8292 ohne fremde Pakete
+- `core.js`: Datenspeicher, Kalender-Feed, Portal-Daten und der Kopflos-Betrieb. Für die nächtliche Prüfung führt der Server die App selbst ohne Bildschirm aus. So gelten dieselben Regeln wie im Browser, und die Prüflogik muss nicht doppelt gepflegt werden.
 - Die App erkennt den Server automatisch und speichert dann dort statt im Browser.

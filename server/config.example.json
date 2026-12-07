@@ -50,5 +50,9 @@
   "filesBackupDir": "/mnt/storagebox/hausverwaltung",
   "bankDir": "",
   "fintsProduct": "",
-  "bankEveryHours": 6
+  "bankEveryHours": 6,
+
+  "themeColor": "#1f5fbf",
+  "push": { "subject": "mailto:verwaltung@example.de" },
+  "vpi": { "user": "GENESIS-BENUTZERNAME (optional)", "pass": "GENESIS-PASSWORT" }
 }

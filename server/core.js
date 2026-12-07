@@ -340,6 +340,10 @@
       brett: (D.brett || []).filter(b => b && b.obj === z.obj && (!b.bis || b.bis >= td)).sort((x, y) => (y.pin ? 1 : 0) - (x.pin ? 1 : 0)).map(b => ({ titel: b.titel || '', text: b.text || '', datum: b.datum || '', pin: !!b.pin })),
       verbrauch: z.einh ? (D.verbrauch || []).filter(v => v && v.obj === z.obj && n(v.einh) === n(z.einh) && String(v.monat) >= ab).sort((a, b) => a.monat < b.monat ? -1 : 1).map(v => ({ monat: v.monat, heiz: v.heiz, ww: v.ww, kw: v.kw })) : [],
       anliegen: (D.tickets || []).filter(t => t && t.kid === z.id).slice(-30).reverse().map(t => ({ datum: t.wv || t.frist || '', titel: String(t.titel || '').replace(/^Meldung: /, ''), st: t.st || '' })),
+      /* Zähler der eigenen Einheit, je Nummer der letzte Stand – damit der Nutzer den neuen Stand melden kann */
+      zaehler: z.einh ? (() => { const g = {}; (D.zaehler || []).filter(x => x && x.obj === z.obj && n(x.einh) === n(z.einh) && x.nr).forEach(x => { const c = g[x.nr]; if (!c || String(x.datum || '') >= String(c.datum || '')) g[x.nr] = x; }); return Object.values(g).map(x => ({ nr: String(x.nr), art: x.art || '', standort: x.standort || '', stand: x.stand == null ? '' : String(x.stand), datum: x.datum || '' })); })() : [],
+      /* Offene Abstimmungen des Objekts – nur für Eigentümer, mit der eigenen Stimme */
+      abstimmungen: z.rolle === 'Eigentümer' ? (D.abstimm || []).filter(a => a && a.obj === z.obj && a.st === 'offen' && (!a.bis || a.bis >= td)).map(a => ({ id: a.id, titel: a.titel || '', text: a.text || '', art: a.art || '', bis: a.bis || '', meine: a.stimmen && a.stimmen[z.id] ? a.stimmen[z.id].v : '' })) : [],
       files: (D.unterlagen || []).filter(u => u && u.obj === z.obj && u.frei).map(u => (/^\/api\/files\/([a-f0-9]{32})$/.exec(u.url || '') || [])[1]).filter(Boolean)
     };
   }

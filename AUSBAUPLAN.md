@@ -1,6 +1,14 @@
 # Ausbauplan – was noch eingebaut werden sollte
 
 Stand 7.12.2026. Grundlage: Durchsicht der Software auf das, was fehlt oder nur halb automatisch läuft.
+
+## Stand der Umsetzung (7.12.2026)
+
+**Eingebaut:** A1–A13 komplett (A7, A8 und A12 gab es schon: Portal-Meldung → Ticket, Kalender-Abo, Kautions-Erinnerung), B1–B10, C1–C7, C9.
+Korrektur zu B8: Die Kette „Kündigung“ (Vermietung › Kündigungen) gab es bereits und deckt den Auszug ab; neu ist nur der automatische Start, sobald im Mietvertrag ein Mietende steht. C7 (Datenimport) gab es ebenfalls; ergänzt wurden die Ziele Einheiten und Mieter/Eigentümer.
+Wo zu finden: A1 Finanzen › Kontoauszug (Karte „Gelernte Zuordnungen“) · A2 Mahnwesen (Karte „Automatik“) · A3 Dienstleister › Prüfserien · A4 Vermietung › Erhöhungs-Radar · A5/B4 Portal · A6/A11 Tickets · A9 Fristen-Mail · A13 Büro › Fristen & Verträge · B1 Büro › Änderungen · B2 Finanzen › Abrechnungen › Liquidität · B3 … › Heizung & GEG · B5 … › Instandhaltungsplan · B6 Büro › Rechtsfälle · B7 Vermietung › Absicherung · B9 ETV › Eigentümerwechsel · B10 Vermietung › Anträge · C1/C2 ⚙ Einstellungen › Aufs Handy · C3 🔍 oben (Strg+K) · C4 Tickets › Heute · C5 „☆ merken“ unter jeder Seite · C6 Einstellungen › Mitarbeiter (Vorlage …) · C9 `tests/app-test.js`.
+
+**Offen:** B11 Mandanten (nur bei Bedarf, großer Umbau), C8 automatische Server-Updates (Risiko ohne Rückfall-Test; heute `git pull` + Neustart, siehe LIESMICH), D1–D8 (KI).
 Priorität: **1** = zuerst (spart jede Woche Zeit oder vermeidet Haftung), **2** = danach, **3** = nice to have.
 Aufwand: klein = ein Nachmittag, mittel = ein bis drei Tage, groß = eine Woche und mehr.
 

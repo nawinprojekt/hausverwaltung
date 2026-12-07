@@ -1,0 +1,218 @@
+'use strict';
+/* Tests für die Fachlogik der App (index.html) ohne Browser.
+   Lädt das Hauptskript in einer Sandbox (lokaler Modus, Daten aus einem festen Testbestand) und prüft
+   Nebenkostenabrechnung, Mahnwesen, Fristen-Automatik, Bankzuordnung, Zählerstände, Abstimmungen, Änderungsprotokoll u. a.
+   Aufruf:   node tests/app-test.js            (oder mit der VS-Code-Laufzeit, siehe server/LIESMICH.md)
+   Ergebnis: Konsole und tests/app-test.txt; Exit-Code 1 bei Fehlern. */
+const fs = require('fs'), path = require('path'), vm = require('vm');
+const Core = require('../server/core.js');
+const OUT = []; let pass = 0, fail = 0;
+const ok = (c, m, x) => { if (c) { pass++; OUT.push('ok   ' + m); } else { fail++; OUT.push('FAIL ' + m + (x === undefined ? '' : ' ' + JSON.stringify(x).slice(0, 300))); } };
+const done = () => { const s = OUT.join('\n') + '\n\n' + pass + ' bestanden, ' + fail + ' fehlgeschlagen'; fs.writeFileSync(path.join(__dirname, 'app-test.txt'), s); console.log(s); process.exit(fail ? 1 : 0); };
+process.on('uncaughtException', e => { OUT.push('UNCAUGHT ' + e.stack); fail++; done(); });
+
+const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const code = Core.appScript(html);
+if (!code) { console.log('Hauptskript nicht gefunden'); process.exit(1); }
+
+/* ---- Datumshilfen ---- */
+const d0 = new Date(); const iso = d => d.toISOString().slice(0, 10);
+const today = iso(d0), plus = n => { const d = new Date(d0); d.setDate(d.getDate() + n); return iso(d); };
+const Y = +today.slice(0, 4);
+
+/* ---- Testbestand ---- */
+const D = {
+  seed1: 1, seedV: 1, me: 'Admin', admin: 'Admin',
+  firma: { name: 'Test-Verwaltung GmbH', mail: 'post@test.invalid' },
+  cfg: { mahnAuto: true, mahnKarenz: 7, mahnMin: 20, idxMin: 3 },
+  objekte: [
+    { id: 'o1', name: 'Haus A', art: 'MV', eig: 'Erwin Eigner', saldo: -2000, liqMin: 0, heizart: 'Gas-Konstanttemperatur', heizjahr: 1990, msqm: 12, jahr: Y },
+    { id: 'o2', name: 'WEG B', art: 'WEG', eig: 'WEG B', jahr: Y }
+  ],
+  einheiten: [
+    { id: 'e1', obj: 'Haus A', einh: 'W1', flaeche: 60, mea: 500, pers: 2 }, { id: 'e2', obj: 'Haus A', einh: 'W2', flaeche: 40, mea: 500, pers: 1 },
+    { id: 'e3', obj: 'WEG B', einh: 'E1', flaeche: 80, mea: 600 }, { id: 'e4', obj: 'WEG B', einh: 'E2', flaeche: 50, mea: 400 }
+  ],
+  mv: [
+    { id: 'm1', obj: 'Haus A', einh: 'W1', mieter: 'Max Muster', beginn: '2020-01-01', miete: 600, nk: 150, kaution: 1800 },
+    { id: 'm2', obj: 'Haus A', einh: 'W2', mieter: 'Erika Beispiel', beginn: '2024-06-01', miete: 500, nk: 100, ende: plus(60) }
+  ],
+  zugaenge: [
+    { id: 'z1', name: 'Anna Eigner', rolle: 'Eigentümer', obj: 'WEG B', einh: 'E1', mail: 'anna@test.invalid' },
+    { id: 'z2', name: 'Bernd Besitzer', rolle: 'Eigentümer', obj: 'WEG B', einh: 'E2' },
+    { id: 'z3', name: 'Max Muster', rolle: 'Mieter', obj: 'Haus A', einh: 'W1', mail: 'max@test.invalid' }
+  ],
+  konten: [{ id: 'k1', nr: '4100', bez: 'Wasser', vs: 'Wohnfläche' }, { id: 'k2', nr: '4200', bez: 'Versicherung', vs: 'Einheiten (gleich)' }],
+  buchungen: [
+    { id: 'bu1', obj: 'Haus A', text: 'Stadtwerke Wasser', datum: Y + '-03-01', konto: '4100 Wasser', betrag: -1000 },
+    { id: 'bu2', obj: 'Haus A', text: 'Gebäudeversicherung', datum: Y + '-02-01', konto: '4200 Versicherung', betrag: -500 }
+  ],
+  soll: [{ id: 's1', obj: 'Haus A', einh: 'W1', name: 'Max Muster', art: 'Miete', monat: plus(-65).slice(0, 7), betrag: 750, faellig: plus(-65) }],
+  bank: [{ id: 'b1', obj: 'Haus A', datum: plus(-60), betrag: 750, name: 'Max Muster', vz: 'Miete W1', iban: 'DE44500105175407324931' }],
+  pflichten: [{ id: 'p1', obj: 'Haus A', art: 'Rauchwarnmelder prüfen', intM: 12, letzt: plus(-400) }],
+  rechtsfaelle: [{ id: 'r1', obj: 'Haus A', gegner: 'Firma Pfusch', art: 'Handwerker / Werkvertrag', frist: plus(10), fristWas: 'Klageerwiderung', st: 'offen' }],
+  antraege: [{ id: 'a1', obj: 'Haus A', einh: 'W1', name: 'Max Muster', art: 'Ladestation für E-Fahrzeug', datum: plus(-30), st: 'eingegangen' }],
+  bauteile: [{ id: 'bt1', obj: 'Haus A', bauteil: 'Heizung', baujahr: 1990, dauer: 25, kosten: 30000 }],
+  zaehler: [
+    { id: 'za1', obj: 'Haus A', einh: 'W1', nr: 'W-001', art: 'Wasser kalt', stand: '100', datum: Y - 1 + '-01-01' },
+    { id: 'za2', obj: 'Haus A', einh: 'W1', nr: 'W-001', art: 'Wasser kalt', stand: '112', datum: Y + '-01-01' }
+  ],
+  abstimm: [{ id: 'ab1', obj: 'WEG B', titel: 'Fahrradständer anschaffen', text: 'Die Gemeinschaft beschließt …', art: 'Umlaufbeschluss', von: today, bis: plus(21), st: 'offen', stimmen: {} }],
+  rechnungen: [{ id: 'rg1', obj: 'Haus A', lief: 'Dachdecker Meier', nr: '2026-117', datum: plus(-7), betrag: 1234.56, status: 'Offen', skb: plus(2), skp: 3 }],
+  wartungsvertraege: [{ id: 'wv1', obj: 'Haus A', firma: 'Aufzug AG', leistung: 'Aufzugswartung', ende: plus(50), kfrist: 3, kosten: 1200 }]
+};
+
+/* ---- Sandbox wie im Server-Betrieb, aber ohne Datenbank (lokaler Modus) ---- */
+const stub = Core.makeStub(), doc = Core.makeDocument(stub), ls = Core.memStorage();
+ls.setItem('hv2', JSON.stringify(D));
+const timers = new Set();
+const T = {
+  setTimeout: (f, ms, ...a) => { const h = setTimeout(() => { timers.delete(h); try { typeof f === 'function' && f(...a); } catch (e) { OUT.push('Hinweis Ablauf: ' + e.message); } }, Math.max(0, +ms || 0)); timers.add(h); return h; },
+  clearTimeout: h => { clearTimeout(h); timers.delete(h); }, setInterval: () => 0, clearInterval: () => {}
+};
+const errors = [];
+const sb = Object.assign({
+  document: doc, localStorage: ls, sessionStorage: Core.memStorage(),
+  navigator: { userAgent: 'Test', language: 'de-DE', onLine: true, clipboard: { writeText: async () => {} } },
+  location: { href: 'http://localhost/', origin: 'http://localhost', host: 'localhost', hostname: 'localhost', protocol: 'http:', pathname: '/', search: '', hash: '', reload() {}, assign() {}, replace() {} },
+  history: { pushState() {}, replaceState() {}, back() {} }, requestAnimationFrame: f => T.setTimeout(() => f(Date.now()), 16), cancelAnimationFrame: h => T.clearTimeout(h),
+  addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true; }, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {} }),
+  getComputedStyle: () => ({ getPropertyValue: () => '' }), alert() {}, confirm: () => false, prompt: () => null, open: () => null, print() {}, scrollTo() {}, focus() {},
+  Image: function () { return stub; }, FileReader: function () { return stub; }, MutationObserver: function () { return { observe() {}, disconnect() {} }; },
+  ResizeObserver: function () { return { observe() {}, disconnect() {} }; }, IntersectionObserver: function () { return { observe() {}, disconnect() {} }; },
+  Notification: undefined, indexedDB: undefined, EventSource: undefined, DOMParser: Core.MiniDOMParser,
+  console: { log() {}, info() {}, debug() {}, warn: m => OUT.push('Hinweis: ' + m), error: m => errors.push(String(m && m.message || m)) },
+  innerWidth: 1280, innerHeight: 900, devicePixelRatio: 1,
+  URL, URLSearchParams, TextEncoder, TextDecoder, Blob, atob, btoa, crypto: globalThis.crypto, structuredClone, queueMicrotask, performance, AbortController, fetch: undefined
+}, T);
+sb.window = sb; sb.self = sb; sb.top = sb; sb.parent = sb; sb.globalThis = sb;
+const ctx = vm.createContext(sb, { name: 'Hausverwaltung (Test)' });
+const api = vm.runInContext(code + '\n;({ev:s=>eval(s)})', ctx, { filename: 'index.html' });
+const ev = s => api.ev(s);
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+(async () => {
+  await wait(300);
+  ok(ev('PL.mode') === 'lokal', 'App startet im lokalen Modus', ev('PL.mode'));
+  ok(ev('L("objekte").length') === 2 && ev('L("zugaenge").length') === 3, 'Testbestand geladen, kein Beispieldatensatz dazugekommen', [ev('L("objekte").length'), ev('L("zugaenge").length')]);
+
+  /* 1. Nebenkostenabrechnung: Wasser nach Wohnfläche (60/40), Versicherung je Einheit gleich */
+  const nk = ev(`nkBerechnung('Haus A',${Y})`);
+  ok(nk && nk.rows && nk.rows.length === 2, 'Nebenkosten: zwei Mieter abgerechnet', nk && nk.rows && nk.rows.length);
+  const w1 = nk.rows.find(r => r.einh === 'W1'), w2 = nk.rows.find(r => r.einh === 'W2');
+  ok(w1 && Math.abs(w1.kosten - 900) < 0.01 && w2 && Math.abs(w2.kosten - 600) < 0.01 && w1.anteil === 60, 'Nebenkosten: Verteilung nach Wohnfläche 60/40 (900 / 600)', [w1 && w1.kosten, w2 && w2.kosten]);
+  ok(Math.abs(nk.gesamt - 1500) < 0.01 && Math.abs(w1.vz - 150) < 0.01 && Math.abs(w2.vz - 1200) < 0.01, 'Nebenkosten: Gesamtkosten 1500; Vorauszahlung je gestelltem Monat (W1 ein Monat), sonst 12 × Vorauszahlung', [nk.gesamt, w1.vz, w2.vz]);
+
+  /* 2. Mahnwesen: ein Zahler 65 Tage im Rückstand */
+  const mg = ev('mahnG()');
+  ok(mg.length === 1 && mg[0].sum === 750 && mg[0].vs === 3, 'Mahnwesen: Rückstand erkannt, Stufe „letzte Mahnung“ fällig', mg[0]);
+
+  /* 3. Fristen-Automatik: ein Lauf legt die Tickets der neuen Bausteine an */
+  const n = ev('fa()');
+  ok(n > 0, 'fa() legt Tickets an', n);
+  const auto = ev('L("tickets").filter(t=>t.auto).map(t=>t.auto)');
+  const has = p => auto.some(k => k.startsWith(p));
+  ok(has('pf|p1|'), 'A3 Prüfserie: Rauchwarnmelder überfällig → Ticket', auto);
+  ok(has('rf|r1|'), 'B6 Rechtsfall: Frist in 10 Tagen → Ticket');
+  ok(has('an|a1'), 'B10 Antrag: 30 Tage unbeantwortet → Ticket');
+  ok(has('liq|Haus A|'), 'B2 Liquidität: Konto unter Mindestbestand → Ticket');
+  ok(has('geg|Haus A|'), 'B3 GEG: Konstanttemperatur-Kessel von 1990 → Austauschpflicht-Ticket');
+  ok(has('mhr|m1|'), 'A4 Erhöhungs-Radar: Miete seit 2020 unverändert, Vergleichsmiete höher → Ticket');
+  ok(has('rgs|rg1|'), 'A10 Skonto läuft in 2 Tagen ab → Ticket');
+  ok(ev('L("ketten").some(c=>c.typ=="kuendigung"&&c.mv=="m2"&&c.auto)'), 'B8 Mietende eingetragen → Kette „Kündigung“ automatisch gestartet');
+  ok(ev('L("mv").find(m=>m.id=="m2").kuend') === today, 'B8 Kette setzt Eingangsdatum auf heute');
+  ok(ev('ktRun("mahnung").length') === 1 && ev('ktRun("mahnung")[0].auto') === 1, 'A2 Mahnlauf von selbst gestartet (Karenz 7 Tage überschritten)', ev('ktRun("mahnung")'));
+  ok(ev('L("doks").some(d=>d.st=="entwurf"&&/Zahlungserinnerung|Mahnung/i.test(d.titel+" "+d.art))'), 'A2 Mahnschreiben liegt als Entwurf (Freigabe beim Menschen)', ev('L("doks").map(d=>d.titel+"|"+d.st)'));
+  const n2 = ev('fa()');
+  ok(ev('L("tickets").filter(t=>t.auto).length') === auto.length, 'Zweiter Lauf legt keine doppelten Tickets an', n2);
+
+  /* 4. Prüfserie rollt weiter, wenn das Ticket erledigt ist */
+  const pfT = ev('L("tickets").find(t=>t.auto&&t.auto.startsWith("pf|p1|"))');
+  ev(`tkDone('${pfT.id}')`); ev('fa()');
+  ok(ev('L("pflichten")[0].letzt') === today, 'A3 Erledigtes Prüf-Ticket setzt „zuletzt“ auf heute', ev('L("pflichten")[0]'));
+  ok(ev('L("tickets").filter(t=>t.auto&&t.auto.startsWith("pf|p1|")&&t.st!="Erledigt").length') === 0, 'A3 Nächste Runde erst in 12 Monaten');
+
+  /* 5. Lernende Bankzuordnung */
+  ev("xbind('b1','s1')");
+  ok(ev('L("bankregeln").length') === 1 && ev('L("bankregeln")[0].zu') === 'Max Muster', 'A1 Zuordnung von Hand → Regel gelernt (IBAN + Name)', ev('L("bankregeln")'));
+  ev(`L('soll').push({id:'s2',obj:'Haus A',einh:'W1',name:'Max Muster',art:'Miete',monat:'${plus(-5).slice(0, 7)}',betrag:750,faellig:'${plus(-5)}'});L('bank').push({id:'b2',obj:'Haus A',datum:'${plus(-3)}',betrag:750,name:'MAX MUSTER',vz:'Miete',iban:'DE44 5001 0517 5407 3249 31'})`);
+  const ap = ev('brApply()');
+  const b2 = ev('L("bank").find(b=>b.id=="b2")');
+  ok(ap === 1 && b2.al && b2.al.length === 1 && b2.al[0].s === 's2' && b2.al[0].b === 750, 'A1 Nächster Eingang derselben IBAN wird von selbst zugeordnet', b2);
+  ok(ev('L("bank").find(b=>b.id=="b1").al[0].s') === 's1' && ev('L("soll").find(s=>s.id=="s2").bez') === plus(-3), 'A1 Bestehende Zuordnung bleibt, Soll gilt als bezahlt', ev('L("soll")'));
+  ok(ev('brApply()') === 0, 'A1 Zweiter Lauf ordnet nichts doppelt zu');
+  ev(`L('soll').push({id:'s3',obj:'Haus A',einh:'W1',name:'Max Muster',art:'Miete',monat:'${plus(25).slice(0, 7)}',betrag:760,faellig:'${plus(25)}'});L('bank').push({id:'b3',obj:'Haus A',datum:'${plus(-1)}',betrag:700,name:'Max Muster',vz:'Miete',iban:'DE44500105175407324931'})`);
+  ok(ev('brApply()') === 0 && ev('L("bank").find(b=>b.id=="b3").vp[0].s') === 's3', 'A1 Abweichender Betrag wird nur vorgeschlagen, nicht zugeordnet', ev('L("bank").find(b=>b.id=="b3")'));
+
+  /* 6. Zählerstände aus dem Portal mit Plausibilität */
+  const zN = ev('L("zaehler").length'), tN = ev('L("tickets").length');
+  ev("zpIn({id:'i1',zid:'z3',nr:'W-001',stand:'118'})");
+  ok(ev('L("zaehler").length') === zN + 1 && ev('L("tickets").length') === tN, 'A5 Plausibler Stand wird übernommen');
+  ev("zpIn({id:'i2',zid:'z3',nr:'W-001',stand:'50'})");
+  ok(ev('L("tickets").length') === tN + 1 && /niedriger/.test(ev('L("tickets").slice(-1)[0].titel')), 'A5 Niedrigerer Stand → Prüf-Ticket', ev('L("tickets").slice(-1)[0].titel'));
+  ev("zpIn({id:'i3',zid:'z3',nr:'XX-9',stand:'5'})");
+  ok(/unbekannt/.test(ev('L("tickets").slice(-1)[0].titel')), 'A5 Unbekannter Zähler → Prüf-Ticket');
+  ev("zpIn({id:'i4',zid:'z3',nr:'W-001',stand:'900'})");
+  ok(/dreimal/.test(ev('L("tickets").slice(-1)[0].titel')), 'A5 Verbrauchssprung → Prüf-Ticket');
+  ok(ev('L("posteingang").filter(e=>e.quelle=="portal").length') === 4, 'A5 Jede Meldung steht im Posteingang');
+
+  /* 7. Abstimmung: Umlaufbeschluss braucht alle Stimmen */
+  ev("abStimme({id:'v1',aid:'ab1',zid:'z1',v:'ja'})");
+  let erg = ev('abErg(L("abstimm")[0])');
+  ok(erg.ja === 1 && !erg.ok && /offen/.test(erg.erg), 'B4 Eine von zwei Stimmen → noch offen', erg);
+  ev("abStimme({id:'v2',aid:'ab1',zid:'z2',v:'ja'})");
+  erg = ev('abErg(L("abstimm")[0])');
+  ok(erg.ja === 2 && erg.ok && erg.mja === 1000, 'B4 Alle stimmen zu → angenommen, MEA 1000', erg);
+  ev("abStimme({id:'v3',aid:'ab1',zid:'z3',v:'ja'})");
+  ok(ev('abErg(L("abstimm")[0]).ja') === 2, 'B4 Mieter kann nicht mitstimmen');
+
+  /* 8. Änderungsprotokoll und Papierkorb */
+  ev("upd('objekte','o1','eig','Erwin Neu')");
+  const ch = ev('L("chlog").filter(c=>c.k=="objekte"&&c.a=="geändert")');
+  ok(ch.length >= 1 && ch[ch.length - 1].f.some(f => /eig: Erwin Eigner → Erwin Neu/.test(f)), 'B1 Änderung protokolliert mit altem und neuem Wert', ch.slice(-1));
+  ev("del('rechtsfaelle','r1')");
+  const tr = ev('L("trash").find(t=>t.k=="rechtsfaelle")');
+  ok(tr && tr.rec.id === 'r1', 'B1 Gelöschter Datensatz liegt im Papierkorb', tr);
+  ev(`chRestore('${tr.id}')`);
+  ok(ev('L("rechtsfaelle").some(r=>r.id=="r1")') && ev('L("trash").length') === 0, 'B1 Wiederherstellen aus dem Papierkorb');
+
+  /* 9. Fachrechner */
+  const bt = ev("btPlan('Haus A')");
+  ok(bt.sum === 30000 && bt.mon === 250 && bt.je === 125, 'B5 Instandhaltungsplan: 30.000 € → 250 €/Monat, 125 € je Einheit', bt);
+  const lq = ev("liqCalc(obG('Haus A'))");
+  ok(lq.rows.length === 12 && lq.rows[0].ein === 1350 && lq.rows[0].saldo < 0, 'B2 Liquidität: 12 Monate, Einnahmen aus beiden Mietverträgen', lq.rows[0]);
+  ok(lq.rows[11].ein === 750, 'B2 Nach dem Mietende zählt nur noch ein Vertrag', lq.rows[11]);
+  const geg = ev("gegInfo(obG('Haus A'))");
+  ok(geg.alter === Y - 1990 && geg.out.some(x => x.w && /Austauschpflicht/.test(x.t)), 'B3 GEG-Hinweise: Austauschpflicht erkannt', geg.out.map(x => x.t.slice(0, 40)));
+  const fr = ev('frL()');
+  ok(fr.some(f => /Mietende/.test(f.art) && f.obj === 'Haus A') && fr.some(f => /Wartung/.test(f.art)), 'A13 Fristenliste enthält Mietende und Wartungsvertrag', fr.map(f => f.art));
+  const mr = ev('mhRadarL()'), mr1 = mr.find(x => x.m.id === 'm1'), mr2 = mr.find(x => x.m.id === 'm2');
+  ok(mr1 && mr1.ok && mr1.vgl === 720 && mr1.ziel === 720 && mr1.plus === 120 && mr1.max === 720, 'A4 Erhöhungs-Radar: Vergleichsmiete 720 € = Kappungsgrenze (20 % auf 600 €), Plus 120 €', mr1 && { ok: mr1.ok, plus: mr1.plus, ziel: mr1.ziel, max: mr1.max, vgl: mr1.vgl, kapp: mr1.kapp });
+  ok(mr2 && !mr2.ok && mr2.plus < 0, 'A4 Erhöhungs-Radar: Miete über der Vergleichsmiete → kein Vorschlag', mr2 && { plus: mr2.plus, vgl: mr2.vgl });
+
+  /* 10. Bedienung */
+  const gs = ev("gsHits('muster')");
+  ok(gs.some(h => h.typ === 'Mietvertrag') && gs.some(h => h.typ === 'Mieter'), 'C3 Suche findet Mieter und Mietvertrag', gs.map(h => h.typ));
+  ok(ev("gsHits('liquid')").some(h => h.typ === 'Seite'), 'C3 Suche findet Seitennamen');
+  const ck = ev('cockpit()');
+  const ckT = ck.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  ok(/1 Rechnungen offen/.test(ckT) && /1 Skonto läuft ab/.test(ckT) && /1 Mahnläufe laufen/.test(ckT) && /1 Fristen in 30 Tagen/.test(ckT) && /1 Zahlungseingänge unzugeordnet/.test(ckT) && /1 Abstimmungen offen/.test(ckT), 'C4 Cockpit: Rechnung, Skonto, Mahnlauf, Frist, offener Zahlungseingang, Abstimmung', ckT);
+  ok(!/Zahler im Rückstand/.test(ckT), 'C4 Cockpit: kein Rückstand mehr, nachdem die Zahlungen zugeordnet sind');
+  ev("L('ma').push({id:'ma1',name:'Hans Hausmeister',r:{}});maTpl('ma1','Hausmeister')");
+  ok(ev('Object.keys(L("ma").find(m=>m.id=="ma1").r).sort().join()') === 'Objekte,Termine,Tickets', 'C6 Rollenvorlage Hausmeister setzt genau drei Bereiche');
+  ok(ev('typeof IMT.einheiten=="object"&&typeof IMT.zugaenge=="object"'), 'C7 Importziele Einheiten und Zugänge vorhanden');
+  ok(ev("conv({k:'rolle'},'Eigentuemer')") === 'Eigentümer' && ev("conv({k:'rolle'},'Mieter')") === 'Mieter', 'C7 Rolle wird beim Import erkannt');
+
+  /* 11. Antwortschreiben und Vorgangsketten */
+  const dk0 = ev('L("doks").length');
+  ev("anBrief('a1')");
+  const brief = ev('L("doks").slice(-1)[0]');
+  ok(ev('L("doks").length') === dk0 + 1 && /§ 554 BGB/.test(brief.text) && brief.st === 'entwurf', 'B10 Antwortschreiben Ladestation nennt § 554 BGB, bleibt Entwurf', brief.text.slice(0, 120));
+  ev("ewStart('WEG B','E1','Clara Käufer','" + plus(30) + "')");
+  ok(ev('L("ketten").some(c=>c.typ=="ewechsel"&&c.steps.length===7)'), 'B9 Eigentümerwechsel-Kette mit sieben Schritten');
+  ok(ev('L("tickets").some(t=>t.kette&&/Eigentümerwechsel/.test(t.titel))'), 'B9 Kette hat ihr Ticket');
+
+  ok(errors.length === 0, 'Keine Fehler in der Konsole', errors.slice(0, 5));
+  timers.forEach(h => clearTimeout(h));
+  done();
+})().catch(e => { OUT.push('ABBRUCH ' + e.stack); fail++; done(); });
