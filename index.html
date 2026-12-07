@@ -2598,6 +2598,114 @@ function giroDone(rid){const x=sctCand().find(y=>y.r.id==rid);if(!x)return;const
 function giro(rid){const x=sctCand().find(y=>y.r.id==rid);if(!x)return;let vz=sctItems({items:[rid]})[0].vz;if(x.einb&&!/Bauabzug/.test(vz))vz+=' abzgl. 15 Proz. Bauabzugsteuer Par. 48 EStG';const t=epcText(x.r.lief,x.ib,x.z,vz,'');
  mo('GiroCode – '+x.r.lief,`<div style="text-align:center">${QR.svg(t,260)}</div><table class="mu" style="margin:8px auto"><tr><td>Empfänger</td><td><b>${esc(x.r.lief)}</b></td></tr><tr><td>IBAN</td><td>${esc(x.ib)}</td></tr><tr><td>Betrag</td><td><b>${eur(x.z)}</b></td></tr><tr><td>Verwendungszweck</td><td>${esc(sepaT(vz,140))}</td></tr><tr><td>Von Konto</td><td>${esc(x.o.name)} · ${esc(ibN(x.o.iban))}</td></tr></table>
  <p class="mu">In der Banking-App „Foto-Überweisung“ oder „QR-Code scannen“ wählen und den Code scannen. Name, IBAN, Betrag und Verwendungszweck werden übernommen; die Freigabe erfolgt dort mit TAN. <b>Vom Konto des Objekts zahlen</b>, nicht vom Verwaltungskonto. Nach dem Freigeben hier bestätigen, damit die Rechnung nicht noch einmal in eine Sammelüberweisung gerät. Als bezahlt gilt sie mit dem nächsten Kontoauszug.</p><p><button class="btn p" onclick="giroDone('${rid}')">Ich habe überwiesen – auf „In Zahlung“ setzen</button></p>`)}
+
+/* ---------- Bankanbindung: Wege vergleichen, Anleitung wählen, abhaken, herunterladen ---------- */
+const BG_SRV={h:'Voraussetzung: eigener Server',st:[
+ 'Der Server läuft und ist über <b>https://</b> erreichbar (LIESMICH im Ordner <code>server</code>, Abschnitte 1 und 2).',
+ 'Du bist dort als <b>Admin</b> angemeldet. Nur Admins sehen die Seite <code>…/bank</code> und dürfen Zahlungen senden.',
+ 'Zwei-Faktor-Anmeldung für alle Admins eingeschaltet (Seite …/benutzer › Zwei-Faktor-Anmeldung). Empfohlen, weil der Server dann Zahlungen einreichen kann.',
+ 'Sicherung geprüft: <code>server/data/bank.json</code> und <code>server/data/secret.json</code> werden <b>zusammen</b> gesichert. Ohne <code>secret.json</code> sind PIN und Schlüssel verloren.']};
+const BG_TEST={h:'Erst testen, dann richtig nutzen',st:[
+ 'Zuerst nur <b>Kontoauszüge abrufen</b> („Jetzt abrufen“). Das liest nur und kann nichts kaputt machen. Prüfe, ob die Buchungen unter Finanzen › Mieten & Bank › Kontoauszug ankommen.',
+ 'Dann eine <b>Überweisung über 1,00 €</b> an ein eigenes anderes Konto: Rechnung über 1 € anlegen, freigeben, Lauf erstellen, „Jetzt an die Bank senden“.',
+ 'Prüfen, ob die 1 € auf dem anderen Konto ankommt und der Lauf nach dem nächsten Abruf auf „gebucht“ springt.',
+ 'Erst danach echte Läufe. Bis dahin bleibt die SEPA-Datei als sicherer Weg.']};
+const BG_HELP=[['Irgendeine Fehlermeldung, die du nicht verstehst','Den genauen Wortlaut (oder ein Bildschirmfoto) und den Weg (FinTS, EBICS, finAPI) an den Entwickler bzw. Support geben. <b>Niemals</b> PIN, TAN, Passwörter, Client-Secret oder die Dateien <code>bank.json</code> und <code>secret.json</code> weitergeben.']];
+const BG={
+ sepa:{t:'SEPA-Datei im Online-Banking hochladen',k:'Die Software erzeugt die Datei, du lädst sie im Online-Banking hoch und gibst sie dort mit TAN frei.',kosten:'keine',dauer:'sofort',srv:0,ka:'von Hand (Datei einlesen)',ue:'ja',ls:'ja',
+  secs:[{h:'Einmalig vorbereiten',st:[
+   'Prüfen, ob dein Online-Banking einen <b>Datei-Upload</b> anbietet. Je nach Bank heißt er „SEPA-Datei hochladen“, „Sammelauftrag aus Datei“ oder „Datei-Upload“. Bei vielen Privatkonten fehlt er. Dann bleibt GiroCode oder einer der Server-Wege.',
+   'In der Software bei jedem Objekt die <b>IBAN des Objektkontos</b> eintragen (Objekte › Objekt anklicken › Stammdaten). Gezahlt wird immer vom Konto des Objekts.',
+   'Bei den Dienstleistern die IBAN hinterlegen (Dienstleister › Handwerker › Zeile anklicken).',
+   '<b>Nur für Lastschriften:</b> Gläubiger-ID bei der Bundesbank beantragen (kostenlos, online). Mit der Bank eine Inkassovereinbarung schließen, die es meist nur für Geschäftskonten gibt. Die Gläubiger-ID beim Objekt oder in den Einstellungen eintragen.',
+   '<b>Nur für Lastschriften:</b> Von jedem Mieter ein unterschriebenes SEPA-Mandat einholen. Text unter Finanzen › Mieten & Bank › Mandate › „Mandatstext“, dort Referenz und Datum eintragen und den Status auf „aktiv“ setzen.']},
+  {h:'Überweisungen (jedes Mal)',st:[
+   'Rechnungen prüfen und freigeben (Dienstleister › Rechnungen).',
+   'Finanzen › Mieten & Bank › Überweisungen: Ausführungsdatum wählen, eventuell „Echtzeitüberweisung“ anhaken, dann „SEPA-Datei erzeugen“.',
+   '„SEPA-Datei speichern“. Ist es eine ZIP-Datei, zuerst entpacken. Hochgeladen wird die <code>.xml</code>-Datei.',
+   'Im Online-Banking hochladen. <b>Anzahl und Summe</b> mit der Software vergleichen, dann mit TAN freigeben.',
+   'Nach der Buchung den Kontoauszug einlesen (Finanzen › Mieten & Bank › Kontoauszug). Die Rechnungen werden dann automatisch auf „Bezahlt“ gesetzt.']},
+  {h:'Lastschriften (monatlich)',st:[
+   'Sollstellung des Monats erzeugen (Finanzen › Mieten & Bank › Sollstellung).',
+   'Lastschriften: Einzugstag wählen (mindestens 1 Bankarbeitstag später), „SEPA-Datei erzeugen“.',
+   'Datei im Online-Banking hochladen und mit TAN freigeben, spätestens 1 Bankarbeitstag vor dem Einzugstag.',
+   'Nach dem Einzug den Kontoauszug einlesen. Rücklastschriften erkennt die Software und schlägt sie zum Mahnen vor.']}],
+  fehler:[['Die Bank lehnt die Datei ab („Format nicht unterstützt“)','Die Software erzeugt pain.001.001.09 (Überweisung) und pain.008.001.08 (Lastschrift). Bei der Bank fragen, welche Formate der Upload annimmt.'],['Die Bank zeigt eine ZIP-Datei nicht an','Die ZIP zuerst entpacken und die .xml hochladen.'],['Lastschrift abgelehnt: „keine Inkassovereinbarung“','Die Bank muss Lastschriften für das Konto freischalten.']]},
+ giro:{t:'GiroCode (QR-Code) für einzelne Rechnungen',k:'Für einzelne Zahlungen ohne Datei: QR-Code mit der Banking-App scannen.',kosten:'keine',dauer:'sofort',srv:0,ka:'–',ue:'einzeln',ls:'nein',
+  secs:[{h:'So geht es',st:[
+   'Die Banking-App muss „Foto-Überweisung“ oder „QR-Code scannen“ können. Das können die Apps fast aller deutschen Banken.',
+   'Rechnung freigeben, dann Finanzen › Mieten & Bank › Überweisungen › in der Zeile der Rechnung „GiroCode“.',
+   'In der Banking-App das <b>Konto des Objekts</b> wählen, den Code scannen und Name, IBAN und Betrag prüfen. Dann mit TAN freigeben.',
+   'In der Software „Ich habe überwiesen – auf ‚In Zahlung‘ setzen“ klicken. So landet die Rechnung nicht noch einmal in einer Sammelüberweisung.',
+   'Mit dem nächsten Kontoauszug wird sie automatisch „Bezahlt“.']},
+  {h:'Einmal ausprobieren',st:['Eine Rechnung über 1 € an dich selbst anlegen, freigeben und den GiroCode scannen. Prüfen, ob die App alles richtig übernimmt.']}],
+  fehler:[['Die App erkennt den Code nicht','Bildschirm heller stellen und den Code größer zoomen. Klappt es dann immer noch nicht: Bildschirmfoto an den Support.']]},
+ fints:{t:'FinTS (Online-Banking-Zugang)',k:'Der Server meldet sich wie ein Banking-Programm bei deiner Bank an. Kostenlos, mit fast jeder deutschen Bank. Freigabe per TAN oder Banking-App.',kosten:'keine',dauer:'einige Wochen (Registrierung)',srv:1,ka:'automatisch alle 6 Std.',ue:'ja, mit TAN',ls:'ja, mit TAN',
+  secs:[BG_SRV,{h:'Produktregistrierung (einmalig, kostenlos)',st:[
+   'Auf <b>hbci-zka.de</b> den Bereich „Registrierung“ öffnen und das Formular für die FinTS-Produktregistrierung ausfüllen. Als Hersteller gibst du dich bzw. deine Firma an. Als Produkt zum Beispiel „Hausverwaltung-Server“.',
+   'Abschicken und warten. Die Bearbeitung dauert meist einige Wochen. Du bekommst eine <b>Produkt-Registrierungsnummer</b>.',
+   'Die Nummer auf dem Server in <code>server/config.json</code> eintragen: <code>"fintsProduct": "DEINE-NUMMER"</code>. Danach den Server neu starten (<code>sudo systemctl restart hausverwaltung</code>).']},
+  {h:'Daten der Bank bereitlegen',st:[
+   '<b>FinTS-Adresse</b> der Bank (beginnt mit https://). Steht meist auf der Website der Bank unter „FinTS“, „HBCI“ oder „Banking-Software“. Notfalls beim Kundenservice fragen.',
+   '<b>Bankleitzahl</b> (8 Ziffern) und dein <b>Anmeldename</b> fürs Online-Banking (je nach Bank Legitimations-ID, Anmeldename oder VR-NetKey).',
+   'Deine Online-Banking-<b>PIN</b>. Achtung: Nach 3 falschen Eingaben sperrt die Bank den Zugang. Also nicht mehrfach probieren.',
+   'Ein TAN-Verfahren mit <b>Freigabe in der App</b> (z. B. pushTAN, SecureGo plus, BestSign, photoTAN) ist am bequemsten.']},
+  {h:'Auf dem Server einrichten',st:[
+   '<code>…/bank</code> öffnen › „Neuen Bankzugang anlegen“ › Art „FinTS“.',
+   'Bezeichnung, BLZ, FinTS-Adresse, Anmeldename und PIN eintragen. Die Kunden-ID nur ausfüllen, wenn die Bank eine eigene vergeben hat. „Anlegen“.',
+   '„Mit der Bank verbinden“. Eventuell fragt die Bank schon hier nach einer Freigabe in der App.',
+   'Das <b>TAN-Verfahren</b> wählen (am besten das mit „Freigabe in der App“). Das TAN-Medium nur ausfüllen, wenn die Bank danach fragt (z. B. Name des Handys). „Speichern“.',
+   '„Jetzt abrufen“ und in der Banking-App freigeben. Danach erscheinen die Buchungen im Posteingang und unter Finanzen › Mieten & Bank › Kontoauszug.',
+   'Optional: Unter „Nur diese IBANs abrufen“ die Objektkonten eintragen, wenn der Zugang auch private Konten sieht.']},BG_TEST,
+  {h:'Im laufenden Betrieb',st:[
+   'Der Server ruft alle 6 Stunden selbst ab (<code>bankEveryHours</code> in config.json).',
+   'Alle 90 bis 180 Tage verlangt die Bank eine neue Freigabe. Dann erscheint ein Hinweis im Posteingang. Auf <code>…/bank</code> „Jetzt abrufen“ klicken und in der App freigeben.',
+   'Zahlungen: Lauf erstellen › „Datei / an Bank“ › Bankzugang wählen › Passwort › „Jetzt an die Bank senden“ › Empfängerüberprüfung prüfen › in der App freigeben.']}],
+  fehler:[['„Für FinTS fehlt die Produkt-Registrierungsnummer“','<code>fintsProduct</code> in config.json eintragen und den Server neu starten.'],['„HTTP 404“ oder „Verbindung fehlgeschlagen“','Die FinTS-Adresse ist falsch. Bei der Bank die PIN/TAN-Adresse erfragen.'],['„PIN falsch“ oder „Zugang gesperrt“','Nicht erneut versuchen. PIN im Online-Banking prüfen oder entsperren lassen. Dann unter …/bank „PIN ändern“.'],['„Die Bank bietet … über FinTS nicht an“','Diese Auftragsart hat die Bank für FinTS nicht freigeschaltet. Den Abruf weiter nutzen und für Zahlungen die SEPA-Datei hochladen.'],['Die Empfängerüberprüfung meldet „Name stimmt nicht“','Nicht ausführen. Den Empfänger über eine bekannte Telefonnummer anrufen, nicht über die Nummer aus der Rechnung.']]},
+ ebics:{t:'EBICS (Firmenkunden-Zugang)',k:'Der Bankzugang für Firmen. Der Server hat eigene Schlüssel, Abruf und Zahlungen laufen ohne TAN. Vertrag mit der Bank nötig.',kosten:'meist 5–15 € im Monat',dauer:'1–3 Wochen (Vertrag und Brief)',srv:1,ka:'automatisch alle 6 Std., ohne TAN',ue:'ja, ohne TAN',ls:'ja, ohne TAN',
+  secs:[BG_SRV,{h:'Vertrag mit der Bank',st:[
+   'Bei der Bank (Firmenkundenbetreuer) einen <b>EBICS-Zugang</b> beantragen, möglichst EBICS 3.0.',
+   'Diese <b>Auftragsarten</b> freischalten lassen: Kontoauszug camt.053 (EBICS 3.0: BTD EOP/DE/camt.053; EBICS 2.5: C53), Überweisung (BTU SCT bzw. CCT), Echtzeitüberweisung (BTU SCI bzw. CIP) und, falls gewünscht, Lastschrift (BTU SDD COR bzw. CDD).',
+   'Die <b>Unterschriftsberechtigung</b> klären. „E“ heißt: der Server darf allein freigeben. „T“ (nur Transport) heißt: Jede Zahlung musst du zusätzlich in der VEU der Bank freigeben. Das ist sicherer.',
+   'Von der Bank bekommst du: <b>EBICS-Adresse</b> (https://…), <b>Host-ID</b>, <b>Kunden-ID</b> (Partner-ID), <b>Teilnehmer-ID</b> (User-ID) und meist ein Schreiben mit den <b>Hashwerten der Bankschlüssel</b>.']},
+  {h:'Auf dem Server einrichten',st:[
+   '<code>…/bank</code> öffnen › „Neuen Bankzugang anlegen“ › Art „EBICS“.',
+   'Adresse, Host-ID, Kunden-ID, Teilnehmer-ID, deinen Namen und die Firma eintragen. Version H005 (EBICS 3.0). Nur wenn die Bank EBICS 2.5 vorgibt, H004 wählen. „Anlegen“.',
+   '„Schlüssel erzeugen und an die Bank senden“.',
+   '„Initialisierungsbrief öffnen“, beide Seiten ausdrucken, unterschreiben und an die Bank schicken (Post oder wie mit der Bank vereinbart).',
+   'Warten, bis die Bank den Zugang freischaltet (meist einige Tage). Danach „Bankschlüssel holen“.',
+   'Die angezeigten <b>Hashwerte</b> Zeichen für Zeichen mit dem Schreiben der Bank vergleichen. Nur wenn sie übereinstimmen: „Stimmt überein – freischalten“. Weichen sie ab, nicht freischalten und die Bank anrufen.',
+   '„Jetzt abrufen“. Die Kontoauszüge erscheinen im Posteingang und unter Finanzen › Mieten & Bank › Kontoauszug.',
+   'Entscheiden, ob Zahlungen zusätzlich in der <b>VEU</b> freigegeben werden sollen (Häkchen unter …/bank). Ohne VEU ist die Unterschrift des Servers bereits die Freigabe.']},BG_TEST],
+  fehler:[['EBICS 091002 / 091003 „Teilnehmer unbekannt / nicht freigeschaltet“','Der Brief ist noch nicht bearbeitet. Abwarten oder bei der Bank nachfragen.'],['EBICS 091005 / 091006 „Auftragsart nicht erlaubt“','Diese Auftragsart (z. B. Überweisung) bei der Bank freischalten lassen.'],['EBICS 091116 „BTF-Parameter unbekannt“','Die Bank nennt die Abrufart anders. Bei der Bank fragen oder die Version H004 versuchen.'],['EBICS 091008 „Bankschlüssel geändert“','„Bankschlüssel holen“, die Hashwerte erneut vergleichen und freischalten.'],['Schlüssel verloren (Server neu, ohne Sicherung)','„Neue Schlüssel“, neuen Initialisierungsbrief an die Bank, Zugang sperren und neu freischalten lassen.']]},
+ finapi:{t:'finAPI (Kontodienst)',k:'Ein lizenzierter Dienstleister verbindet sich mit deiner Bank. Gut, wenn die Bank kein FinTS anbietet. Vertrag mit finAPI nötig.',kosten:'laut Vertrag mit finAPI',dauer:'je nach Vertrag',srv:1,ka:'automatisch alle 6 Std.',ue:'ja, TAN im finAPI-Formular',ls:'ja, falls im Vertrag',
+  secs:[BG_SRV,{h:'Vertrag mit finAPI',st:[
+   'Bei finAPI (finapi.io) den Zugang „finAPI Access“ mit <b>Web Form 2.0</b> anfragen. Für Zahlungen die Funktionen Überweisung und, falls gewünscht, Lastschrift mitbuchen.',
+   'Du bekommst <b>Client-ID</b> und <b>Client-Secret</b>, zuerst für die Testumgebung (Sandbox), später für den Echtbetrieb (Live).']},
+  {h:'Auf dem Server einrichten',st:[
+   '<code>…/bank</code> öffnen › „Neuen Bankzugang anlegen“ › Art „finAPI“, Umgebung „sandbox“, Client-ID und Client-Secret eintragen. „Anlegen“.',
+   '„Konto verbinden“. Es öffnet sich das finAPI-Formular. Dort die (Test-)Bank auswählen und anmelden. Deine Bankdaten gibst du nur dort ein, nie auf deinem Server.',
+   'Zurück auf <code>…/bank</code>: „Fertig – Status prüfen“, dann „Jetzt abrufen“.',
+   'Klappt alles in der Sandbox, einen zweiten Zugang mit Umgebung „live“ und den Live-Zugangsdaten anlegen und die Schritte wiederholen.']},BG_TEST,
+  {h:'Im laufenden Betrieb',st:['Verlangt die Bank eine neue Freigabe, erscheint ein Hinweis im Posteingang. Dann auf …/bank „Zugang erneuern“.','Zahlungen: Lauf › „Datei / an Bank“ › finAPI wählen › Passwort › senden › im geöffneten finAPI-Formular mit TAN freigeben.']}],
+  fehler:[['„finAPI-Anmeldung fehlgeschlagen“','Client-ID, Client-Secret und die Umgebung (sandbox/live) prüfen.'],['Formular „EXPIRED“ oder „ABORTED“','Das Formular war zu lange offen oder wurde abgebrochen. Einfach neu starten.'],['Zahlung wird abgelehnt','Bei finAPI klären, ob Zahlungen im Vertrag enthalten sind.']]}};
+function bgDone(id){const d=(D.bg=D.bg||{});return d[id]||(d[id]={})}
+function bgTick(id,k,v){bgDone(id)[k]=v?td():0;sv();R()}
+function bgHtml(id,doc){const g=BG[id],dn=doc?{}:bgDone(id);let n=0,ok=0;
+ const secs=g.secs.map((s,i)=>`<h3>${i+1}. ${s.h}</h3><ol style="padding-left:20px">${s.st.map((t,j)=>{const k=i+'.'+j;n++;if(dn[k])ok++;return doc?`<li style="margin:6px 0">☐ ${t}</li>`:`<li style="margin:6px 0;list-style:none;margin-left:-20px"><label style="display:flex;gap:8px;align-items:flex-start;font-weight:400"><input type="checkbox" style="width:auto;margin-top:4px" ${dn[k]?'checked':''} onchange="bgTick('${id}','${k}',this.checked)"><span${dn[k]?' style="opacity:.6"':''}>${t}</span></label></li>`}).join('')}</ol>`).join('');
+ const err=g.fehler.concat(BG_HELP);
+ return{n,ok,html:`<p>${g.k}</p><table class="${doc?'':'mu'}"><tr><td>Kosten</td><td>${g.kosten}</td></tr><tr><td>Dauer der Einrichtung</td><td>${g.dauer}</td></tr><tr><td>Eigener Server nötig</td><td>${g.srv?'ja':'nein'}</td></tr></table>${secs}<h3>Wenn etwas nicht klappt</h3><table>${err.map(e=>`<tr><td style="vertical-align:top;width:40%"><b>${e[0]}</b></td><td>${e[1]}</td></tr>`).join('')}</table>`}}
+function bgDl(id){const g=BG[id],b=bgHtml(id,1);const doc=`<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Anleitung: ${esc(g.t)}</title><style>body{font:14px/1.55 Arial,Helvetica,sans-serif;max-width:820px;margin:30px auto;padding:0 20px;color:#111}h1{font-size:22px}h3{margin-top:26px;font-size:16px}table{border-collapse:collapse;width:100%;margin:8px 0}td{border-bottom:1px solid #ddd;padding:6px;vertical-align:top}code{background:#f2f2f2;padding:1px 4px;border-radius:3px}ol{list-style:none;padding-left:0}@media print{.np{display:none}}</style></head><body><p class="np"><button onclick="print()">Drucken / als PDF speichern</button></p><h1>Bank verknüpfen – ${esc(g.t)}</h1><p style="color:#666">Anleitung aus „Hausverwaltung mit Wissen“, Stand ${dt(td())}. Kästchen beim Erledigen abhaken.</p>${b.html}<p style="color:#666;margin-top:30px">Ausführliche Technik: Datei <code>server/LIESMICH.md</code>, Abschnitte 10 und 11.</p></body></html>`;
+ return plSave('Anleitung-Bank-'+id+'.html',doc)}
+function bgView(){let ls='';try{ls=localStorage.getItem('hvBgSel')||''}catch(e){}const sel=S.bg||ls,ids=Object.keys(BG),srv=!!window.hvBank;
+ const row=(l,f)=>`<tr><td>${l}</td>${ids.map(i=>`<td>${f(BG[i])}</td>`).join('')}</tr>`;
+ let h=`<div class="card"><h3>Bank verknüpfen – welcher Weg passt?</h3><p class="mu">Wähle einen Weg. Du bekommst eine Schritt-für-Schritt-Anleitung, kannst Erledigtes abhaken und sie herunterladen oder ausdrucken. Die Wege lassen sich kombinieren, z. B. FinTS für die Kontoauszüge und GiroCode für einzelne Rechnungen.</p>
+ <div style="overflow-x:auto">${tbl(['']. concat(ids.map(i=>BG[i].t.split(' (')[0])),[row('Kosten',g=>g.kosten),row('Einrichtung',g=>g.dauer),row('Eigener Server',g=>g.srv?'nötig':'nicht nötig'),row('Kontoauszüge',g=>g.ka),row('Überweisungen',g=>g.ue),row('Lastschriften',g=>g.ls)])}</div>
+ <p class="mu">Empfehlung: Ohne Server die <b>SEPA-Datei</b> und den <b>GiroCode</b> nutzen. Mit Server <b>FinTS</b> (kostenlos). Die Registrierung gleich beantragen, denn sie dauert einige Wochen. <b>EBICS</b> lohnt sich bei vielen Objektkonten oder wenn die Bank es ohnehin anbietet. <b>finAPI</b>, wenn die Bank kein FinTS hat.</p>
+ <div class="f">${ids.map(i=>{const d=bgDone(i),c=Object.values(d).filter(Boolean).length;return `<button class="btn${i==sel?' p':''}" onclick="S.bg='${i}';try{localStorage.setItem('hvBgSel','${i}')}catch(e){};R()">${esc(BG[i].t.split(' (')[0])}${c?` <span class="mu">(${c} erledigt)</span>`:''}</button>`}).join('')}</div>
+ ${srv?'<p class="mu">Bankzugänge auf dem Server: <a href="/bank" target="_blank" rel="noopener">…/bank öffnen</a></p>':''}</div>`;
+ if(sel&&BG[sel]){const b=bgHtml(sel,0);h+=`<div class="card"><div class="f" style="justify-content:space-between"><h3 style="margin:0">${esc(BG[sel].t)}</h3><span><b>${b.ok} von ${b.n}</b> Schritten erledigt</span></div><p><button class="btn p" onclick="bgDl('${sel}')">⬇ Anleitung herunterladen</button> <button class="btn" onclick="ask('Häkchen zurücksetzen','<p>Alle Häkchen dieser Anleitung entfernen?</p>',()=>{D.bg['${sel}']={};sv();R()},'Zurücksetzen')">Häkchen zurücksetzen</button></p>${b.html}</div>`}
+ return h}
 function xsct(){const inst=!!($('zinst')&&$('zinst').checked),ex=inst?td():(($('zd')&&$('zd').value)||tgtNext(td(),1)),c=sctCand().filter(x=>!x.e.length);if(!c.length)return mo('Überweisungen','<p>Keine zahlbaren freigegebenen Rechnungen.</p>');if(ex<td())return mo('Überweisungen','<p>Das Ausführungsdatum liegt in der Vergangenheit.</p>');
  const G={};c.forEach(x=>{const k=ibN(x.o.iban)+'|'+x.o.name;(G[k]=G[k]||[]).push(x)});const ids=[];
  Object.values(G).forEach(l=>{const o=l[0].o,z={id:uid(),art:'SCT',inst:inst?1:0,datum:td(),ausf:ex,obj:o.name,iban:ibN(o.iban),msg:sepaId('HV'+Date.now().toString(36).toUpperCase()+ids.length),items:l.map(x=>x.r.id),st:'erstellt',von:me()};
@@ -7059,9 +7167,12 @@ XV.ZaehlerV=function(){return zaehlerView()};
 if(SU.Zahlungen){
  if(SU.Zahlungen.indexOf('Verzugszinsen')<0)SU.Zahlungen.push('Verzugszinsen');
  if(SU.Zahlungen.indexOf('Kautionskonto')<0)SU.Zahlungen.push('Kautionskonto');
+ if(SU.Zahlungen.indexOf('Bankanbindung')<0)SU.Zahlungen.push('Bankanbindung');
 }
+XV.Bankanbindung=function(){return bgView()};
 XV.Verzugszinsen=function(){return verzugszinsenView()};
 XV.Kautionskonto=function(){return kautionskontoView()};
+{const _xz=XV.Zahlungen;XV.Zahlungen=function(s){return s=='Bankanbindung'?bgView():s=='Verzugszinsen'?verzugszinsenView():s=='Kautionskonto'?kautionskontoView():_xz(s)}}
 
 /* Auswertung */
 if(GR.Auswertung){

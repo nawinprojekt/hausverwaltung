@@ -227,6 +227,8 @@ Unter `…/benutzer` › Zwei-Faktor-Anmeldung lässt sich eine Authenticator-Ap
 
 Unter `…/bank` (nur Admins) holt der Server Kontoauszüge selbst ab, standardmäßig alle 6 Stunden (`"bankEveryHours"` in `config.json`). Neue Buchungen landen als camt-Auszug im Posteingang und werden dort wie hochgeladene Auszüge zugeordnet. Bereits abgerufene Buchungen erkennt der Server und übernimmt sie nicht doppelt. Über denselben Zugang lassen sich auch Überweisungen und Lastschriften einreichen (Abschnitt 11). Das geschieht nie automatisch.
 
+Für jeden Weg (SEPA-Datei, GiroCode, FinTS, EBICS, finAPI) gibt es in der Software unter **Finanzen › Mieten & Bank › Bankanbindung** eine Schritt-für-Schritt-Anleitung. Dort lassen sich erledigte Schritte abhaken, und die Anleitung kann als HTML-Datei heruntergeladen und ausgedruckt werden.
+
 Drei Wege stehen zur Wahl:
 
 **EBICS** (empfohlen für Geschäftskonten, läuft ohne TAN)

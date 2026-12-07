@@ -799,6 +799,7 @@ const BANK = Bank.create({
 function bankPage() {
   return page('Bankzugänge – ' + CFG.name, `<h1>Bankzugänge</h1><p><a href="/">← zur Hausverwaltung</a> · <a href="/benutzer">Benutzer und Server</a></p>
 <p class="mu">Der Server holt die Kontoumsätze selbst ab (alle ${esc(String(CFG.bankEveryHours || 6))} Stunden) und gibt nur neue Buchungen an die Software weiter. Dort werden sie wie ein eingelesener Kontoauszug den Sollstellungen zugeordnet. Überweisungen und Lastschriften reicht der Server nur ein, wenn ein Admin sie in der Software unter Zahlungsverkehr mit seinem Passwort freigibt; bei FinTS und finAPI fragt die Bank zusätzlich die TAN ab.</p>
+<p class="mu">Schritt-für-Schritt-Anleitungen für jeden Weg, zum Abhaken und Herunterladen, findest du in der Software unter <b>Finanzen › Mieten &amp; Bank › Bankanbindung</b>.</p>
 <div id="bl">Lädt …</div><div id="job"></div>
 <h3 style="margin-top:28px">Neuen Bankzugang anlegen</h3>
 <label>Art<select id="ty" onchange="form()"><option value="ebics">EBICS – Firmenkunden-Zugang (empfohlen, Vertrag mit der Bank)</option><option value="fints">FinTS – Online-Banking mit PIN und TAN</option><option value="finapi">finAPI – Kontodienst (Vertrag mit finAPI)</option></select></label>
