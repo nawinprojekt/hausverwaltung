@@ -8184,6 +8184,180 @@ grAdd('Büro',[['Jahresplaner','JpV']]);XV.JpV=()=>jpView();
 Object.assign(SCH,{Büro:(SCH.Büro||'')+' Objektübernahme Übernahme Mandat Vorverwalter Jahresplaner Jahreskalender Grundsteuer Winterdienst DATEV Kopfzeile EXTF Kontenrahmen'});
 /* ===================== ENDE BAUSTEINE DEZEMBER 2026 ===================== */
 
+/* ===================== BAUSTEINE DEZEMBER 2026 (II): RATENZAHLUNG, NK-HOCHRECHNUNG, REAKTIONSZEITEN, EIGENTÜMERBERICHT ===================== */
+/* ---------- X4 Ratenzahlung bei Mietrückstand ---------- */
+const rzKey=s=>s.obj+'|'+(s.einh||'')+'|'+(s.name||'');
+const rzRun=()=>L('raten').filter(r=>r.st=='läuft');
+const rzOf=key=>rzRun().find(r=>r.key==key);
+// offene, überfällige Posten eines Zahlers (unabhängig vom Mahnwesen-Filter)
+function rzPosten(key){const pi=payIdx(),t=td();return L('soll').filter(s=>rzKey(s)==key&&s.faellig&&s.faellig<t&&sOpen(s,pi)>.005).sort((a,b)=>(a.faellig||'')<(b.faellig||'')?-1:1)}
+const rzPaid0=ids=>{const pi=payIdx();return r2(ids.reduce((a,id)=>{const s=L('soll').find(x=>x.id==id);return s?a+fnum(s.betrag)-sOpen(s,pi):a},0))};
+// gezahlt seit der Vereinbarung: alles, was seither auf die vereinbarten Posten einging (Bankzuordnung oder „bezahlt“ von Hand)
+function rzPaid(r){return r2(Math.max(0,rzPaid0(r.soll||[])-(r.paid0||0)))}
+function rzPlan(r){const paid=rzPaid(r),t=td(),k=fnum(r.karenz)||5;let cum=0;return(r.raten||[]).map(x=>{cum=r2(cum+fnum(x.betrag));const ok=paid>=cum-.005;return{due:x.due,betrag:fnum(x.betrag),ok,faellig:!ok&&x.due<t,verfall:!ok&&ad(x.due,k)<t}})}
+function rzStart(key,anz,start){const l=rzPosten(key);if(!l.length)return plToast('Für diesen Zahler gibt es keinen überfälligen Rückstand.');if(rzOf(key))return plToast('Für diesen Zahler läuft schon eine Ratenzahlung.');
+ anz=Math.max(1,Math.min(36,Math.round(fnum(anz)||3)));start=bkaOk(start)?start:dAddM(td(),1);const pi=payIdx(),sum=r2(l.reduce((a,s)=>a+sOpen(s,pi),0)),s0=l[0],z=ktZ(s0.obj,s0.einh,s0.name)||L('zugaenge').find(x=>x.obj==s0.obj&&x.name==s0.name)||null,je=Math.floor(sum/anz*100)/100,kar=fnum(cfg().rzKarenz)||5;
+ const raten=[];let rest=sum;for(let i=0;i<anz;i++){const b=i==anz-1?r2(rest):je;raten.push({due:dAddM(start,i),betrag:b});rest=r2(rest-b)}
+ const r={id:uid(),key,obj:s0.obj,einh:s0.einh||'',name:s0.name||'',zi:z?z.id:'',soll:l.map(s=>s.id),summe:sum,raten,paid0:rzPaid0(l.map(s=>s.id)),am:td(),von:me()||'',st:'läuft',karenz:kar};
+ const plan=raten.map((x,i)=>(i+1)+'. Rate | '+dD(x.due)+' | '+eur(x.betrag)).join('\n'),o=obG(r.obj);
+ const text=fillT(getVl('Ratenzahlungsvereinbarung'),bv({Name:r.name,Objekt:r.obj,Einheit:r.einh||'–',Positionen:l.map(s=>'- '+s.art+' '+s.monat+': '+eur(sOpen(s,pi))+' (fällig '+dt(s.faellig)+')').join('\n'),Summe:eur(sum),Anzahl:String(anz),Ratenplan:'#TABELLE 2,2,2r\nRate | fällig am | Betrag\n'+plan+'\n*Summe | | '+eur(sum)+'\n#ENDE',Karenz:String(kar),Erste:dD(start)}));
+ const d=dkMake({key:z?'p:'+z.id:(o.id?'o:'+o.id:'a:'),art:'Vertrag',quelle:'Ratenzahlung',text,fb:'Ratenzahlungsvereinbarung'});r.dok=d.id;
+ // ein laufender Mahnlauf endet; verfällt die Vereinbarung, beginnt er von neuem (Automatik oder von Hand)
+ ktRun('mahnung').filter(c=>c.key==key).forEach(c=>{c.st='abgeschlossen';c.fertig=td();c.grund='Ratenzahlung vereinbart';ktSync(c)});
+ L('raten').push(r);tauto('rz|'+r.id,'Ratenzahlung '+r.name+' '+r.einh+': '+anz+' Raten ab '+dt(start)+' – Vereinbarung unterschreiben lassen (Büro › Schreiben)',r.obj,td());sv();return r}
+function rzSync(){let n=0,ch=false;const t=td();rzRun().forEach(r=>{const P=rzPlan(r),paid=rzPaid(r);
+ if(paid>=r.summe-.005){r.st='erfüllt';r.fertig=t;ch=true;n+=tauto('rze|'+r.id,'Ratenzahlung erfüllt: '+r.name+' '+r.einh+' – '+eur(r.summe)+' vollständig gezahlt',r.obj,t);return}
+ const v=P.find(x=>x.verfall);if(v){r.st='verfallen';r.fertig=t;r.grund='Rate vom '+dD(v.due)+' nicht gezahlt';ch=true;n+=tauto('rzv|'+r.id,'Ratenzahlung verfallen: '+r.name+' '+r.einh+' – Rate vom '+dt(v.due)+' nicht gezahlt, Restbetrag '+eur(r2(r.summe-paid))+' sofort fällig; das Mahnwesen greift wieder',r.obj,t);return}
+ const f=P.find(x=>x.faellig);if(f)n+=tauto('rzf|'+r.id+'|'+f.due,'Rate überfällig: '+r.name+' '+r.einh+' – '+eur(f.betrag)+' fällig am '+dt(f.due)+' (Vereinbarung verfällt nach '+(fnum(r.karenz)||5)+' Tagen)',r.obj,t)});if(ch)sv();return n}
+function rzStop(id){const r=L('raten').find(x=>x.id==id);if(!r||r.st!='läuft')return;ask('Ratenzahlung aufheben?','<p style="white-space:normal">Die Posten erscheinen wieder im Mahnwesen. Die Vereinbarung bleibt als Schreiben erhalten.</p>',()=>{r.st='abgebrochen';r.fertig=td();r.grund='aufgehoben von '+(me()||'Verwaltung');sv();R()},'Aufheben')}
+function rzGo(sid){const s=L('soll').find(x=>x.id==sid);if(s)S.rzKey=rzKey(s);goT('Zahlungen','Ratenzahlung')}
+// Posten einer laufenden Vereinbarung werden nicht gemahnt; neue Rückstände desselben Zahlers schon
+{const _mg=mahnG;mahnG=function(){const ex=new Set();rzRun().forEach(r=>(r.soll||[]).forEach(id=>ex.add(id)));const g=_mg.apply(this,arguments);if(!ex.size)return g;const pi=payIdx();
+ return g.map(x=>{const l=x.l.filter(s=>!ex.has(s.id));if(!l.length)return null;if(l.length==x.l.length)return x;const d=Math.max(...l.map(s=>-dl(s.faellig)));return Object.assign({},x,{l,days:d,vs:d>=35?3:d>=21?2:d>=7?1:0,cur:Math.max(...l.map(s=>s.stufe||0)),sum:r2(l.reduce((a,s)=>a+sOpen(s,pi),0))})}).filter(Boolean)}}
+{const _mv3=mahnView;mahnView=function(){let h=_mv3.apply(this,arguments);if(typeof h!='string')return h;h=h.replace(/<button class="btn p" onclick="event\.stopPropagation\(\);xmbr\('([^']+)'\)">Schreiben<\/button>/g,(m,id)=>m+` <button class="btn" onclick="event.stopPropagation();rzGo('${id}')">Raten</button>`);const n=rzRun().length;
+ return h+(n?`<p class="mu">${n} Ratenzahlung(en) laufen und werden hier nicht gemahnt – siehe <a href="#" onclick="goT('Zahlungen','Ratenzahlung');return false">Ratenzahlung</a>.</p>`:'')}}
+function rzView(){const g=mahnG(),sel=S.rzKey&&g.find(x=>rzKey(x.l[0])==S.rzKey)?S.rzKey:(g[0]?rzKey(g[0].l[0]):''),G=g.find(x=>rzKey(x.l[0])==sel),anz=Math.max(1,Math.min(36,fnum(S.rzAnz)||3)),st=bkaOk(S.rzStart)?S.rzStart:dAddM(td(),1);
+ const all=L('raten').slice().sort((a,b)=>(a.st=='läuft'?0:1)-(b.st=='läuft'?0:1)||(a.am<b.am?1:-1));
+ return `<div class="card"><h3>Ratenzahlung vereinbaren</h3><p class="mu" style="white-space:normal">Für einen Zahler im Rückstand: Die offenen Posten werden in gleiche Monatsraten geteilt, die Vereinbarung entsteht als Entwurf (Büro › Schreiben), ein laufender Mahnlauf endet. Zahlungen auf die alten Posten gelten als Raten. Bleibt eine Rate länger als die Karenz aus, verfällt die Vereinbarung, der Restbetrag ist sofort fällig und das Mahnwesen greift wieder – mit Ticket.</p>
+ ${g.length?`<div class="f wf"><label>Zahler<select onchange="S.rzKey=this.value;R()">${g.map(x=>`<option value="${esc(rzKey(x.l[0]))}" ${rzKey(x.l[0])==sel?'selected':''}>${esc(x.l[0].name)} · ${esc(x.l[0].obj)} ${esc(x.l[0].einh||'')} – ${eur(x.sum)}</option>`).join('')}</select></label><label>Raten<input type="number" min="1" max="36" value="${anz}" style="max-width:70px" onchange="S.rzAnz=this.value;R()"></label><label>erste Rate am<input type="date" value="${st}" onchange="S.rzStart=this.value;R()"></label><label>Karenz (Tage)<input type="number" min="0" value="${esc(cfg().rzKarenz||5)}" style="max-width:70px" onchange="cfgSet('rzKarenz',this.value);R()"></label><button class="btn p" onclick="rzStart('${esc(sel)}',${anz},'${esc(st)}');S.rzKey='';R()">Vereinbarung erstellen</button></div>
+ ${G?`<p>${G.l.length} Posten, ${eur(G.sum)} offen → ${anz} × ${eur(Math.floor(G.sum/anz*100)/100)}, letzte Rate am ${dt(dAddM(st,anz-1))}.</p>`:''}`:'<p class="ok">Niemand im Rückstand, der nicht schon eine Vereinbarung hat.</p>'}</div>`+
+ `<div class="card"><h3>Vereinbarungen (${all.length})</h3>${all.length?all.map(r=>{const P=rzPlan(r),paid=rzPaid(r),d=r.dok&&dkG(r.dok);return `<div style="padding:8px 0;border-bottom:1px solid rgba(128,128,128,.2)"><b>${esc(r.name)}</b> · ${esc(r.obj)} ${esc(r.einh||'')} · <span class="tag ${r.st=='läuft'?'y':r.st=='erfüllt'?'g':'r'}">${esc(r.st)}</span>${r.grund?' <span class="mu">'+esc(r.grund)+'</span>':''} · ${eur(r.summe)} in ${r.raten.length} Raten, vereinbart ${dt(r.am)} · gezahlt ${eur(paid)}<br>
+ <span style="display:inline-flex;gap:6px;flex-wrap:wrap;margin-top:4px">${P.map((x,i)=>`<span class="tag ${x.ok?'g':x.verfall?'r':x.faellig?'y':''}" title="${i+1}. Rate">${dD(x.due)} ${eur(x.betrag)}${x.ok?' ✓':x.faellig?' !':''}</span>`).join('')}</span><br>
+ <span class="f" style="margin:4px 0 0">${d?`<button class="btn" onclick="dkOpen(${KQ8(d.id)})">Vereinbarung öffnen</button>`:''}${r.st=='läuft'?`<button class="btn" onclick="rzStop('${r.id}')">Aufheben</button>`:`<button class="btn" onclick="del('raten','${r.id}')">✕</button>`}</span></div>`}).join(''):'<p class="mu">Noch keine Ratenzahlung vereinbart.</p>'}
+ <p class="mu" style="white-space:normal">Hinweis: Eine Ratenvereinbarung kann als Verzicht auf die Kündigung wegen dieser Rückstände (§ 543 Abs. 2 Nr. 3 BGB) verstanden werden; die Vorlage hält das Kündigungsrecht für den Verfallsfall ausdrücklich offen. Vor dem Einsatz rechtlich prüfen lassen.</p></div>`}
+DEFVL['Ratenzahlungsvereinbarung']=`Betreff: Ratenzahlungsvereinbarung – {{Objekt}}, {{Einheit}}
+
+zwischen {{Absender}} (Vermieter / Verwaltung) und {{Name}} (Mieter)
+
+1. Forderung
+Der Mieter erkennt an, aus dem Mietverhältnis {{Objekt}}, {{Einheit}} folgende Beträge zu schulden:
+{{Positionen}}
+Gesamt: {{Summe}}
+
+2. Raten
+Der Rückstand wird in {{Anzahl}} Raten gezahlt, erstmals am {{Erste}}:
+{{Ratenplan}}
+Die laufende Miete einschließlich Vorauszahlungen ist daneben weiterhin pünktlich zu zahlen.
+
+3. Verfall
+Gerät der Mieter mit einer Rate oder einer laufenden Miete länger als {{Karenz}} Tage in Verzug, wird der gesamte Restbetrag sofort fällig. Der Vermieter behält sich für diesen Fall alle Rechte vor, insbesondere die Kündigung wegen Zahlungsverzugs (§ 543 Abs. 2 Satz 1 Nr. 3 BGB) und Verzugszinsen (§ 288 BGB).
+
+4. Sonstiges
+Mit vollständiger Zahlung ist der Rückstand aus Ziffer 1 erledigt. Weitere Nebenabreden bestehen nicht.
+
+{{Datum}}
+
+____________________________        ____________________________
+{{Absender}}                                   {{Name}}`;
+if(typeof VKAT=='object'&&VKAT)VKAT['Ratenzahlungsvereinbarung']='Mahnwesen';
+if(SU.Zahlungen&&!SU.Zahlungen.includes('Ratenzahlung'))SU.Zahlungen.splice(SU.Zahlungen.indexOf('Mahnwesen')+1,0,'Ratenzahlung');
+{const _xzR=XV.Zahlungen;XV.Zahlungen=s=>s=='Ratenzahlung'?rzView():_xzR(s)}
+
+/* ---------- X5 Nebenkosten-Hochrechnung im laufenden Jahr ---------- */
+// Monate, die ein Mietvertrag im Jahr läuft (für die Vorauszahlung der Hochrechnung)
+function nkhMon(m,jahr){const b=m.beginn&&m.beginn>jahr+'-01-01'?+m.beginn.slice(5,7):1,e=m.ende&&m.ende<jahr+'-12-31'?+m.ende.slice(5,7):12;return Math.max(0,e-b+1)}
+function nkHoch(obj,jahr){jahr=String(jahr);const cur=yr(td()),m=jahr<cur?12:jahr>cur?0:+td().slice(5,7),w=m/12,ist=nkKosten(obj,jahr),vj=nkKosten(obj,String(+jahr-1)),keys=[...new Set(Object.keys(ist).concat(Object.keys(vj)))].sort(),konten=[];let gI=0,gV=0,gP=0;
+ keys.forEach(k=>{const i=ist[k]||0,v=vj[k]||0,lin=m?i*12/m:0,p=r2(v>0?w*lin+(1-w)*v*1.03:lin);konten.push({konto:k,ist:r2(i),vj:r2(v),prog:p});gI+=i;gV+=v;gP+=p});
+ const sk=nkSchluessel(obj),mieter=L('mv').filter(x=>x.obj==obj&&x.mieter&&(!x.beginn||x.beginn<=jahr+'-12-31')&&(!x.ende||x.ende>=jahr+'-01-01'));
+ const rows=mieter.map(x=>{const e=sk.es.find(y=>nm(y.einh)==nm(x.einh))||{},fl=fnum(e.flaeche),anteil=sk.total.flaeche>0?fl/sk.total.flaeche:(sk.total.einheiten>0?1/sk.total.einheiten:0),kosten=r2(gP*anteil),mon=nkhMon(x,jahr)||12,vz=r2(fnum(x.nk)*mon),saldo=r2(vz-kosten),warn=vz>0&&saldo<-(vz*0.1);return{mv:x,mieter:x.mieter,einh:x.einh,fl,anteil:Math.round(anteil*10000)/100,kosten,vz,saldo,warn,vorschlag:r2(kosten/12*1.1),vzMon:fnum(x.nk)}});
+ return{obj,jahr,m,w,konten,ist:r2(gI),vj:r2(gV),prog:r2(gP),rows,sk}}
+function nkhRun(){let n=0;const j=yr(td());if(+td().slice(5,7)<9)return 0;L('objekte').filter(o=>!isW(o)&&o.name).forEach(o=>{try{const h=nkHoch(o.name,j),l=h.rows.filter(x=>x.warn);if(l.length&&h.ist>0)n+=tauto('nkh|'+(o.id||o.name)+'|'+j,'NK-Hochrechnung '+j+': '+o.name+' – '+l.length+' Mieter mit voraussichtlicher Nachzahlung über 10 % ('+l.map(x=>x.mieter+' '+eur(-x.saldo)).join(', ')+') – Mieter informieren, Vorauszahlung mit der Abrechnung anpassen (Abrechnung › NK-Hochrechnung)',o.name,td())}catch(e){}});return n}
+function nkhInfo(obj,jahr){const h=nkHoch(obj,jahr),l=h.rows.filter(x=>x.warn);if(!l.length)return plToast('Kein Mieter mit voraussichtlicher Nachzahlung über 10 %.');let n=0;const o=obG(obj);
+ l.forEach(x=>{const key='nkh|'+obj+'|'+jahr+'|'+x.mv.id;if(L('doks').some(d=>d.ref==key))return;const z=ktZ(obj,x.einh,x.mieter);
+  const text=fillT(getVl('NK-Hochrechnung Info'),bv({Name:x.mieter,Objekt:obj,Einheit:x.einh||'–',Jahr:jahr,Stand:dD(td()),Kosten:eur(x.kosten),Vorauszahlung:eur(x.vz),Nachzahlung:eur(-x.saldo),Bisher:eur(x.vzMon),Vorschlag:eur(x.vorschlag)}));
+  const d=dkMake({key:z?'p:'+z.id:(o.id?'o:'+o.id:'a:'),art:'Schreiben',quelle:'NK-Hochrechnung',text,fb:'Voraussichtliche Betriebskosten '+jahr});d.ref=key;n++});
+ sv();R();mo('Mieter informieren','<p>'+n+' Schreiben als Entwurf erzeugt (Büro › Schreiben).</p>');return n}
+function nkhView(){const os=L('objekte').filter(o=>!isW(o)).map(o=>o.name);let obj=cob()||S.nkhO||os[0]||'';if(!os.includes(obj))obj=os[0]||'';const j=String(S.nkhJ||yr(td()));if(!obj)return '<div class="card mu">Kein Mietobjekt vorhanden.</div>';const h=nkHoch(obj,j),warn=h.rows.filter(x=>x.warn);
+ return `<div class="card"><h3>Nebenkosten-Hochrechnung ${esc(j)} – ${esc(obj)}</h3><div class="f">${cob()?'':`<select onchange="S.nkhO=this.value;R()">${os.map(o=>`<option ${o==obj?'selected':''}>${esc(o)}</option>`).join('')}</select>`}<input type="number" value="${esc(j)}" style="max-width:100px" onchange="S.nkhJ=this.value;R()"><span class="mu">${h.m} von 12 Monaten gebucht</span></div>
+ ${h.konten.length?tbl(['Kostenart','Ist bis heute','Vorjahr','Hochrechnung '+esc(j)],h.konten.map(k=>`<tr><td>${esc(k.konto)}</td><td>${eur(k.ist)}</td><td>${k.vj?eur(k.vj):'<span class="mu">–</span>'}</td><td><b>${eur(k.prog)}</b></td></tr>`).concat([`<tr><td><b>Gesamt</b></td><td><b>${eur(h.ist)}</b></td><td><b>${h.vj?eur(h.vj):'–'}</b></td><td><b>${eur(h.prog)}</b></td></tr>`])):'<p class="mu">Noch keine Betriebskosten gebucht (Objekt › Buchhaltung, Konten mit Betriebskosten-Bezeichnung).</p>'}
+ <p class="mu" style="white-space:normal">Hochrechnung = Ist der gebuchten Monate aufs Jahr gestreckt, am Jahresanfang zusätzlich am Vorjahr (+3 %) gestützt: im ${h.m}. Monat zählt das Ist zu ${Math.round(h.w*100)} %. Heizkosten laufen über den Messdienst und sind hier nicht enthalten.</p></div>
+ <div class="card"><h3>Voraussichtliches Ergebnis je Mieter</h3>${h.rows.length?tbl(['Mieter','Einheit','Anteil %','Kosten (Hochrechnung)','Vorauszahlung','voraussichtlich','VZ bisher / Monat','Vorschlag / Monat'],h.rows.map(x=>`<tr class="${x.warn?'w':''}"><td>${esc(x.mieter)}</td><td>${esc(x.einh)}</td><td>${String(x.anteil).replace('.',',')}</td><td>${eur(x.kosten)}</td><td>${eur(x.vz)}</td><td class="${x.saldo>=0?'ok':'w'}">${x.saldo>=0?'Guthaben '+eur(x.saldo):'Nachzahlung '+eur(-x.saldo)}${x.warn?' ⚠':''}</td><td>${eur(x.vzMon)}</td><td>${x.warn?'<b>'+eur(x.vorschlag)+'</b>':'<span class="mu">passt</span>'}</td></tr>`)):'<p class="mu">Keine Mieter in diesem Jahr.</p>'}
+ <div class="f"><button class="btn p" ${warn.length?'':'disabled'} onclick="nkhInfo('${esc(obj)}','${esc(j)}')">Mieter mit Nachzahlung über 10 % informieren (${warn.length})</button></div>
+ <p class="mu" style="white-space:normal">⚠ = voraussichtliche Nachzahlung über 10 % der Vorauszahlung. Ab September legt die Software dafür ein Ticket an. Eine einseitige Anpassung der Vorauszahlung ist erst nach der Abrechnung möglich (§ 560 Abs. 4 BGB); vorher nur einvernehmlich – das Schreiben bietet die höhere Vorauszahlung an und bereitet den Mieter auf die Nachzahlung vor.</p></div>`}
+DEFVL['NK-Hochrechnung Info']=`Betreff: Voraussichtliche Betriebskosten {{Jahr}} – {{Objekt}}, {{Einheit}}
+
+Sehr geehrte/r {{Name}},
+
+nach dem Stand vom {{Stand}} rechnen wir für das Jahr {{Jahr}} mit Betriebskosten von etwa {{Kosten}} für Ihre Wohnung. Ihre Vorauszahlungen betragen {{Vorauszahlung}}. Damit wäre bei der Abrechnung voraussichtlich eine Nachzahlung von rund {{Nachzahlung}} zu erwarten.
+
+Wir möchten Sie frühzeitig informieren, damit die Abrechnung keine Überraschung wird. Wenn Sie es wünschen, erhöhen wir Ihre monatliche Vorauszahlung schon jetzt von {{Bisher}} auf {{Vorschlag}}; die Nachzahlung fällt dann entsprechend geringer aus. Eine Anpassung ohne Ihre Zustimmung erfolgt erst mit der Abrechnung (§ 560 Abs. 4 BGB).
+
+Die Zahlen sind eine Hochrechnung aus den bisher gebuchten Kosten; maßgeblich ist die Jahresabrechnung.
+
+Mit freundlichen Grüßen
+{{Absender}}`;
+if(typeof VKAT=='object'&&VKAT)VKAT['NK-Hochrechnung Info']='Miete';
+grAdd('Abrechnung',[['NK-Hochrechnung','NkhV']]);XV.NkhV=()=>nkhView();
+
+/* ---------- X6 Reaktionszeiten und Eskalation liegengebliebener Tickets ---------- */
+const ESK_DEF={eskNotfall:0,eskDringend:1,eskSchaden:2,eskAnfrage:7};
+const eskF=k=>{const v=(D.cfg||{})[k];return v===''||v==null||isNaN(+v)?ESK_DEF[k]:Math.max(0,+v)};
+function eskKlasse(t){const s=(t.titel||'')+' '+(t.notiz||'');if(t.prio=='Notfall'||/notfall/i.test(s))return'Notfall';if(t.prio=='Dringend'||/dringend/i.test(s))return'Dringend';if(t.typ=='Auftrag'||/schaden|mangel|defekt|ausfall|rohrbruch|heizung/i.test(s))return'Schaden';return'Anfrage'}
+const eskFrist=t=>eskF('esk'+eskKlasse(t));
+const eskRel=t=>!t.auto&&!t.kette;
+// Anlagedatum: Tickets ohne Datum bekommen das heutige, ab da läuft die Uhr
+function eskStamp(){let ch=false;L('tickets').forEach(t=>{if(!t.am){t.am=td();ch=true}});return ch}
+function eskL(){const t=td();return L('tickets').filter(x=>eskRel(x)&&x.st=='Offen'&&!x.react&&x.am).map(x=>{const f=eskFrist(x),tage=dauer(x.am,t);return{t:x,kl:eskKlasse(x),f,tage,due:ad(x.am,f),over:tage>f}}).sort((a,b)=>(b.tage-b.f)-(a.tage-a.f))}
+function eskRun(){let n=0;const t=td();if(eskStamp())sv();const an=(D.cfg||{}).eskAn||D.admin||'';
+ eskL().filter(x=>x.over&&!x.t.esk).forEach(x=>{x.t.esk=t;const wer=x.t.zu||'niemand',ab=x.t.zu?telAbw(x.t.zu):'';
+  if(tauto('esk|'+x.t.id,'Eskalation: „'+x.t.titel+'“ seit '+x.tage+' Tagen ohne Reaktion (Frist '+x.f+' Tage, '+x.kl+'; zugewiesen an '+wer+(ab?', abwesend bis '+dt(ab):'')+')',x.t.obj||'',t)){n++;const e=L('tickets').find(y=>y.auto=='esk|'+x.t.id);if(e){e.prio=x.kl=='Notfall'||x.kl=='Dringend'?'Dringend':'Normal';if(an){e.zu=an;e.zuvon='Eskalation';e.seen=an==me()}}
+   if(an&&an!=me())notify(an,'Eskalation: '+x.t.titel+' ('+x.tage+' Tage ohne Reaktion)','Tickets');if(x.t.zu&&x.t.zu!=an)notify(x.t.zu,'Dein Ticket „'+x.t.titel+'“ wurde eskaliert','Tickets')}});return n}
+function eskKpi(tage){tage=tage||90;const von=ad(td(),-tage),l=L('tickets').filter(t=>eskRel(t)&&t.am&&t.am>=von),re=l.filter(t=>t.react),inF=re.filter(t=>dauer(t.am,t.react)<=eskFrist(t)),sum=re.reduce((a,t)=>a+dauer(t.am,t.react),0),offen=eskL(),ov=offen.filter(x=>x.over);
+ return{n:l.length,re:re.length,avg:re.length?Math.round(sum/re.length*10)/10:0,quote:re.length?Math.round(inF.length/re.length*100):0,offen:offen.length,over:ov.length,esk:l.filter(t=>t.esk).length}}
+function eskView(){const K=eskKpi(90),l=eskL(),adm=plAdm(),c=D.cfg||{};
+ return `<div class="card"><h3>Reaktionszeiten</h3><div class="kpis">${[[String(K.avg).replace('.',',')+' Tage','Ø Reaktionszeit','letzte 90 Tage, '+K.re+' Tickets'],[K.quote+' %','in der Frist beantwortet','Anteil der beantworteten Tickets'],[K.over,'ohne Reaktion über Frist','jetzt offen',K.over>0],[K.esk,'eskaliert','letzte 90 Tage']].map(k=>`<div class="kpi ${k[3]?'al':''}"><b>${esc(String(k[0]))}</b><span>${esc(k[1])}</span><br><span class="mu">${esc(k[2])}</span></div>`).join('')}</div>
+ <p class="mu" style="white-space:normal">Reaktion heißt: Das Ticket wurde aus „Offen“ genommen (In Arbeit, Wartet, Erledigt). Gezählt werden Tickets aus Portal, Telefon und von Hand; automatische Fristen-Tickets und Vorgangsketten nicht. Wird die Frist überschritten, legt die Software ein Eskalations-Ticket für ${esc(c.eskAn||D.admin||'den Admin')} an und benachrichtigt beide. Kalendertage; Tickets ohne Anlagedatum zählen ab heute.</p></div>
+ ${adm?`<div class="card"><h3>Reaktionsfristen (Tage)</h3><div class="f wf">${[['eskNotfall','Notfall'],['eskDringend','Dringend'],['eskSchaden','Schaden / Auftrag'],['eskAnfrage','Anfrage / Sonstiges']].map(x=>`<label>${x[1]}<input type="number" min="0" value="${eskF(x[0])}" style="max-width:70px" onchange="cfgSet('${x[0]}',this.value);R()"></label>`).join('')}<label>Eskalation an<select onchange="cfgSet('eskAn',this.value);R()"><option value="">${esc(D.admin||'Admin')} (Standard)</option>${meN().map(x=>`<option ${x==c.eskAn?'selected':''}>${esc(x)}</option>`).join('')}</select></label></div><p class="mu">Notfall 0 heißt: noch am selben Tag.</p></div>`:''}
+ <div class="card"><h3>Offene Tickets ohne Reaktion (${l.length})</h3>${l.length?tbl(['Ticket','Objekt','Klasse','zugewiesen','seit','Frist','Stand'],l.map(x=>`<tr class="${x.over?'w':''}"><td style="white-space:normal"><a href="#" onclick="tko('${x.t.id}');return false">${esc(x.t.titel)}</a></td><td>${esc(x.t.obj||'')}</td><td>${esc(x.kl)}</td><td>${esc(x.t.zu||'–')}${x.t.zu&&telAbw(x.t.zu)?' <span class="tag y">abwesend</span>':''}</td><td>${x.tage} Tage</td><td>${x.f} Tage</td><td>${x.over?'<span class="w">überfällig'+(x.t.esk?', eskaliert '+dt(x.t.esk):'')+'</span>':'bis '+dt(x.due)}</td></tr>`)):'<p class="ok">Alle Tickets wurden beantwortet.</p>'}</div>`}
+{const _tku=tku;tku=function(id,f,v){const t=L('tickets').find(x=>x.id==id);if(t&&f=='st'){if(v!='Offen'&&!t.react)t.react=td();if(v=='Erledigt')t.erl=t.erl||td();else t.erl=''}return _tku.apply(this,arguments)}}
+{const _tkd=tkDone;tkDone=function(id){const t=L('tickets').find(x=>x.id==id);if(t){t.react=t.react||td();t.erl=t.erl||td()}return _tkd.apply(this,arguments)}}
+if(!SU.Tickets.includes('Reaktionszeiten'))SU.Tickets.push('Reaktionszeiten');
+{const _xtE=XV.Tickets;XV.Tickets=s=>s=='Reaktionszeiten'?eskView():(_xtE?_xtE(s):null)}
+{const _ck=cockpit;cockpit=function(){let h=_ck.apply(this,arguments);let n=0;try{n=eskL().filter(x=>x.over).length}catch(e){}if(!n)return h;const b=`<button class="btn" style="text-align:left;line-height:1.2;padding:6px 10px;border-color:#c0392b" onclick="S.set=false;S.o=null;goT('Tickets','Reaktionszeiten')"><b style="font-size:17px">${n}</b> Ohne Reaktion<br><span class="mu" style="font-size:11px">Reaktionsfrist überschritten</span></button>`;return h?h.replace(/<\/div><\/div>$/,b+'</div></div>'):`<div class="card" style="padding:10px 12px"><div class="f" style="gap:8px;flex-wrap:wrap">${b}</div></div>`}}
+
+/* ---------- X7 Eigentümerbericht je Monat oder Quartal (Mietverwaltung) ---------- */
+const EB_MON=['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+const ebLbl=ms=>ms.length==1?EB_MON[+ms[0].slice(5,7)-1]+' '+ms[0].slice(0,4):(ms.length==3&&(+ms[0].slice(5,7)-1)%3==0?Math.ceil(+ms[0].slice(5,7)/3)+'. Quartal '+ms[0].slice(0,4):dD(ms[0]+'-01')+' bis '+dD(ymL(ms[ms.length-1])));
+function ebMonths(ym,q){if(!q)return[ym];const m=+ym.slice(5,7),s=Math.floor((m-1)/3)*3+1,y=ym.slice(0,4);return[0,1,2].map(i=>y+'-'+String(s+i).padStart(2,'0'))}
+function ebData(obj,ms){const pi=payIdx(),t=td(),o=obG(obj),inM=d=>ms.some(m=>String(d||'').startsWith(m)),ende=ymL(ms[ms.length-1]);
+ const soll=L('soll').filter(s=>s.obj==obj&&inM(s.monat)),sollS=r2(soll.reduce((a,s)=>a+fnum(s.betrag),0)),ein=r2(soll.reduce((a,s)=>a+fnum(s.betrag)-sOpen(s,pi),0));
+ const rueck=L('soll').filter(s=>s.obj==obj&&s.faellig&&s.faellig<=t&&sOpen(s,pi)>.005),rueckS=r2(rueck.reduce((a,s)=>a+sOpen(s,pi),0));
+ const bu=L('buchungen').filter(b=>b.obj==obj&&inM(b.datum)&&fnum(b.betrag)<0).map(b=>({datum:b.datum,text:b.text||b.konto||'Buchung',betrag:Math.abs(fnum(b.betrag)),q:'Buchung'}));
+ const rg=L('rechnungen').filter(r=>r.obj==obj&&r.status=='Bezahlt'&&inM(r.bezd||r.datum)&&!bu.some(b=>Math.abs(b.betrag-fnum(r.betrag))<.01)).map(r=>({datum:r.bezd||r.datum,text:(r.lief||'')+(r.text?' – '+r.text:'')+(r.nr?' (Nr. '+r.nr+')':''),betrag:fnum(r.betrag),q:'Rechnung'}));
+ const aus=bu.concat(rg).sort((a,b)=>(a.datum||'')<(b.datum||'')?-1:1),ausS=r2(aus.reduce((a,x)=>a+x.betrag,0));
+ const es=L('einheiten').filter(e=>e.obj==obj),leer=es.filter(e=>!L('mv').some(m=>m.obj==obj&&nm(m.einh)==nm(e.einh)&&m.mieter&&(!m.beginn||m.beginn<=ende)&&(!m.ende||m.ende>=ende)));
+ const tk=L('tickets').filter(x=>x.obj==obj&&!x.kette),erl=tk.filter(x=>x.st=='Erledigt'&&inM(x.erl)),off=tk.filter(x=>x.st!='Erledigt'),sch=L('schaeden').filter(s=>s.obj==obj&&inM(s.datum));
+ const v=VZ().find(x=>x.obj==obj),hon=v?r2(fnum(v.hon)*ms.length):0,mahn=ktRun('mahnung').filter(c=>c.obj==obj).length,raten=rzRun().filter(r=>r.obj==obj).length;
+ return{obj,o,ms,lbl:ebLbl(ms),soll:sollS,ein,offenM:r2(sollS-ein),rueck,rueckS,aus,ausS,leer,es,erl,off,sch,hon,mahn,raten,saldo:r2(ein-ausS-hon)}}
+function ebText(d){const f=fi(),T=(sp,h,rows,sum)=>['#TABELLE '+sp,h].concat(rows).concat(sum?['*'+sum]:[]).concat(['#ENDE']).join('\n'),names=l=>[...new Set(l.map(s=>s.name))].join(', ');
+ return ['Betreff: Eigentümerbericht '+d.lbl+' – '+d.obj,'','Sehr geehrte/r '+(d.o.eig||'Eigentümer/in')+',','','anbei der Bericht über die Verwaltung Ihres Objekts '+d.obj+' für '+d.lbl+' (Stand '+dD(td())+').','',
+  '1. Mieten','',T('3,2r,2r,2r','Position | Soll | eingegangen | offen',['Miete und Vorauszahlungen | '+eur(d.soll)+' | '+eur(d.ein)+' | '+eur(d.offenM)]),'',
+  d.rueck.length?'Rückstände insgesamt (alle Monate, Stand heute): '+eur(d.rueckS)+' bei '+names(d.rueck)+'.'+(d.mahn?' Laufende Mahnläufe: '+d.mahn+'.':'')+(d.raten?' Ratenzahlungen vereinbart: '+d.raten+'.':''):'Keine Rückstände.','',
+  '2. Ausgaben','',d.aus.length?T('2,5,2r','Datum | Was | Betrag',d.aus.map(x=>dD(x.datum)+' | '+x.text+' | '+eur(x.betrag)),'Summe | | '+eur(d.ausS)):'Keine Ausgaben im Zeitraum.','',
+  '3. Vermietung','',d.es.length?(d.leer.length?'Leerstand zum Ende des Zeitraums: '+d.leer.map(e=>e.einh).join(', ')+' ('+d.leer.length+' von '+d.es.length+' Einheiten).':'Alle '+d.es.length+' Einheiten sind vermietet.'):'Keine Einheiten hinterlegt.','',
+  '4. Instandhaltung und Anliegen','','Erledigt im Zeitraum: '+d.erl.length+(d.erl.length?' ('+d.erl.slice(0,8).map(x=>x.titel).join('; ')+(d.erl.length>8?' …':'')+')':'')+'. Offen: '+d.off.length+(d.off.length?' ('+d.off.slice(0,8).map(x=>x.titel).join('; ')+(d.off.length>8?' …':'')+')':'')+'.'+(d.sch.length?' Neue Schadensmeldungen: '+d.sch.length+'.':''),'',
+  '5. Ergebnis','',T('4,2r','Position | Betrag',['Mieteingänge | '+eur(d.ein),'./. Ausgaben | '+eur(d.ausS)].concat(d.hon?['./. Verwaltungshonorar | '+eur(d.hon)]:[]),'Rechnerischer Überschuss | '+eur(d.saldo)),'',
+  'Die Zahlen stammen aus Sollstellung, Kontoabgleich, Rechnungen und Buchungen der Verwaltung; Bankkonto und Buchhaltung bleiben maßgeblich. Für Rückfragen stehen wir gern zur Verfügung.','','Mit freundlichen Grüßen','',f.name||'',[f.tel,f.mail].filter(Boolean).join(' · ')].join('\n')}
+function ebMake(obj,ms,quiet){const d=ebData(obj,ms),key='eb|'+obj+'|'+ms.join(','),old=L('doks').find(x=>x.ref==key);if(old){if(!quiet)dkOpen(old.id);return old}const o=d.o;
+ const dk=dkMake({key:o.eig?'e:'+o.eig.trim():(o.id?'o:'+o.id:'a:'),art:'Schreiben',quelle:'Eigentümerbericht',text:ebText(d),fb:'Eigentümerbericht '+d.lbl+' – '+obj});dk.ref=key;if(!quiet){sv();R();plToast('Eigentümerbericht als Entwurf angelegt (Büro › Schreiben).')}return dk}
+function ebRun(){const c=D.cfg||{};if(c.ebAuto=='0')return 0;const t=td(),prev=ymA(t.slice(0,7),-1),q=c.ebQuartal=='1';if(q&&(+t.slice(5,7)-1)%3!=0)return 0;const ms=q?ebMonths(prev,1):[prev];let n=0;
+ L('objekte').filter(o=>!isW(o)&&o.name&&o.eig&&(L('mv').some(m=>m.obj==o.name)||L('soll').some(s=>s.obj==o.name))).forEach(o=>{const key='eb|'+o.name+'|'+ms.join(',');if(L('doks').some(x=>x.ref==key))return;try{ebMake(o.name,ms,1);n++}catch(e){}});
+ if(n){tauto('eb|'+ms.join(','),'Eigentümerberichte '+ebLbl(ms)+': '+n+' Entwürfe prüfen und versenden (Büro › Schreiben)','',t);sv()}return n}
+function ebView(){const os=L('objekte').filter(o=>!isW(o)).map(o=>o.name);let obj=cob()||S.ebO||os[0]||'';if(!os.includes(obj))obj=os[0]||'';const ym=/^\d{4}-\d\d$/.test(S.ebM||'')?S.ebM:ymA(td().slice(0,7),-1),q=!!S.ebQ,ms=ebMonths(ym,q),c=D.cfg||{};if(!obj)return '<div class="card mu">Kein Mietobjekt vorhanden. Für WEG-Objekte gibt es die Eigentümerabrechnung (§ 28 WEG) unter Abrechnung.</div>';const d=ebData(obj,ms),have=L('doks').find(x=>x.ref=='eb|'+obj+'|'+ms.join(','));
+ return `<div class="card"><h3>Eigentümerbericht ${esc(d.lbl)} – ${esc(obj)}</h3><div class="f">${cob()?'':`<select onchange="S.ebO=this.value;R()">${os.map(o=>`<option ${o==obj?'selected':''}>${esc(o)}</option>`).join('')}</select>`}<input type="month" value="${esc(ym)}" onchange="S.ebM=this.value;R()"><label><input type="checkbox" ${q?'checked':''} onchange="S.ebQ=this.checked;R()"> Quartal</label>${have?`<button class="btn" onclick="dkOpen(${KQ8(have.id)})">Schreiben öffnen</button>`:`<button class="btn p" onclick="ebMake('${esc(obj)}',${KQ8(ms)})">Als Schreiben an ${esc(d.o.eig||'den Eigentümer')} (Entwurf)</button>`}<button class="btn" onclick="ebPrint('${esc(obj)}',${KQ8(ms)})">Drucken / als Datei</button></div>
+ <div class="kpis">${[[eur(d.ein),'Mieteingänge','Soll '+eur(d.soll)+(d.offenM>0?' · offen '+eur(d.offenM):'')],[eur(d.ausS),'Ausgaben',d.aus.length+' Posten'],[eur(d.rueckS),'Rückstände gesamt',d.rueck.length?[...new Set(d.rueck.map(s=>s.name))].join(', '):'keine',d.rueckS>0],[d.leer.length+' / '+d.es.length,'Leerstand','Einheiten ohne Mietvertrag',d.leer.length>0],[d.erl.length+' / '+d.off.length,'Tickets erledigt / offen',d.sch.length?d.sch.length+' neue Schadensmeldungen':''],[eur(d.saldo),'Rechnerischer Überschuss',d.hon?'nach Honorar '+eur(d.hon):'ohne Honorar (kein Verwaltervertrag hinterlegt)']].map(k=>`<div class="kpi ${k[3]?'al':''}"><b style="font-size:22px">${esc(String(k[0]))}</b><span>${esc(k[1])}</span><br><span class="mu">${esc(k[2])}</span></div>`).join('')}</div>
+ ${d.aus.length?tbl(['Datum','Ausgabe','Quelle','Betrag'],d.aus.map(x=>`<tr><td>${dt(x.datum)}</td><td style="white-space:normal">${esc(x.text)}</td><td class="mu">${x.q}</td><td>${eur(x.betrag)}</td></tr>`)):''}
+ <p class="mu" style="white-space:normal">Der Bericht entsteht aus Sollstellung, Kontoabgleich, bezahlten Rechnungen, Buchungen, Mietverträgen und Tickets. Rechnungen, die auch als Buchung mit gleichem Betrag erfasst sind, zählen nur einmal. Als Schreiben landet er beim Eigentümer (${esc(d.o.eig||'im Objekt eintragen')}) unter Büro › Schreiben und wird dort freigegeben und versendet.</p></div>
+ ${plAdm()?`<div class="card"><h3>Automatisch</h3><div class="f"><label><input type="checkbox" ${c.ebAuto=='0'?'':'checked'} onchange="cfgSet('ebAuto',this.checked?'1':'0');R()"> Bericht zu jedem Monatsanfang als Entwurf anlegen</label><label><input type="checkbox" ${c.ebQuartal=='1'?'checked':''} onchange="cfgSet('ebQuartal',this.checked?'1':'0');R()"> als Quartalsbericht (Januar, April, Juli, Oktober)</label></div><p class="mu" style="white-space:normal">Für jedes Mietobjekt mit Eigentümer entsteht der Bericht des Vormonats beim ersten Öffnen im neuen Monat (mit Server in der Nacht), dazu ein Ticket „prüfen und versenden“. Nichts geht ohne Freigabe hinaus.</p></div>`:''}`}
+function ebPrint(obj,ms){const d=ebData(obj,ms),T=(h,rows)=>'<table><tr>'+h.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')+'</table>';
+ plPrint('Eigentümerbericht '+d.lbl+' '+obj,'<h1>Eigentümerbericht '+esc(d.lbl)+'</h1><p>'+esc(obj)+' · Eigentümer: '+esc(d.o.eig||'–')+' · '+esc(fi().name||'')+' · Stand '+esc(dt(td()))+'</p><h3>Mieten</h3>'+T(['Soll','eingegangen','offen','Rückstände gesamt'],[[eur(d.soll),eur(d.ein),eur(d.offenM),eur(d.rueckS)]])+'<h3>Ausgaben</h3>'+(d.aus.length?T(['Datum','Was','Betrag'],d.aus.map(x=>[dt(x.datum),x.text,eur(x.betrag)]).concat([['','Summe',eur(d.ausS)]])):'<p>Keine Ausgaben.</p>')+'<h3>Vermietung</h3><p>'+(d.leer.length?'Leerstand: '+esc(d.leer.map(e=>e.einh).join(', ')):'Alle Einheiten vermietet')+' ('+d.es.length+' Einheiten)</p><h3>Tickets</h3><p>Erledigt: '+d.erl.length+' · Offen: '+d.off.length+(d.sch.length?' · Schadensmeldungen: '+d.sch.length:'')+'</p><h3>Ergebnis</h3>'+T(['Position','Betrag'],[['Mieteingänge',eur(d.ein)],['./. Ausgaben',eur(d.ausS)]].concat(d.hon?[['./. Verwaltungshonorar',eur(d.hon)]]:[]).concat([['Rechnerischer Überschuss',eur(d.saldo)]])))}
+grAdd('Büro',[['Eigentümerbericht','EbV']]);XV.EbV=()=>ebView();
+
+/* Automatik: an fa() hängen (Öffnen der Software, Knopf „Jetzt prüfen“, nächtlicher Lauf des Servers) */
+{const _faX=fa;fa=function(){let n=_faX.apply(this,arguments);try{n+=rzSync()}catch(e){}try{n+=nkhRun()}catch(e){}try{n+=eskRun()}catch(e){}try{n+=ebRun()}catch(e){}if(n)sv();return n}}
+Object.assign(SCH,{Zahlungen:(SCH.Zahlungen||'')+' Ratenzahlung: Rückstand in Monatsraten, Vereinbarung als Entwurf, Verfall mit Ticket und Rückkehr ins Mahnwesen.',Abrechnung:(SCH.Abrechnung||'')+' NK-Hochrechnung: Betriebskosten des laufenden Jahres hochrechnen, Nachzahler früh erkennen und informieren.',Tickets:(SCH.Tickets||'')+' Reaktionszeiten: Fristen je Ticketart, Eskalation an den Admin, Kennzahlen.','Büro':(SCH.Büro||'')+' Eigentümerbericht: Monats- oder Quartalsbericht je Mietobjekt als Schreiben an den Eigentümer.'});
+/* ===================== ENDE BAUSTEINE DEZEMBER 2026 (II) ===================== */
+
 if(!D.seed1){D.seed1=1;L('objekte').push({id:uid(),name:'Musterstraße 1',art:'WEG',eig:'WEG Musterstraße 1'});['Max Mustermann','Max Musterfrau'].forEach(n=>L('zugaenge').push({id:uid(),name:n,rolle:'Eigentümer',obj:'Musterstraße 1'}));sv()}
 R();
 </script>

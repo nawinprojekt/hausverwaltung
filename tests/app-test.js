@@ -16,7 +16,7 @@ const code = Core.appScript(html);
 if (!code) { console.log('Hauptskript nicht gefunden'); process.exit(1); }
 
 /* ---- Datumshilfen ---- */
-const d0 = new Date(); const iso = d => d.toISOString().slice(0, 10);
+const d0 = new Date(); const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); /* Ortsdatum wie td() in der App, sonst kippt der Test zwischen 0 und 1 Uhr */
 const today = iso(d0), plus = n => { const d = new Date(d0); d.setDate(d.getDate() + n); return iso(d); };
 const Y = +today.slice(0, 4);
 
@@ -288,6 +288,56 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   const jpV = ev(`S.jpJ='${Y}';S.jpO='';jpView()`);
   ok(/Jahresplaner/.test(jpV) && /Dezember/.test(jpV) && /Januar/.test(jpV) && /Grundsteuer/.test(jpV), 'X3 Ansicht zeigt zwölf Monate mit Einträgen');
   ok(ev('typeof XV.JpV=="function"&&typeof XV.UeV=="function"&&GR["Büro"].some(x=>x[1]=="JpV")&&GR["Büro"].some(x=>x[1]=="UeV")'), 'X Neue Seiten unter Büro eingehängt');
+
+  /* 14. Bausteine Dezember 2026 (II): Ratenzahlung, NK-Hochrechnung, Reaktionszeiten, Eigentümerbericht */
+  const hasN = p => ev('L("tickets").some(t=>t.auto&&t.auto.startsWith(' + JSON.stringify(p) + '))');
+  ev(`L('soll').push({id:'s9',obj:'Haus A',einh:'W2',name:'Erika Beispiel',art:'Miete',monat:'${plus(-40).slice(0, 7)}',betrag:600,faellig:'${plus(-40)}',stufe:0},{id:'s10',obj:'Haus A',einh:'W2',name:'Erika Beispiel',art:'Miete',monat:'${plus(-10).slice(0, 7)}',betrag:600,faellig:'${plus(-10)}',stufe:0});S.o=null;fa()`);
+  ok(ev("ktRun('mahnung').some(c=>c.key=='Haus A|W2|Erika Beispiel')"), 'X4 Vorbereitung: Mahnlauf für Erika Beispiel läuft');
+  const rz = ev(`rzStart('Haus A|W2|Erika Beispiel',3,'${plus(20)}')`);
+  ok(rz && rz.st === 'läuft' && rz.summe === 1200 && rz.raten.length === 3 && rz.raten.every(x => x.betrag === 400) && rz.raten[0].due === plus(20), 'X4 Ratenzahlung: 1200 € in 3 × 400 €, erste Rate am Wunschtag', rz && rz.raten);
+  ok(ev("!ktRun('mahnung').some(c=>c.key=='Haus A|W2|Erika Beispiel')&&L('ketten').some(c=>c.key=='Haus A|W2|Erika Beispiel'&&c.st=='abgeschlossen'&&/Ratenzahlung/.test(c.grund))"), 'X4 Laufender Mahnlauf endet mit Grund „Ratenzahlung vereinbart“');
+  ok(ev("!mahnG().some(g=>g.l[0].name=='Erika Beispiel')"), 'X4 Posten der Vereinbarung erscheinen nicht mehr im Mahnwesen');
+  const rzDok = ev("dkG(L('raten')[0].dok)");
+  ok(rzDok && rzDok.art === 'Vertrag' && /#TABELLE/.test(rzDok.text) && /§ 543 Abs\. 2/.test(rzDok.text) && /3 Raten/.test(rzDok.text) && rzDok.st === 'entwurf', 'X4 Vereinbarung als Entwurf mit Ratenplan, Verfallsklausel und Kündigungsvorbehalt', rzDok && rzDok.text.slice(0, 80));
+  ok(hasN('rz|' + rz.id) && ev(`rzStart('Haus A|W2|Erika Beispiel',3,'${plus(20)}')`) === undefined && ev("L('raten').length") === 1, 'X4 Ticket „unterschreiben lassen“, zweite Vereinbarung wird abgelehnt');
+  ev("xsb('s9')");
+  const rzP = ev("rzPlan(L('raten')[0])");
+  ok(ev("rzPaid(L('raten')[0])") === 600 && rzP[0].ok && !rzP[1].ok && !rzP[1].faellig, 'X4 Zahlung auf einen alten Posten deckt die erste Rate, zweite offen aber nicht fällig', rzP);
+  ev(`L('raten')[0].raten[1].due='${plus(-3)}'`);
+  ok(ev('rzSync()') === 1 && hasN('rzf|' + rz.id + '|' + plus(-3)) && ev("L('raten')[0].st") === 'läuft', 'X4 Überfällige Rate: Erinnerungs-Ticket, Vereinbarung läuft weiter (Karenz 5 Tage)');
+  ev(`L('raten')[0].raten[1].due='${plus(-9)}'`);
+  ok(ev('rzSync()') === 1 && ev("L('raten')[0].st") === 'verfallen' && hasN('rzv|' + rz.id) && ev("mahnG().some(g=>g.l[0].name=='Erika Beispiel'&&g.sum==600)"), 'X4 Rate 9 Tage überfällig: Vereinbarung verfällt, Ticket, Restbetrag wieder im Mahnwesen');
+  ok(/Ratenzahlung vereinbaren/.test(ev('rzView()')) && /verfallen/.test(ev('rzView()')) && /Raten<\/button>/.test(ev('mahnView()')), 'X4 Ansicht rendert; Mahnwesen bekommt den Knopf „Raten“');
+  const nkh = ev(`nkHoch('Haus A','${Y}')`);
+  ok(nkh.konten.length === 2 && nkh.ist === 1500 && nkh.m === +today.slice(5, 7) && Math.abs(nkh.prog - 1500 * 12 / nkh.m) < 0.02 && nkh.rows.length === 2 && nkh.rows.every(x => !x.warn), 'X5 Hochrechnung: Ist 1500 € aufs Jahr gestreckt, zwei Mieter, niemand über der 10-%-Grenze', { m: nkh.m, prog: nkh.prog, rows: nkh.rows.map(x => x.saldo) });
+  ev("L('mv').find(m=>m.id=='m2').nk='10'");
+  const nkh2 = ev(`nkHoch('Haus A','${Y}')`), er = nkh2.rows.find(x => x.mieter === 'Erika Beispiel');
+  ok(er && er.warn && er.vz === 120 && er.saldo < -100 && er.vorschlag > 10, 'X5 Zu niedrige Vorauszahlung wird erkannt; Vorschlag = Kosten/12 + 10 %', er);
+  if (+today.slice(5, 7) >= 9) ok(ev('nkhRun()') === 1 && hasN('nkh|o1|' + Y), 'X5 Ab September Ticket für das Objekt'); else ok(ev('nkhRun()') === 0, 'X5 Vor September kein Ticket');
+  ok(ev(`nkhInfo('Haus A','${Y}')`) === 1 && ev("L('doks').some(d=>d.quelle=='NK-Hochrechnung'&&/§ 560 Abs\\. 4 BGB/.test(d.text)&&/Erika Beispiel/.test(d.text))") && ev(`nkhInfo('Haus A','${Y}')`) === 0, 'X5 Informationsschreiben als Entwurf, kein zweites für denselben Mieter');
+  ev("L('mv').find(m=>m.id=='m2').nk='100'");
+  ok(/Nebenkosten-Hochrechnung/.test(ev('nkhView()')) && /von 12 Monaten/.test(ev('nkhView()')), 'X5 Ansicht rendert');
+  ev(`L('tickets').push({id:'tk9',titel:'Schadensmeldung: Wasserrohr tropft',typ:'Auftrag',obj:'Haus A',st:'Offen',wv:'${today}',am:'${plus(-5)}',zu:'Admin'},{id:'tk10',titel:'Frage zur Abrechnung',typ:'Vorgang',obj:'Haus A',kid:'z3',st:'Offen',wv:'${today}',am:'${plus(-1)}'},{id:'tk11',titel:'Heizung ausgefallen',typ:'Vorgang',obj:'Haus A',prio:'Notfall',st:'Offen',wv:'${today}',am:'${plus(-1)}'})`);
+  const esk = ev('eskL()');
+  ok(esk.find(x => x.t.id === 'tk9').kl === 'Schaden' && esk.find(x => x.t.id === 'tk9').over && esk.find(x => x.t.id === 'tk10').kl === 'Anfrage' && !esk.find(x => x.t.id === 'tk10').over && esk.find(x => x.t.id === 'tk11').kl === 'Notfall' && esk.find(x => x.t.id === 'tk11').over, 'X6 Klassen und Fristen: Schaden 2 Tage (überfällig), Anfrage 7 Tage (im Rahmen), Notfall sofort (überfällig)', esk.map(x => x.t.id + ':' + x.kl + ':' + x.over));
+  const eskN = ev('eskRun()');
+  ok(eskN === 2 && hasN('esk|tk9') && hasN('esk|tk11') && !hasN('esk|tk10') && ev("L('tickets').find(t=>t.id=='tk9').esk") === today && ev("L('tickets').find(t=>t.auto=='esk|tk9').zu") === 'Admin' && ev("L('tickets').find(t=>t.auto=='esk|tk11').prio") === 'Dringend', 'X6 Eskalation: zwei Tickets für den Admin, Original markiert, Notfall als dringend', { eskN, esk: ev("L('tickets').find(t=>t.id=='tk9').esk"), zu: ev("L('tickets').find(t=>t.auto=='esk|tk9').zu"), prio: ev("L('tickets').find(t=>t.auto=='esk|tk11').prio") });
+  ok(ev('eskRun()') === 0 && ev("L('tickets').every(t=>t.am)"), 'X6 Kein zweites Eskalations-Ticket; alle Tickets haben ein Anlagedatum');
+  ev("tkDone('tk9')");
+  const kpi = ev('eskKpi(90)');
+  ok(ev("L('tickets').find(t=>t.id=='tk9').react") === today && kpi.re >= 1 && kpi.over === 1 && ev("eskL().every(x=>x.t.id!='tk9')"), 'X6 Erledigen zählt als Reaktion; Kennzahl zeigt noch ein überfälliges Ticket', kpi);
+  ok(/Reaktionszeiten/.test(ev("XV.Tickets('Reaktionszeiten')")) && /Reaktionsfristen/.test(ev('eskView()')) && /Ohne Reaktion/.test(ev('cockpit()')) && ev("SU.Tickets.includes('Reaktionszeiten')"), 'X6 Unterreiter, Einstellungen und Cockpit-Kachel');
+  const eb = ev(`ebData('Haus A',['${Y}-03'])`);
+  ok(eb.aus.length === 1 && eb.ausS === 1000 && eb.lbl === 'März ' + Y && eb.es.length === 2 && eb.rueckS === 600 && eb.saldo === -1000, 'X7 Monatsdaten: eine Ausgabe (Buchung), Leerstand nein, Rückstand gesamt 600 €', { aus: eb.aus, lbl: eb.lbl, rueck: eb.rueckS });
+  ok(ev("ebMonths('" + Y + "-05',1).join()") === Y + '-04,' + Y + '-05,' + Y + '-06' && ev("ebLbl(ebMonths('" + Y + "-05',1))") === '2. Quartal ' + Y, 'X7 Quartal aus einem Monat; Beschriftung');
+  const ebT = ev(`ebText(ebData('Haus A',['${Y}-03']))`);
+  ok(/^Betreff: Eigentümerbericht März/.test(ebT) && /Sehr geehrte\/r Erwin/.test(ebT) && /#TABELLE/.test(ebT) && /Stadtwerke Wasser/.test(ebT) && /Rechnerischer Überschuss/.test(ebT), 'X7 Berichtstext mit Anrede, Tabellen und Ergebnis', ebT.slice(0, 120));
+  const ebD = ev(`ebMake('Haus A',['${Y}-03'],1)`);
+  ok(ebD && ebD.zt === 'e' && /^Erwin/.test(ebD.zn) && ebD.quelle === 'Eigentümerbericht' && ev(`ebMake('Haus A',['${Y}-03'],1).id`) === ebD.id, 'X7 Schreiben an die Eigentümerakte, kein Duplikat', ebD && { zt: ebD.zt, zn: ebD.zn });
+  const prevM = ev("ymA(td().slice(0,7),-1)");
+  /* der fa()-Lauf oben hat den Bericht des Vormonats schon angelegt; ein weiterer Lauf legt nichts doppelt an */
+  ok(ev(`L('doks').some(d=>d.ref=='eb|Haus A|${prevM}'&&d.st=='entwurf')`) && hasN('eb|' + prevM) && ev('ebRun()') === 0 && ev(`L('doks').filter(d=>d.ref=='eb|Haus A|${prevM}').length`) === 1, 'X7 Automatik: Bericht des Vormonats für das Mietobjekt als Entwurf, Ticket „prüfen und versenden“, kein zweiter Lauf', { prevM, refs: ev("L('doks').filter(d=>d.quelle=='Eigentümerbericht').map(d=>d.ref)") });
+  ok(ev("S.ebO='Haus A';S.ebM='" + Y + "-03';S.ebQ=false;ebView()").includes('Eigentümerbericht März') && /Schreiben öffnen/.test(ev('ebView()')) && ev('typeof XV.EbV=="function"&&typeof XV.NkhV=="function"&&GR["Büro"].some(x=>x[1]=="EbV")&&!GR.Zahlungen&&SU.Zahlungen.indexOf("Ratenzahlung")==SU.Zahlungen.indexOf("Mahnwesen")+1&&/Ratenzahlung vereinbaren/.test(XV.Zahlungen("Ratenzahlung"))&&GR.Abrechnung.some(x=>x[1]=="NkhV")'), 'X7 Ansicht rendert; neue Seiten eingehängt');
 
   ok(errors.length === 0, 'Keine Fehler in der Konsole', errors.slice(0, 5));
   timers.forEach(h => clearTimeout(h));
