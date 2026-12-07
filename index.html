@@ -6894,11 +6894,11 @@ function fristWarnerView(){
  var objs=L('objekte');var jahr=String(new Date().getFullYear()-1);
  return '<div class="card"><h3>Abrechnungsfristen (§556 Abs. 3 BGB)</h3>'+
   tbl(['Objekt','Jahr','Frist bis','Verbleibend','Status'],objs.map(function(o){
-   var abrD=o['nkAbr'+jahr]||'';var st=o.abrStichtag||'12-31';
+   var abrD=o['nkAbr'+jahr]||nkZu(o.name,jahr)||'';var st=o.abrStichtag||'12-31';
    var fristEnde=ad(jahr+'-'+st,365);
    var tage=Math.round((new Date(fristEnde)-new Date(td()))/86400000);
    return '<tr class="'+(abrD?'':(tage<90?'w':''))+'"><td>'+esc(o.name)+'</td><td>'+jahr+'</td><td>'+dt(fristEnde)+'</td><td>'+(abrD?'erledigt':tage+' Tage')+'</td><td>'+(abrD?'<span class="ok">erstellt</span>':(tage<0?'<b>VERFRISTET!</b>':tage<90?'<b>Eile!</b>':'OK'))+'</td></tr>'}))+
-  '<p class="mu">§556 Abs. 3 BGB: NK-Abrechnung innerhalb 12 Monaten nach Abrechnungszeitraum. Verspätete Nachforderungen ausgeschlossen! Guthaben trotzdem erstatten. Im Objekt „nkAbrJAHR" (Datum) eintragen.</p></div>'}
+  '<p class="mu">§556 Abs. 3 BGB: NK-Abrechnung innerhalb 12 Monaten nach Abrechnungszeitraum. Verspätete Nachforderungen ausgeschlossen! Guthaben trotzdem erstatten. Das Zugangsdatum trägst du unter Büro › Jahresende ein.</p></div>'}
 
 /* === 44. BETRIEBSKOSTENSPIEGEL === */
 function bkSpiegelView(){
@@ -7174,6 +7174,39 @@ XV.Verzugszinsen=function(){return verzugszinsenView()};
 XV.Kautionskonto=function(){return kautionskontoView()};
 {const _xz=XV.Zahlungen;XV.Zahlungen=function(s){return s=='Bankanbindung'?bgView():s=='Verzugszinsen'?verzugszinsenView():s=='Kautionskonto'?kautionskontoView():_xz(s)}}
 
+/* ---------- JAHRESEND-CHECK: Fristen, die zum 31.12. ablaufen ---------- */
+function nkZu(o,j){return (D.nkzu&&D.nkzu[o+'|'+j])||''}
+function nkZuSet(i,j,v){const o=L('objekte')[i];if(!o)return;D.nkzu=D.nkzu||{};if(v)D.nkzu[o.name+'|'+j]=v;else delete D.nkzu[o.name+'|'+j];sv();R()}
+function fernSet(i,v){const o=L('objekte')[i];if(!o)return;o.fern=v;sv();R()}
+/* Objekte, für die eine Betriebskostenabrechnung des Jahres j an Mieter fällig ist */
+function jeNkL(j){const v=j+'-01-01',b=j+'-12-31';return L('objekte').map((o,i)=>{const mv=L('mv').filter(m=>m.obj==o.name&&fnum(m.nk)>0&&(m.beginn||'')<=b&&(!m.ende||m.ende>=v));if(!mv.length)return null;
+ const frist=(+j+1)+'-'+(o.abrStichtag||'12-31'),zu=nkZu(o.name,j),st=nkStatus(o.name,j);return{o,i,n:mv.length,frist,zu,st,tage:dl(frist)}}).filter(Boolean)}
+function wbL(){const p=wbPer(),h={};L('ma').forEach(m=>{if(m.name)h[m.name]=0});if(!Object.keys(h).length&&me())h[me()]=0;
+ L('weiterb').filter(w=>w.datum>=p.von&&w.datum<=p.bis).forEach(w=>{const n=w.person||'?';h[n]=(h[n]||0)+fnum(w.stunden)});return{p,l:Object.keys(h).sort().map(n=>({n,h:Math.round(h[n]*100)/100}))}}
+function jeView(){const Y=yr(td()),J=String(Y-1),ende=Y+'-12-31',nk=jeNkL(J),vj=vjL().filter(x=>x.vj==ende),fe=L('objekte').map((o,i)=>({o,i})).filter(x=>x.o.fern!='ja'&&x.o.fern!='entfällt'),w=wbL(),wo=w.l.filter(x=>x.h<20),wEnde=w.p.bis==ende,c=D.cfg||{},vsh=c.vshAblauf&&c.vshAblauf<=ende;
+ const nkOff=nk.filter(x=>!x.zu),n=nkOff.length+vj.length+(Y<=2026?fe.length:0)+(wEnde?wo.length:0)+(vsh?1:0),tg=dl(ende);
+ const st=(ok,t)=>ok?'<span class="ok">✓ '+t+'</span>':'<b class="w">'+t+'</b>';
+ let h='<div class="card"><h3>Jahresend-Check '+Y+'</h3><p>Diese Fristen laufen am <b>'+dt(ende)+'</b> ab'+(tg>=0?' (noch '+tg+' Tage)':'')+'. Verpasste Fristen lassen sich danach nicht mehr heilen.</p>'+(n?'<p class="w"><b>'+n+' Punkt(e) offen.</b></p>':'<p class="ok"><b>Alles erledigt.</b></p>')+'</div>';
+ h+='<div class="card"><h3>1. Betriebskostenabrechnung '+J+' zugestellt? (§ 556 Abs. 3 BGB)</h3>'+(nk.length?tbl(['Objekt','Mietverhältnisse','Frist','Stand','Zugang beim Mieter am'],nk.map(x=>'<tr class="'+(x.zu?'':x.tage<=60?'w':'')+'"><td>'+esc(x.o.name)+'</td><td>'+x.n+'</td><td>'+dt(x.frist)+'</td><td>'+(x.zu?(x.zu<=x.frist?st(1,'rechtzeitig zugegangen'):'<b class="w">zu spät zugegangen – keine Nachforderung</b>'):x.tage<0?'<b class="w">Frist abgelaufen</b>':x.st=='abgerechnet'?'erstellt, Zugang eintragen':esc(x.st)+' – noch '+x.tage+' Tage')+'</td><td><input type="date" value="'+esc(x.zu)+'" onchange="nkZuSet('+x.i+',\''+J+'\',this.value)"></td></tr>')):'<p class="mu">Keine Mietverhältnisse mit Betriebskosten-Vorauszahlung im Jahr '+J+'.</p>')+
+  '<p class="mu">Entscheidend ist der <b>Zugang</b> beim Mieter, nicht das Erstellen. Nach Fristablauf sind Nachforderungen ausgeschlossen, Guthaben müssen trotzdem ausgezahlt werden. Sicher zustellen: Einwurf-Einschreiben oder Bote mit Zustellprotokoll. Die Abrechnung selbst entsteht unter Abrechnung › Nebenkostenabrechnung.</p></div>';
+ h+='<div class="card"><h3>2. Forderungen, die am '+dt(ende)+' verjähren (§§ 195, 199 BGB)</h3>'+(vj.length?tbl(['Schuldner','Objekt / Einheit','Jahr','Posten','Betrag'],vj.map(x=>'<tr class="w"><td>'+esc(x.name||'')+'</td><td>'+esc((x.obj||'')+' '+(x.einh||''))+'</td><td>'+x.jahr+'</td><td>'+x.n+'</td><td>'+eur(x.sum)+'</td></tr>'))+'<div class="f"><button class="btn p" onclick="mahnCsv()">Daten für Mahnantrag herunterladen</button></div>':st(1,'Keine Forderung verjährt zum Jahresende.'))+
+  '<p class="mu">Eine Mahnung hemmt die Verjährung nicht. Das tun Mahnbescheid oder Klage, beantragt vor dem 31.12. (§ 204 BGB), oder ein schriftliches Anerkenntnis des Schuldners (§ 212 BGB). Mahnbescheid: online-mahnantrag.de.</p></div>';
+ if(Y<=2026)h+='<div class="card"><h3>3. Fernablesbare Heizkostenverteiler und Zähler bis 31.12.2026 (§ 5 HeizkostenV)</h3>'+(fe.length?tbl(['Objekt','Fernablesbar?'],fe.map(x=>'<tr class="w"><td>'+esc(x.o.name)+'</td><td><select onchange="fernSet('+x.i+',this.value)">'+['','ja','nein','entfällt'].map(v=>'<option'+((x.o.fern||'')==v?' selected':'')+' value="'+v+'">'+(v||'nicht eingetragen')+'</option>').join('')+'</select></td></tr>')):st(1,'Alle Objekte fernablesbar oder nicht betroffen.'))+
+  '<p class="mu">Nicht fernablesbare Geräte müssen bis Jahresende nachgerüstet oder ersetzt sein. Sonst darf jeder Nutzer seinen Anteil an den Heizkosten um 3 % kürzen (§ 12 Abs. 1 HeizkostenV). „Entfällt“ z. B. bei Einfamilienhaus oder ohne zentrale Heizung.</p></div>';
+ h+='<div class="card"><h3>'+(Y<=2026?'4':'3')+'. Weiterbildungspflicht, Zeitraum '+dt(w.p.von)+' – '+dt(w.p.bis)+' (§ 34c Abs. 2a GewO)</h3>'+(w.l.length?tbl(['Person','Stunden','Stand'],w.l.map(x=>'<tr class="'+(x.h<20&&wEnde?'w':'')+'"><td>'+esc(x.n)+'</td><td>'+String(x.h).replace('.',',')+' von 20</td><td>'+(x.h>=20?st(1,'erfüllt'):'<b class="'+(wEnde?'w':'')+'">fehlen '+String(Math.round((20-x.h)*100)/100).replace('.',',')+' h</b>')+'</td></tr>')):'<p class="mu">Keine Mitarbeiter angelegt.</p>')+
+  '<p class="mu">'+(wEnde?'Der Zeitraum endet in diesem Jahr. ':'')+'Weiterbildungen erfassen und Nachweise herunterladen: Büro › Verwalter-Pflichten.</p></div>';
+ if(vsh)h+='<div class="card"><h3>Vermögensschadenhaftpflicht</h3><p class="w">Der Vertrag läuft am '+dt(c.vshAblauf)+' ab. Ohne Versicherung darf das Gewerbe nicht ausgeübt werden. Verlängerung prüfen (Büro › Verwalter-Pflichten).</p></div>';
+ return h}
+grAdd('Büro',[['Jahresende','JeV']]);XV.JeV=jeView;
+/* Automatisches Ticket ab Oktober (Verjährung und Weiterbildung haben bereits eigene Tickets) */
+{const _fa=fa;fa=function(){let n=_fa();const t=td(),Y=yr(t);if(t>=Y+'-10-01'){const J=String(Y-1);
+ jeNkL(J).forEach(x=>{if(!x.zu&&x.tage>=0)n+=tauto('nk556|'+x.o.name+'|'+J,'Betriebskostenabrechnung '+J+' '+x.o.name+': muss bis '+dt(x.frist)+' beim Mieter sein (§ 556 Abs. 3 BGB)',x.o.name,t)})}
+ if(n)sv();return n}}
+/* Weiterbildungsnachweis je Person (für Gewerbeamt, § 15b MaBV) */
+function wbDl(n){const p=wbPer(),l=L('weiterb').filter(w=>(w.person||'?')==n&&w.datum>=p.von&&w.datum<=p.bis).sort((a,b)=>a.datum<b.datum?-1:1),s=l.reduce((a,w)=>a+fnum(w.stunden),0),f=fi();
+ const doc='<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Weiterbildungsnachweis '+esc(n)+'</title><style>body{font:14px/1.5 Arial,Helvetica,sans-serif;max-width:820px;margin:30px auto;padding:0 20px;color:#111}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ccc;padding:6px;text-align:left}@media print{.np{display:none}}</style></head><body><p class="np"><button onclick="print()">Drucken / als PDF speichern</button></p><h1>Weiterbildungsnachweis nach § 34c Abs. 2a GewO, § 15b MaBV</h1><p><b>Person:</b> '+esc(n)+(f.name?'<br><b>Unternehmen:</b> '+esc(f.name):'')+'<br><b>Zeitraum:</b> '+dt(p.von)+' – '+dt(p.bis)+'</p><table><tr><th>Datum</th><th>Thema / Anbieter</th><th>Stunden</th></tr>'+l.map(w=>'<tr><td>'+dt(w.datum)+'</td><td>'+esc(w.thema||'')+'</td><td>'+String(fnum(w.stunden)).replace('.',',')+'</td></tr>').join('')+'<tr><th colspan="2">Summe</th><th>'+String(Math.round(s*100)/100).replace('.',',')+' von 20</th></tr></table><p style="margin-top:20px">Die Teilnahmebescheinigungen der Anbieter liegen bei und werden 5 Jahre aufbewahrt.</p><p style="margin-top:50px">______________________________<br>Ort, Datum, Unterschrift</p></body></html>';
+ return plSave('Weiterbildungsnachweis-'+n.replace(/[^\wÄÖÜäöüß-]+/g,'_')+'-'+yr(p.von)+'-'+yr(p.bis)+'.html',doc)}
+
 /* Auswertung */
 if(GR.Auswertung){
  [['Anlage V','AnlageVV'],['USt-Optierung','UstV'],['Mietprognose','MietprognoseV'],['Portfolio','PortfolioV']].forEach(function(e){
@@ -7281,7 +7314,7 @@ function pflichtView(){var c=D.cfg||{},p=wbPer(),wb=L('weiterb').filter(function
  var f=function(k,l,t){return '<label>'+l+'<br><input type="'+(t||'text')+'" value="'+esc(c[k]||'')+'" onchange="pflSet(\''+k+'\',this.value)"></label>'};
  return '<div class="card"><h3>Erlaubnis und Versicherung (§ 34c GewO)</h3><div class="f">'+f('erl34c','Erlaubnis § 34c erteilt am','date')+f('vshVers','Vermögensschadenhaftpflicht: Versicherer')+f('vshAblauf','Vertragsablauf','date')+f('vshSumme','Deckungssumme €','number')+'</div>'+
  (c.vshAblauf&&dl(c.vshAblauf)<=60?'<p class="w">Die Vermögensschadenhaftpflicht läuft am '+dt(c.vshAblauf)+' ab.</p>':'')+(!c.vshAblauf?'<p class="w">Vermögensschadenhaftpflicht noch nicht eingetragen – sie ist für Wohnimmobilienverwalter Pflicht (Mindestdeckung 500.000 € je Schadensfall, 1 Mio. € pro Jahr).</p>':'')+'</div>'+
- '<div class="card"><h3>Weiterbildungspflicht: 20 Stunden in 3 Jahren</h3><p>Aktueller Zeitraum: <b>'+dt(p.von)+' – '+dt(p.bis)+'</b></p>'+(Object.keys(pers).length?Object.keys(pers).map(function(n){var h=pers[n];return '<div class="'+(h>=20?'ok':'w')+'">'+esc(n)+': '+h+' von 20 Stunden'+(h<20&&dl(p.bis)<=180?' – Frist endet in '+dl(p.bis)+' Tagen':'')+'</div>'}).join(''):'<p class="w">Noch keine Weiterbildung im aktuellen Zeitraum erfasst.</p>')+
+ '<div class="card"><h3>Weiterbildungspflicht: 20 Stunden in 3 Jahren</h3><p>Aktueller Zeitraum: <b>'+dt(p.von)+' – '+dt(p.bis)+'</b></p>'+(function(){var wl=wbL().l;return wl.length?wl.map(function(x){var h=x.h;return '<div class="'+(h>=20?'ok':'w')+'">'+esc(x.n)+': '+String(h).replace('.',',')+' von 20 Stunden'+(h<20&&dl(p.bis)<=180?' – Frist endet in '+dl(p.bis)+' Tagen':'')+' <button class="btn" onclick="wbDl(this.dataset.n)" data-n="'+esc(x.n)+'">⬇ Nachweis</button></div>'}).join(''):'<p class="w">Noch keine Weiterbildung im aktuellen Zeitraum erfasst.</p>'})()+
  coll('weiterb',[{k:'person',l:'Person'},{k:'datum',l:'Datum',t:'date'},{k:'stunden',l:'Stunden',t:'number'},{k:'thema',l:'Thema / Anbieter'}],{def:function(){return{person:me(),datum:td()}},note:'Pflicht für Gewerbetreibende und alle Beschäftigten, die bei der Verwaltung mitwirken (§ 34c Abs. 2a GewO). Nachweise 5 Jahre aufbewahren.'})+'</div>'+
  '<div class="card"><h3>Zertifizierter Verwalter (§ 26a WEG)</h3><div class="f">'+f('zert26a','Zertifikat (IHK-Prüfung) vom','date')+'</div>'+(ws.length&&!c.zert26a?'<p class="w">Du verwaltest '+ws.length+' WEG(s). Eigentümer können seit 1.6.2024 die Bestellung eines zertifizierten Verwalters verlangen.</p>':'')+'</div>'+
  '<div class="card"><h3>Getrennte Konten der Gemeinschaften</h3>'+(dup.length||ohne.length?(dup.length?'<p class="w">Dieselbe IBAN bei mehreren Objekten: '+dup.map(esc).join(' · ')+'</p>':'')+(ohne.length?'<p class="w">WEG ohne eigenes Konto (IBAN fehlt): '+ohne.map(esc).join(', ')+'</p>':''):'<p class="ok">Jede WEG hat ein eigenes Konto.</p>')+'<p class="mu">Gelder der Gemeinschaft gehören auf ein Konto, das auf die Gemeinschaft lautet (§ 9a WEG), nicht auf den Verwalter und nicht gemischt mit anderen Objekten.</p></div>'+
