@@ -798,7 +798,7 @@ const BANK = Bank.create({
 });
 function bankPage() {
   return page('Bankzugänge – ' + CFG.name, `<h1>Bankzugänge</h1><p><a href="/">← zur Hausverwaltung</a> · <a href="/benutzer">Benutzer und Server</a></p>
-<p class="mu">Der Server holt die Kontoumsätze selbst ab (alle ${esc(String(CFG.bankEveryHours || 6))} Stunden) und gibt nur neue Buchungen an die Software weiter. Dort werden sie wie ein eingelesener Kontoauszug den Sollstellungen zugeordnet. Zahlungen löst der Server nie aus.</p>
+<p class="mu">Der Server holt die Kontoumsätze selbst ab (alle ${esc(String(CFG.bankEveryHours || 6))} Stunden) und gibt nur neue Buchungen an die Software weiter. Dort werden sie wie ein eingelesener Kontoauszug den Sollstellungen zugeordnet. Überweisungen und Lastschriften reicht der Server nur ein, wenn ein Admin sie in der Software unter Zahlungsverkehr mit seinem Passwort freigibt; bei FinTS und finAPI fragt die Bank zusätzlich die TAN ab.</p>
 <div id="bl">Lädt …</div><div id="job"></div>
 <h3 style="margin-top:28px">Neuen Bankzugang anlegen</h3>
 <label>Art<select id="ty" onchange="form()"><option value="ebics">EBICS – Firmenkunden-Zugang (empfohlen, Vertrag mit der Bank)</option><option value="fints">FinTS – Online-Banking mit PIN und TAN</option><option value="finapi">finAPI – Kontodienst (Vertrag mit finAPI)</option></select></label>
@@ -824,12 +824,12 @@ function card(c){let h='<div style="border:1px solid #e3e6ec;border-radius:10px;
   if(c.iniOk)h+='<a href="/bank/brief/'+c.id+'" target="_blank">Initialisierungsbrief öffnen</a> ';
   if(c.st=='brief')h+='<br><span class="mu">Brief ausdrucken, unterschreiben, an die Bank schicken. Sobald die Bank den Zugang freigeschaltet hat:</span><br>'+b('Bankschlüssel holen','act('+q+',\\'bankschluessel\\')');
   if(c.st=='pruefen')h+='<br>Bitte mit den Angaben der Bank vergleichen (Brief oder Online-Banking):<br>Authentifikation X002: <code>'+E(c.bankXhex)+'</code><br>Verschlüsselung E002: <code>'+E(c.bankEhex)+'</code><br>'+b('Stimmt überein – freischalten','act('+q+',\\'bestaetigen\\')')+b('Neu holen','act('+q+',\\'bankschluessel\\')');
-  if(c.st=='aktiv')h+=b('Jetzt abrufen','go('+q+')');
+  if(c.st=='aktiv')h+=b('Jetzt abrufen','go('+q+')')+'<br><label style="font-weight:400;display:inline"><input type="checkbox" style="width:auto"'+(c.veu?' checked':'')+' onchange="upd('+q+',{veu:this.checked})"> Zahlungen zusätzlich in der VEU der Bank freigeben (verteilte Unterschrift)</label><br>';
   if(c.iniOk)h+=b('Neue Schlüssel (alles neu einrichten)','if(confirm(\\'Die bisherigen Schlüssel werden gelöscht. Danach ist ein neuer Initialisierungsbrief nötig.\\'))act('+q+',\\'neu\\',{sicher:1})');}
  if(c.typ=='finapi'){if(c.st!='aktiv')h+=b('Konto verbinden','fa('+q+',\\'verbinden\\')');
   if(c.formUrl)h+='<a href="'+E(c.formUrl)+'" target="_blank">Formular öffnen</a> '+b('Fertig – Status prüfen','act('+q+',\\'formstatus\\')');
   if(c.st=='aktiv')h+=b('Jetzt abrufen','go('+q+')')+b('Zugang erneuern','fa('+q+',\\'erneuern\\')');}
- h+='</p><label style="font-weight:400;display:inline"><input type="checkbox" style="width:auto"'+(c.auto?' checked':'')+' onchange="upd('+q+',{auto:this.checked})"> automatisch abrufen</label> '+b('Löschen','del('+q+')')+'</div>';return h}
+ if(c.paid&&c.paid.length)h+='</p><p class="mu">Zuletzt eingereicht: '+c.paid.map(x=>dt(x.at)+' '+E(x.art)+' '+x.n+' Posten '+Number(x.sum).toFixed(2).replace('.',',')+' € von '+E(x.own)+(x.ref?' (Nr. '+E(x.ref)+')':'')).join(' · ');h+='</p><label style="font-weight:400;display:inline"><input type="checkbox" style="width:auto"'+(c.auto?' checked':'')+' onchange="upd('+q+',{auto:this.checked})"> automatisch abrufen</label> '+b('Löschen','del('+q+')')+'</div>';return h}
 async function load(){const r=await api('GET','/api/bank');$('bl').innerHTML=(r.product?'':'<p class="w">Für FinTS fehlt noch die Produkt-Registrierungsnummer (<code>fintsProduct</code> in config.json), siehe LIESMICH. EBICS und finAPI gehen ohne.</p>')+(r.conns.length?r.conns.map(card).join(''):'<p>Noch kein Bankzugang angelegt.</p>')}
 async function act(id,a,j){try{const r=await api('POST','/api/bank/'+id+'/'+a,j||{});if(r.url)window.open(r.url,'_blank');load()}catch(e){alert(e.message);load()}}
 const fa=(id,a)=>act(id,a);
@@ -1215,9 +1215,21 @@ async function handle(req, res) {
     try {
       if (p === '/api/bank' && M === 'GET') return json(res, 200, { conns: BANK.list(), product: !!CFG.fintsProduct, every: CFG.bankEveryHours });
       if (p === '/api/bank' && M === 'POST') { const r = BANK.add(await bodyJson(req, 16384)); audit(u.name, 'bankzugang angelegt', r.name + ' (' + r.typ + ')'); return json(res, 200, r); }
-      const jm = /^\/api\/bank\/job\/([a-f0-9]{16})(?:\/(tan|abbrechen))?$/.exec(p);
+      const jm = /^\/api\/bank\/job\/([a-f0-9]{16})(?:\/(tan|abbrechen|antwort))?$/.exec(p);
       if (jm && M === 'GET' && !jm[2]) { const s = BANK.jobState(jm[1]); return s ? json(res, 200, s) : fail(res, 404, 'not_found'); }
       if (jm && M === 'POST' && jm[2] === 'tan') { BANK.jobTan(jm[1], (await bodyJson(req, 4096)).tan); return json(res, 200, { ok: true }); }
+      if (jm && M === 'POST' && jm[2] === 'antwort') { const a = (await bodyJson(req, 4096)).ok; BANK.jobAnswer(jm[1], a); if (a) audit(u.name, 'empfängerprüfung bestätigt', jm[1]); return json(res, 200, { ok: true }); }
+      /* Zahlung einreichen: nur Admins, mit erneuter Eingabe des Passworts (und des Codes, wenn Zwei-Faktor eingerichtet ist) */
+      const zm = /^\/api\/bank\/([a-f0-9]{12})\/zahlung$/.exec(p);
+      if (zm && M === 'POST') {
+        const j = await bodyJson(req, 4 * 1048576), ip = ipOf(req);
+        if (tooMany(ip)) return fail(res, 429, 'resource_exhausted', 'Zu viele Versuche. Bitte 15 Minuten warten.');
+        if (!checkPw(u, j.pw)) { failTry(ip); return fail(res, 403, 'permission_denied', 'Das Passwort stimmt nicht.'); }
+        if (u.totpOn && !totpCheck(u, j.code)) { failTry(ip); return fail(res, 403, 'permission_denied', 'Der Code der Authenticator-App stimmt nicht.'); }
+        const r = BANK.pay(zm[1], j.xml, u.name);
+        audit(u.name, 'zahlung eingereicht', r.art + ', ' + r.n + ' Posten, ' + r.sum.toFixed(2) + ' EUR von ' + r.own + ' über ' + zm[1]);
+        return json(res, 200, r);
+      }
       if (jm && M === 'POST' && jm[2] === 'abbrechen') { BANK.jobCancel(jm[1]); return json(res, 200, { ok: true }); }
       const bm = /^\/api\/bank\/([a-f0-9]{12})(?:\/([a-z]+))?$/.exec(p);
       if (bm && !bm[2] && M === 'PATCH') { const r = BANK.update(bm[1], await bodyJson(req, 16384)); audit(u.name, 'bankzugang geändert', r.name); return json(res, 200, r); }

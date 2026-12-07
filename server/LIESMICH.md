@@ -225,7 +225,7 @@ Unter `…/benutzer` › Zwei-Faktor-Anmeldung lässt sich eine Authenticator-Ap
 
 ## 10. Bankzugänge (Kontoauszüge direkt von der Bank)
 
-Unter `…/bank` (nur Admins) holt der Server Kontoauszüge selbst ab, standardmäßig alle 6 Stunden (`"bankEveryHours"` in `config.json`). Neue Buchungen landen als camt-Auszug im Posteingang und werden dort wie hochgeladene Auszüge zugeordnet. Bereits abgerufene Buchungen erkennt der Server und übernimmt sie nicht doppelt. **Es werden nur Umsätze gelesen. Der Server kann keine Überweisungen auslösen.**
+Unter `…/bank` (nur Admins) holt der Server Kontoauszüge selbst ab, standardmäßig alle 6 Stunden (`"bankEveryHours"` in `config.json`). Neue Buchungen landen als camt-Auszug im Posteingang und werden dort wie hochgeladene Auszüge zugeordnet. Bereits abgerufene Buchungen erkennt der Server und übernimmt sie nicht doppelt. Über denselben Zugang lassen sich auch Überweisungen und Lastschriften einreichen (Abschnitt 11). Das geschieht nie automatisch.
 
 Drei Wege stehen zur Wahl:
 
@@ -247,7 +247,27 @@ Drei Wege stehen zur Wahl:
 
 PIN, Schlüssel und Secrets liegen verschlüsselt in `server/data/bank.json`. Der Schlüssel dazu steht in `server/data/secret.json`. **Beide Dateien gehören zusammen in die Sicherung**, denn ohne `secret.json` lässt sich `bank.json` nicht mehr lesen.
 
-## 11. Aktualisieren
+## 11. Zahlungen: Überweisung, Echtzeitüberweisung, Lastschrift, GiroCode
+
+In der Software unter Finanzen › Überweisungen bzw. Lastschriften entsteht wie bisher ein Zahlungslauf mit SEPA-Datei. Danach gibt es vier Wege zur Bank:
+
+| Weg | Kosten | So läuft es |
+|---|---|---|
+| **SEPA-Datei hochladen** | keine | Datei speichern, im Online-Banking hochladen, dort mit TAN freigeben. Geht mit jeder Bank, auch ohne eigenen Server. |
+| **Direkt per FinTS** | keine | Im Zahlungslauf „Jetzt an die Bank senden“, eigenes Passwort eingeben, dann in der Banking-App freigeben oder die TAN eintragen. |
+| **Direkt per EBICS** | EBICS-Vertrag | Wie FinTS, aber ohne TAN: Der Server unterschreibt mit dem EBICS-Schlüssel. Wahlweise zusätzlich Freigabe in der VEU der Bank (Häkchen unter `…/bank`). |
+| **Direkt per finAPI** | finAPI-Vertrag | Die Software öffnet das finAPI-Formular, dort gibt man mit TAN frei. |
+| **GiroCode** (nur einzelne Rechnung) | keine | QR-Code mit der Banking-App scannen („Foto-Überweisung“). |
+
+- **Echtzeitüberweisung:** Häkchen „Echtzeitüberweisung (sofort)“ beim Erstellen. Das Geld ist in Sekunden beim Empfänger und lässt sich nicht zurückholen.
+- **Lastschriften** brauchen eine Gläubiger-ID (kostenlos bei der Bundesbank) und eine Inkassovereinbarung mit der Bank, die meist nur für Geschäftskonten angeboten wird. Die Mandate pflegt man unter Finanzen › Mandate.
+- **Empfängerüberprüfung:** Bei Überweisungen gleicht die Bank den Namen mit der IBAN ab. Passt er nicht oder nur ungefähr, zeigt die Software das Ergebnis und fragt, ob die Zahlung trotzdem ausgeführt werden soll. Im Zweifel nicht ausführen und beim Empfänger nachfragen.
+- **Sicherheit:** Direkt senden dürfen nur Admins, und jedes Mal mit erneuter Eingabe des eigenen Passworts (und des Codes, wenn Zwei-Faktor eingerichtet ist). Jede Zahlung wird nur einmal übermittelt, auch wenn die Datei neu erzeugt wird. Alles steht im `audit.log`.
+- **Bei EBICS ohne VEU** ist die Unterschrift des Servers schon die Freigabe, eine TAN fragt die Bank nicht mehr ab. Wer das nicht möchte, setzt unter `…/bank` das Häkchen „Zahlungen zusätzlich in der VEU der Bank freigeben“ oder lässt bei der Bank nur eine Transportunterschrift einrichten.
+- Für FinTS-Zahlungen muss die Bank die Aufträge über FinTS anbieten. Sonst meldet die Software, welcher Auftrag fehlt, und der Weg über die SEPA-Datei bleibt.
+- **Erste Zahlungen** über einen neuen Zugang mit einem kleinen Betrag ausprobieren.
+
+## 12. Aktualisieren
 
 ```bash
 cd /home/hv/hausverwaltung && sudo -u hv git pull && sudo systemctl restart hausverwaltung

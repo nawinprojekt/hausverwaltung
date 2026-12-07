@@ -1,6 +1,6 @@
 'use strict';
 /* Bankanbindung für den eigenen Server: EBICS (H005 und H004), FinTS 3.0 mit PIN/TAN und finAPI.
-   Nur Abruf von Kontoumsätzen. Zahlungen werden nie ausgelöst.
+   Abruf von Kontoumsätzen (automatisch) und Einreichen von Zahlungsdateien (nur auf ausdrückliche Freigabe eines Admins).
    Alle drei Wege liefern Kontoauszüge als CAMT-XML; die App ordnet die Buchungen danach wie gewohnt zu.
    Keine weiteren Pakete nötig (Node 20 oder neuer). */
 
@@ -205,7 +205,7 @@ function photoImg(bin) {
     return 'data:' + mime + ';base64,' + b.subarray(4 + l1, 4 + l1 + l2).toString('base64');
   } catch (e) { return null; }
 }
-const KEEP_BPD = /^HI(TANS|PINS|CAZS|KAZS|SPAS|BPA|KOM)$/, KEEP_UPD = /^HI(UPA|UPD)$/;
+const KEEP_BPD = /^HI(TANS|PINS|CAZS|KAZS|SPAS|BPA|KOM|CCSS|CCMS|DSES|DMES|IPZS|IPMS|VPPS)$/, KEEP_UPD = /^HI(UPA|UPD)$/;
 
 class FinTS {
   constructor(c, pin, product) {
@@ -254,9 +254,9 @@ class FinTS {
     if (b.some(s => sType(s) === 'HIBPA')) this.c.bpd = b;
     if (u.length) this.c.upd = u;
   }
-  async open(tanCb) {
+  async open(tanCb, fresh) {
     this.dlg = '0'; this.no = 1;
-    const c = this.c, bpdV = (c.bpd || []).filter(s => sType(s) === 'HIBPA').map(s => gv(s[1][0]))[0] || '0', updV = (c.upd || []).filter(s => sType(s) === 'HIUPA').map(s => gv(s[2] && s[2][0]))[0] || '0';
+    const c = this.c, bpdV = fresh ? '0' : (c.bpd || []).filter(s => sType(s) === 'HIBPA').map(s => gv(s[1][0]))[0] || '0', updV = (c.upd || []).filter(s => sType(s) === 'HIUPA').map(s => gv(s[2] && s[2][0]))[0] || '0';
     const inner = [['HKIDN', 2, '280:' + fEsc(c.blz) + '+' + fEsc(c.kunde || c.user) + '+' + fEsc(this.sys) + '+1'], ['HKVVB', 3, bpdV + '+' + updV + '+0+' + fEsc(this.product) + '+1.0']];
     if (this.sf !== '999') inner.push(this.tanSeg('4', { seg: 'HKIDN', medium: c.medium }));
     const r = await this.send(inner);
@@ -493,7 +493,7 @@ function stat(c, o) {
     o.nonce ? [X('Nonce', {}, crypto.randomBytes(16).toString('hex').toUpperCase()), X('Timestamp', {}, new Date().toISOString())] : null,
     X('PartnerID', {}, c.partner), X('UserID', {}, c.user), X('Product', { Language: 'de' }, PRODUCT), o.od,
     o.digests ? X('BankPubKeyDigests', {}, X('Authentication', { Version: 'X002', Algorithm: 'http://www.w3.org/2001/04/xmlenc#sha256' }, c.bankXd), X('Encryption', { Version: 'E002', Algorithm: 'http://www.w3.org/2001/04/xmlenc#sha256' }, c.bankEd)) : null,
-    X('SecurityMedium', {}, '0000'));
+    X('SecurityMedium', {}, '0000'), o.nseg ? X('NumSegments', {}, String(o.nseg)) : null);
 }
 const rootA = (c, n) => ({ xmlns: EV[c.ver].ns, 'xmlns:ds': DS, Version: c.ver, Revision: '1' });
 /* Authentifikationssignatur X002: SHA-256 über alle Elemente mit authenticate="true", RSA PKCS#1 v1.5 */
@@ -679,12 +679,181 @@ async function faFetch(c, s, from) {
 }
 
 /* ======================================================================
+   Zahlungen: SEPA-Überweisung, Echtzeitüberweisung und SEPA-Lastschrift
+   Die App erzeugt die SEPA-Datei (pain.001 / pain.008); der Server reicht sie über den gewählten Zugang ein.
+   FinTS und finAPI: Freigabe immer mit TAN oder in der Banking-App. EBICS: Unterschrift mit dem eigenen Schlüssel,
+   wahlweise zusätzlich Freigabe in der VEU der Bank.
+   ====================================================================== */
+const PAIN = 'urn:iso:std:iso:20022:tech:xsd:';
+function painInfo(xml) {
+  xml = String(xml || '').replace(/^﻿/, '').replace(/[\r\n\x1a]/g, '');
+  const m = /urn:iso:std:iso:20022:tech:xsd:(pain\.00[18])\.001\.(\d\d)/.exec(xml);
+  if (!m) throw new Error('Das ist keine SEPA-Zahlungsdatei (pain.001 oder pain.008).');
+  const sdd = m[1] === 'pain.008', blocks = tagAll(xml, 'PmtInf');
+  if (blocks.length !== 1) throw new Error('Die Datei muss genau einen Zahlungsblock (ein Konto, ein Datum) enthalten.');
+  const pmt = blocks[0], acct = sdd ? 'CdtrAcct' : 'DbtrAcct', other = sdd ? 'Dbtr' : 'Cdtr';
+  const own = tagv(tagv(pmt, acct), 'IBAN').replace(/\s/g, '').toUpperCase();
+  const tx = tagAll(pmt, sdd ? 'DrctDbtTxInf' : 'CdtTrfTxInf').map(t => ({
+    e2e: tagv(t, 'EndToEndId'), betrag: Math.round(parseFloat(tagv(t, 'InstdAmt')) * 100) / 100, name: tagv(tagv(t, other), 'Nm'),
+    iban: tagv(tagv(t, other + 'Acct'), 'IBAN').replace(/\s/g, '').toUpperCase(), vz: tagv(t, 'Ustrd'), mref: tagv(t, 'MndtId'), mdat: tagv(t, 'DtOfSgntr')
+  }));
+  const n = +tagv(xml, 'NbOfTxs'), sum = Math.round(parseFloat(tagv(xml, 'CtrlSum')) * 100) / 100, tot = Math.round(tx.reduce((a, t) => a + t.betrag, 0) * 100) / 100;
+  if (!own) throw new Error('In der Datei fehlt das eigene Konto.');
+  if (!tx.length || n !== tx.length) throw new Error('Die Anzahl der Zahlungen in der Datei stimmt nicht.');
+  if (tx.some(t => !(t.betrag > 0) || !t.iban || !t.name)) throw new Error('Eine Zahlung in der Datei ist unvollständig (Betrag, Name oder IBAN).');
+  if (Math.abs(sum - tot) > 0.004) throw new Error('Die Kontrollsumme der Datei stimmt nicht.');
+  const date = tagv(tagv(pmt, 'ReqdExctnDt'), 'Dt') || tagv(pmt, 'ReqdExctnDt') || tagv(pmt, 'ReqdColltnDt');
+  const inst = /<(?:[\w-]+:)?LclInstrm>\s*<(?:[\w-]+:)?Cd>INST</.test(pmt);
+  const glid = sdd ? tagv(tagv(tagv(pmt, 'CdtrSchmeId'), 'Othr'), 'Id') : '';
+  return { xml, sdd, inst, ver: m[2], msg: m[1], desc: PAIN + m[1] + '.001.' + m[2], own, n, sum, date, tx, glid };
+}
+const euro = v => v.toFixed(2).replace('.', ',');
+const VOP_TXT = { RCVC: 'Name stimmt', RVMC: 'Name stimmt nur ungefähr', RVNM: 'Name stimmt nicht', RVNA: 'Prüfung nicht möglich', PDNG: 'Prüfung läuft noch' };
+/* Ergebnis der Empfängerüberprüfung (Verification of Payee) aus HIVPP lesen */
+function vopResult(h, p) {
+  const vals = [].concat(...h.slice(1).map(de => de.map(gv))), rep = vals.find(v => typeof v === 'string' && /<(?:[\w-]+:)?Document/.test(v)) || '';
+  const items = [];
+  for (const b of tagAll(rep, 'TxInfAndSts')) {
+    const e2e = tagv(b, 'OrgnlEndToEndId'), code = (/\b(RCVC|RVMC|RVNM|RVNA|PDNG)\b/.exec(b) || [])[1] || '', t = p.tx.find(x => x.e2e === e2e) || {};
+    items.push({ name: t.name || '', iban: t.iban || '', betrag: t.betrag || 0, code, text: VOP_TXT[code] || code, besser: tagv(tagv(b, 'Cdtr'), 'Nm') || '' });
+  }
+  if (!items.length) {
+    const code = vals.find(v => VOP_TXT[v]) || '';
+    const other = vals.filter(v => typeof v === 'string' && v && !VOP_TXT[v] && !/^\d+$/.test(v) && v.length < 141 && !/^[A-Z]{2}\d\d[A-Z0-9]{8,}$/.test(v));
+    if (code) items.push({ name: p.tx.length === 1 ? p.tx[0].name : '', iban: p.tx.length === 1 ? p.tx[0].iban : '', betrag: p.tx.length === 1 ? p.tx[0].betrag : p.sum, code, text: VOP_TXT[code], besser: code === 'RVMC' ? (other.find(v => v !== (p.tx[0] || {}).name) || '') : '' });
+  }
+  const bin = de => de && de[0] && typeof de[0] === 'object' ? de[0].bin : (de && gv(de[0])) || '';
+  return { vopId: bin(h[1]), pollId: bin(h[3]), wait: +gv(h[8] && h[8][0]) || 0, notice: gv(h[7] && h[7][0]) || '', items };
+}
+async function fintsPay(c, pin, product, p, tanCb, ask) {
+  const f = new FinTS(c, pin, product);
+  try {
+    await f.open(tanCb, true);
+    const bpd = f.c.bpd, a = (await f.accounts()).find(x => x.iban.toUpperCase() === p.own);
+    if (!a) throw new Error('Das Konto ' + p.own + ' gehört nicht zu diesem Bankzugang.');
+    const sup = [].concat(...(bpd || []).filter(s => sType(s) === 'HISPAS').map(s => [].concat(...s.slice(1).map(de => de.map(gv))))).filter(x => typeof x === 'string' && x.indexOf(PAIN + 'pain.') === 0);
+    if (sup.length && !sup.includes(p.desc)) throw new Error('Die Bank nimmt über FinTS das Format ' + p.desc.slice(PAIN.length) + ' nicht an (angeboten: ' + sup.map(x => x.slice(PAIN.length)).join(', ') + ').');
+    const multi = p.n > 1, t = p.sdd ? (multi ? 'HKDME' : 'HKDSE') : p.inst ? (multi ? 'HKIPM' : 'HKIPZ') : (multi ? 'HKCCM' : 'HKCCS');
+    const v = maxVer(bpd, 'HI' + t.slice(2) + 'S', { HKDME: 2, HKDSE: 2 }[t] || 1);
+    if (!v) throw new Error('Die Bank bietet ' + { HKDME: 'Sammellastschriften', HKDSE: 'Lastschriften', HKIPM: 'Sammel-Echtzeitüberweisungen', HKIPZ: 'Echtzeitüberweisungen', HKCCM: 'Sammelüberweisungen', HKCCS: 'Überweisungen' }[t] + ' über FinTS nicht an. Bitte die SEPA-Datei im Online-Banking hochladen.');
+    const bin = Buffer.from(p.xml, 'utf8').toString('latin1');
+    const body = f.kti(a) + (multi ? '+' + euro(p.sum) + ':EUR+N' : '') + '+' + fEsc(p.desc) + '+@' + bin.length + '@' + bin;
+    const two = f.sf !== '999', pay = [t, v, body], tan = () => f.tanSeg('4', { seg: t, medium: c.medium });
+    const vop = maxVer(bpd, 'HIVPPS', 1);
+    let r;
+    if (vop && two) {
+      let poll = '';
+      for (let i = 0; i < 30; i++) {
+        r = await f.send([['HKVPP', 1, fEsc(PAIN + 'pain.002.001.10') + (poll ? '+@' + poll.length + '@' + poll : '')], pay, tan()]);
+        fErr(r);
+        const h = r.find('HIVPP')[0];
+        if (!h || r.find('HITAN').some(x => x[4] && gv(x[4][0]))) return { r: await f.handleTan(r, 2, tanCb), f };
+        const res = vopResult(h, p);
+        if (res.pollId && !res.vopId) { poll = res.pollId; await sleep(Math.min(10, Math.max(1, res.wait || 2)) * 1000); continue; }
+        if (!res.vopId) break;
+        if (!res.items.length || res.items.some(x => x.code !== 'RCVC')) {
+          const ok = await ask({ vop: res.items, notice: res.notice });
+          if (!ok) throw new Error('Abgebrochen: Die Zahlung wurde nach der Empfängerüberprüfung nicht freigegeben.');
+        }
+        r = await f.send([['HKVPA', 1, '@' + res.vopId.length + '@' + res.vopId], pay, tan()]);
+        fErr(r);
+        return { r: await f.handleTan(r, 2, tanCb), f };
+      }
+    }
+    r = await f.send(two ? [pay, tan()] : [pay]);
+    fErr(r);
+    if (two) r = await f.handleTan(r, 1, tanCb);
+    return { r, f };
+  } finally { await f.end(); }
+}
+async function fintsPayText(c, pin, product, p, tanCb, ask) {
+  const { r } = await fintsPay(c, pin, product, p, tanCb, ask);
+  const ok = r.resp.filter(x => /^[03]/.test(x.code) && !/^(0030|3955|3956|3920|0901|3060|3076)$/.test(x.code)).map(x => x.text).filter(Boolean);
+  return { ref: '', text: 'Von der Bank angenommen' + (ok.length ? ': ' + [...new Set(ok)].join('; ') : '.') };
+}
+
+/* EBICS: Auftrag hochladen (H005 BTU, H004 CCT / CIP / CDD) mit elektronischer Unterschrift A006 */
+function rsaEncrypt(pem, buf) {
+  try { return crypto.publicEncrypt({ key: pem, padding: crypto.constants.RSA_PKCS1_PADDING }, buf); }
+  catch (e) {
+    const j = crypto.createPublicKey(pem).export({ format: 'jwk' }), n = BigInt('0x' + b64u2hex(j.n)), ex = BigInt('0x' + b64u2hex(j.e)), k = Buffer.from(j.n, 'base64url').length;
+    const ps = Buffer.alloc(k - 3 - buf.length); for (let i = 0; i < ps.length; i++) { let b = 0; while (!b) b = crypto.randomBytes(1)[0]; ps[i] = b; }
+    const em = Buffer.concat([Buffer.from([0, 2]), ps, Buffer.from([0]), buf]);
+    return Buffer.from(modPow(BigInt('0x' + em.toString('hex')), ex, n).toString(16).padStart(k * 2, '0'), 'hex');
+  }
+}
+function aesEnc(key, data) { const c = crypto.createCipheriv('aes-128-cbc', key, Buffer.alloc(16)); return Buffer.concat([c.update(data), c.final()]); }
+function ebOrderSig(c, s, data) {
+  const v = crypto.sign('sha256', data, { key: priv(s, 'A'), padding: crypto.constants.RSA_PKCS1_PSS_PADDING, saltLength: 32 });
+  return '<?xml version="1.0" encoding="UTF-8"?>' + xs(X('UserSignatureData', { xmlns: EV[c.ver].s }, X('OrderSignatureData', {}, X('SignatureVersion', {}, 'A006'), X('SignatureValue', {}, v.toString('base64')), X('PartnerID', {}, c.partner), X('UserID', {}, c.user))));
+}
+async function ebUpload(c, s, p) {
+  if (!c.bankE) throw new Error('Die Bankschlüssel fehlen.');
+  const data = Buffer.from(p.xml, 'utf8'), tk = crypto.randomBytes(16);
+  const sigData = aesEnc(tk, zlib.deflateSync(Buffer.from(ebOrderSig(c, s, data), 'utf8'))).toString('base64');
+  const enc = aesEnc(tk, zlib.deflateSync(data)).toString('base64'), segs = [];
+  for (let i = 0; i < enc.length; i += 1048576) segs.push(enc.slice(i, i + 1048576));
+  let type, params;
+  if (c.ver === 'H005') {
+    type = 'BTU';
+    const svc = p.sdd ? [X('ServiceName', {}, 'SDD'), X('Scope', {}, 'DE'), X('ServiceOption', {}, 'COR'), X('MsgName', { version: p.ver }, 'pain.008')]
+      : [X('ServiceName', {}, p.inst ? 'SCI' : 'SCT'), X('Scope', {}, 'DE'), X('MsgName', { version: p.ver }, 'pain.001')];
+    params = X('BTUOrderParams', { fileName: (p.sdd ? 'lastschrift' : 'ueberweisung') + '.xml' }, X('Service', {}, svc), c.veu ? X('SignatureFlag', { requestEDS: 'true' }) : null);
+  } else { type = p.sdd ? 'CDD' : p.inst ? 'CIP' : 'CCT'; params = X('StandardOrderParams', {}); }
+  const dt = [X('DataEncryptionInfo', { authenticate: 'true' }, X('EncryptionPubKeyDigest', { Version: 'E002', Algorithm: 'http://www.w3.org/2001/04/xmlenc#sha256' }, c.bankEd), X('TransactionKey', {}, rsaEncrypt(c.bankE, tk).toString('base64'))),
+    X('SignatureData', { authenticate: 'true' }, sigData)];
+  if (c.ver === 'H005') dt.push(X('DataDigest', { SignatureVersion: 'A006' }, crypto.createHash('sha256').update(data).digest('base64')));
+  const init = X('ebicsRequest', rootA(c), X('header', { authenticate: 'true' }, stat(c, { nonce: 1, digests: 1, nseg: segs.length, od: od(c, type, 'OZHNN', params) }), X('mutable', {}, X('TransactionPhase', {}, 'Initialisation'))), X('body', {}, X('DataTransfer', {}, dt)));
+  let x = await ebPost(c, ebSign(c, s, init));
+  ebCheck(x);
+  const tid = tagv(x, 'TransactionID');
+  let ref = tagv(x, 'OrderID');
+  if (!tid) throw new Error('Die Bank hat keine Transaktionsnummer geliefert.');
+  for (let i = 1; i <= segs.length; i++) {
+    const tr = X('ebicsRequest', rootA(c), X('header', { authenticate: 'true' }, X('static', {}, X('HostID', {}, c.host), X('TransactionID', {}, tid)), X('mutable', {}, X('TransactionPhase', {}, 'Transfer'), X('SegmentNumber', { lastSegment: i === segs.length ? 'true' : 'false' }, String(i)))),
+      X('body', {}, X('DataTransfer', {}, X('OrderData', {}, segs[i - 1]))));
+    x = await ebPost(c, ebSign(c, s, tr));
+    ebCheck(x);
+    ref = ref || tagv(x, 'OrderID');
+  }
+  return { ref, text: c.veu ? 'An die Bank übermittelt. Der Auftrag wartet dort auf die Freigabe in der VEU (verteilte Unterschrift).' : 'An die Bank übermittelt und elektronisch unterschrieben.' };
+}
+
+/* finAPI: Zahlung über das finAPI-Formular, dort Freigabe mit TAN */
+async function faPay(c, s, p, show, cancelled) {
+  const tok = await faToken(c, s, true), [A, W] = faBase(c);
+  const acc = await faApi(A + '/api/v1/accounts?bankConnectionIds=' + encodeURIComponent(c.bcId), tok);
+  const a = (acc.accounts || []).find(x => String(x.iban || '').toUpperCase() === p.own);
+  if (!a) throw new Error('Das Konto ' + p.own + ' gehört nicht zu diesem finAPI-Zugang.');
+  let path, b;
+  if (p.sdd) {
+    path = 'directDebitWithAccountId';
+    b = { accountId: a.id, directDebitType: 'BASIC', sequenceType: 'RECURRING', executionDate: p.date, singleBooking: false,
+      directDebits: p.tx.map(t => ({ debitorName: t.name, debitorIban: t.iban, amount: t.betrag, purpose: t.vz, endToEndId: t.e2e, mandateId: t.mref, mandateDate: t.mdat, creditorId: p.glid })) };
+  } else {
+    path = 'paymentWithAccountId';
+    b = { accountId: a.id, executionDate: p.date, singleBooking: false, instantPayment: !!p.inst, payments: p.tx.map(t => ({ recipientName: t.name, recipientIban: t.iban, amount: t.betrag, purpose: t.vz, endToEndId: t.e2e })) };
+  }
+  if (c.redirect) b.redirectUrl = c.redirect;
+  const f = await faApi(W + '/api/webForms/' + path, tok, 'POST', b);
+  show(f.url);
+  for (let i = 0; i < 300; i++) {
+    await sleep(3000);
+    if (cancelled()) throw new Error('Abgebrochen.');
+    const st = await faApi(W + '/api/webForms/' + encodeURIComponent(f.id), await faToken(c, s, true));
+    if (st.status === 'COMPLETED') { const pl = st.payload || {}; return { ref: String(pl.paymentId || f.id), text: 'Über finAPI an die Bank übermittelt und freigegeben.' }; }
+    if (/ERROR|ABORTED|EXPIRED|CANCEL/.test(st.status || '')) throw new Error('finAPI-Formular: ' + st.status + (st.payload && st.payload.errorMessage ? ' – ' + st.payload.errorMessage : ''));
+  }
+  throw new Error('Das finAPI-Formular wurde nicht rechtzeitig abgeschlossen (15 Minuten).');
+}
+
+/* ======================================================================
    Verwaltung der Bankzugänge
    ====================================================================== */
 const TYPES = { fints: 'FinTS (Online-Banking mit PIN/TAN)', ebics: 'EBICS (Firmenkunden-Zugang)', finapi: 'finAPI (Kontodienst)' };
 const PUB = {
   fints: ['blz', 'url', 'user', 'kunde', 'ibans', 'sf', 'medium', 'methods'],
-  ebics: ['url', 'host', 'partner', 'user', 'userName', 'firma', 'ver', 'btfService', 'btfScope', 'btfMsg', 'btfVersion', 'orderType', 'bankXhex', 'bankEhex'],
+  ebics: ['url', 'host', 'partner', 'user', 'userName', 'firma', 'ver', 'btfService', 'btfScope', 'btfMsg', 'btfVersion', 'orderType', 'bankXhex', 'bankEhex', 'veu'],
   finapi: ['env', 'redirect', 'bcId', 'formUrl']
 };
 
@@ -693,7 +862,7 @@ function create(o) {
   const read = () => { try { return JSON.parse(fs.readFileSync(o.file, 'utf8')); } catch (e) { return { conns: [] }; } };
   let S = read();
   const save = () => { const t = o.file + '.' + crypto.randomBytes(4).toString('hex') + '.tmp'; fs.writeFileSync(t, JSON.stringify(S, null, 1), { mode: 0o600 }); fs.renameSync(t, o.file); };
-  const JOBS = new Map(), RUN = new Set();
+  const JOBS = new Map(), RUN = new Set(), PEND = new Set();
   const get = id => S.conns.find(c => c.id === id);
   const sec = c => B.dec(c.sec), setSec = (c, s) => { c.sec = B.enc(s); };
   function pub(c) {
@@ -701,6 +870,8 @@ function create(o) {
     for (const k of PUB[c.typ] || []) if (c[k] != null) r[k] = c[k];
     if (c.typ === 'fints') r.hasPin = !!c.sec;
     if (c.typ === 'ebics') { r.iniOk = !!c.iniOk; r.hiaOk = !!c.hiaOk; }
+    r.paid = (c.paid || []).slice(-5).reverse().map(x => ({ at: x.at, art: x.art, n: x.n, sum: x.sum, own: x.own, ref: x.ref }));
+    r.zahlung = c.typ === 'fints' ? !!c.sysId : c.typ === 'ebics' ? c.st === 'aktiv' : !!c.bcId;
     return r;
   }
   const clean = (v, n) => String(v == null ? '' : v).trim().slice(0, n || 200);
@@ -715,6 +886,7 @@ function create(o) {
     if (c.typ === 'ebics') {
       for (const k of ['url', 'host', 'partner', 'user', 'userName', 'firma', 'btfService', 'btfScope', 'btfMsg', 'btfVersion', 'orderType']) if (j[k] != null) c[k] = clean(j[k]);
       if (j.ver != null) c.ver = j.ver === 'H004' ? 'H004' : 'H005';
+      if (j.veu != null) c.veu = !!j.veu;
       c.ver = c.ver || 'H005';
     }
     if (c.typ === 'finapi') {
@@ -815,18 +987,61 @@ function create(o) {
       job.state = 'läuft'; job.ch = null;
       return { tan };
     };
+    /* Rückfrage an den Benutzer (Ergebnis der Empfängerüberprüfung) */
+    const ask = async q => {
+      job.q = q; job.state = 'frage';
+      const ok = await new Promise((res, rej) => { job.reply = res; job.abort = rej; setTimeout(() => rej(new Error('Keine Antwort (10 Minuten).')), 600e3); });
+      job.q = null; job.reply = null; job.state = 'läuft';
+      return ok;
+    };
+    const show = url => { job.url = url; job.state = 'formular'; };
     JOBS.set(job.id, job);
     (async () => {
-      try { job.msg = await fn(tanCb); job.state = 'fertig'; }
+      try { job.msg = await fn(tanCb, { ask, show, job, cancelled: () => !!job.cancel }); job.state = 'fertig'; }
       catch (e) { job.state = 'fehler'; job.msg = e.message; }
-      job.ch = null;
+      job.ch = null; job.q = null;
       setTimeout(() => JOBS.delete(job.id), 15 * 60e3).unref();
     })();
     return { job: job.id };
   }
-  function jobState(id) { const j = JOBS.get(id); if (!j) return null; const c = get(j.conn); return { state: j.state, msg: j.msg, ch: j.ch, conn: c ? pub(c) : null }; }
+  function jobState(id) { const j = JOBS.get(id); if (!j) return null; const c = get(j.conn); return { state: j.state, msg: j.msg, ch: j.ch, q: j.q || null, url: j.url || '', ref: j.ref || '', pay: j.pay || null, conn: c ? pub(c) : null }; }
   function jobTan(id, tan) { const j = JOBS.get(id); if (!j || !j.give) throw new Error('Keine TAN-Abfrage offen.'); j.give(String(tan || '').trim()); j.give = null; }
+  function jobAnswer(id, ok) { const j = JOBS.get(id); if (!j || !j.reply) throw new Error('Keine Rückfrage offen.'); j.reply(!!ok); j.reply = null; }
   function jobCancel(id) { const j = JOBS.get(id); if (!j) return; j.cancel = true; if (j.abort) j.abort(new Error('Abgebrochen.')); }
+
+  /* Zahlungsdatei einreichen. Dieselbe Datei wird nie zweimal übermittelt. */
+  function pay(id, xml, who) {
+    const c = get(id);
+    if (!c) throw new Error('Bankzugang nicht gefunden.');
+    const p = painInfo(xml), msgId = tagv(p.xml, 'MsgId');
+    if (!msgId) throw new Error('In der Datei fehlt die Nachrichten-ID (MsgId).');
+    /* Erkennung über Konto und Nachrichten-ID: dieselbe Zahlung bleibt dieselbe, auch wenn die Datei neu erzeugt wurde */
+    const h = crypto.createHash('sha256').update(p.own + '|' + msgId).digest('hex').slice(0, 24);
+    if (S.conns.some(k => (k.paid || []).some(x => x.h === h))) throw new Error('Diese Zahlung wurde schon an die Bank übermittelt.');
+    if (PEND.has(h)) throw new Error('Diese Zahlung wird gerade übermittelt.');
+    if (c.typ === 'fints') { if (!o.product) throw new Error('Für FinTS fehlt die Produkt-Registrierungsnummer (fintsProduct in config.json).'); if (!c.sysId) throw new Error('Bitte zuerst „Mit der Bank verbinden“.'); }
+    if (c.typ === 'ebics' && c.st !== 'aktiv') throw new Error('Der EBICS-Zugang ist noch nicht fertig eingerichtet.');
+    if (c.typ === 'finapi' && !c.bcId) throw new Error('Bitte zuerst das Konto über finAPI verbinden.');
+    if (RUN.has(c.id)) throw new Error('Über diesen Zugang läuft gerade ein anderer Vorgang. Bitte kurz warten.');
+    const art = p.sdd ? 'Lastschrift' : p.inst ? 'Echtzeitüberweisung' : 'Überweisung';
+    PEND.add(h);
+    const r = startJob(c, async (tanCb, J) => {
+      RUN.add(c.id);
+      J.job.pay = { art, n: p.n, sum: p.sum, own: p.own, date: p.date };
+      try {
+        const s = sec(c);
+        const res = c.typ === 'fints' ? await fintsPayText(c, s.pin, o.product, p, tanCb, J.ask)
+          : c.typ === 'ebics' ? await ebUpload(c, s, p)
+          : await faPay(c, s, p, J.show, J.cancelled);
+        c.paid = (c.paid || []).concat([{ h, at: new Date().toISOString(), art, n: p.n, sum: p.sum, own: p.own, ref: res.ref || '', von: who || '' }]).slice(-500);
+        J.job.ref = res.ref || '';
+        o.log('Bank ' + c.name + ': ' + art + ' eingereicht, ' + p.n + ' Posten, ' + euro(p.sum) + ' EUR' + (who ? ' (' + who + ')' : ''));
+        return res.text + (res.ref ? ' Auftragsnummer: ' + res.ref : '');
+      } finally { RUN.delete(c.id); PEND.delete(h); save(); }
+    });
+    return Object.assign(r, { art, n: p.n, sum: p.sum, own: p.own });
+  }
+  const payments = id => { const c = get(id); return c ? (c.paid || []).slice().reverse() : []; };
 
   async function action(id, act, j) {
     const c = get(id);
@@ -842,7 +1057,7 @@ function create(o) {
       c.methods = r.methods.map(m => ({ sf: m.sf, name: m.name, decoupled: m.decoupled, medium: m.descReq === '2' && m.media > 1 }));
       const pick = c.methods.find(m => m.decoupled) || c.methods[0];
       c.sf = c.sf && c.methods.some(m => m.sf === c.sf) ? c.sf : (pick ? pick.sf : '999');
-      c.st = 'bereit'; c.err = ''; save();
+      c.st = c.lastOk ? 'aktiv' : 'bereit'; c.err = ''; save();
       return { ok: true, conn: pub(c) };
     }
     if (c.typ === 'fints' && act === 'verfahren') { c.sf = clean(j.sf, 10) || c.sf; if (j.medium != null) c.medium = clean(j.medium, 60); save(); return { ok: true, conn: pub(c) }; }
@@ -881,8 +1096,8 @@ function create(o) {
     throw new Error('Unbekannte Aktion.');
   }
   function letter(id, firma) { const c = get(id); if (!c || c.typ !== 'ebics') return null; const s = sec(c); if (ebKeys(c, s)) { setSec(c, s); save(); } return ebLetter(c, s, firma); }
-  return { list: () => S.conns.map(pub), add, update, remove, action, jobState, jobTan, jobCancel, runAll, letter, count: () => S.conns.length };
+  return { list: () => S.conns.map(pub), add, update, remove, action, jobState, jobTan, jobAnswer, jobCancel, runAll, letter, pay, payments, count: () => S.conns.length };
 }
 
-module.exports = { create, mt940ToCamt, mt940Rows, rowsToCamt, newOnly, TYPES,
-  _t: { fParse, fEsc, FinTS, tanMethods, pinsNeed, photoImg, xs, X, ebSign, unzip, aesDec, rsaDecrypt, selfCert, keyHash, keyHashH004, ebKeys, ebLetter, tagv, tagAll, od, stat, rootA, EV, box } };
+module.exports = { create, mt940ToCamt, mt940Rows, rowsToCamt, newOnly, painInfo, TYPES,
+  _t: { painInfo, vopResult, ebOrderSig, rsaEncrypt, aesEnc, fParse, fEsc, FinTS, tanMethods, pinsNeed, photoImg, xs, X, ebSign, unzip, aesDec, rsaDecrypt, selfCert, keyHash, keyHashH004, ebKeys, ebLetter, tagv, tagAll, od, stat, rootA, EV, box } };
