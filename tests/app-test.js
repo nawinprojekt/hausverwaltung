@@ -26,16 +26,18 @@ const D = {
   firma: { name: 'Test-Verwaltung GmbH', mail: 'post@test.invalid' },
   cfg: { mahnAuto: true, mahnKarenz: 7, mahnMin: 20, idxMin: 3 },
   objekte: [
-    { id: 'o1', name: 'Haus A', art: 'MV', eig: 'Erwin Eigner', saldo: -2000, liqMin: 0, heizart: 'Gas-Konstanttemperatur', heizjahr: 1990, msqm: 12, jahr: Y },
-    { id: 'o2', name: 'WEG B', art: 'WEG', eig: 'WEG B', jahr: Y }
+    { id: 'o1', name: 'Haus A', art: 'MV', eig: 'Erwin Eigner', saldo: -2000, liqMin: 0, heizart: 'Gas-Konstanttemperatur', heizjahr: 1990, msqm: 12, jahr: Y, aufzugP: plus(-720), oeltankP: '-' },
+    { id: 'o2', name: 'WEG B', art: 'WEG', eig: 'WEG B', jahr: Y, verwalter: 'Test-Verwaltung GmbH', verwalterVon: '2020-01-01', verwalterBis: plus(90), umwVerkauf: plus(-365), sperrjahre: '3' }
   ],
+  etv: [{ id: 'et1', obj: 'WEG B', datum: plus(40), typ: 'ordentlich', ort: 'Gemeindesaal', form: 'Präsenz', st: 'geplant' }],
   einheiten: [
     { id: 'e1', obj: 'Haus A', einh: 'W1', flaeche: 60, mea: 500, pers: 2 }, { id: 'e2', obj: 'Haus A', einh: 'W2', flaeche: 40, mea: 500, pers: 1 },
     { id: 'e3', obj: 'WEG B', einh: 'E1', flaeche: 80, mea: 600 }, { id: 'e4', obj: 'WEG B', einh: 'E2', flaeche: 50, mea: 400 }
   ],
   mv: [
     { id: 'm1', obj: 'Haus A', einh: 'W1', mieter: 'Max Muster', beginn: '2020-01-01', miete: 600, nk: 150, kaution: 1800 },
-    { id: 'm2', obj: 'Haus A', einh: 'W2', mieter: 'Erika Beispiel', beginn: '2024-06-01', miete: 500, nk: 100, ende: plus(60) }
+    { id: 'm2', obj: 'Haus A', einh: 'W2', mieter: 'Erika Beispiel', beginn: '2024-06-01', miete: 500, nk: 100, ende: plus(60) },
+    { id: 'm3', obj: 'WEG B', einh: 'E2', mieter: 'Alt Mieter', beginn: '2015-01-01', miete: 400, nk: 80, kaution: 900, ende: plus(-80) }
   ],
   zugaenge: [
     { id: 'z1', name: 'Anna Eigner', rolle: 'Eigentümer', obj: 'WEG B', einh: 'E1', mail: 'anna@test.invalid' },
@@ -211,6 +213,46 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   ev("ewStart('WEG B','E1','Clara Käufer','" + plus(30) + "')");
   ok(ev('L("ketten").some(c=>c.typ=="ewechsel"&&c.steps.length===7)'), 'B9 Eigentümerwechsel-Kette mit sieben Schritten');
   ok(ev('L("tickets").some(t=>t.kette&&/Eigentümerwechsel/.test(t.titel))'), 'B9 Kette hat ihr Ticket');
+
+  /* 12. Rechtliche Fristen (Block RECHT) – die Tickets entstanden schon im fa()-Lauf von Schritt 3 */
+  ok(has('pr|o1|aufzugP|'), 'R7 Prüfserie Aufzug: Termin in 10 Tagen → Ticket');
+  ok(!auto.some(k => k.startsWith('pr|o1|oeltankP')), 'R7 „entfällt“ (Öltank) erzeugt kein Ticket');
+  const pd = ev('pruefDashboard()');
+  ok(/Ausgeblendet/.test(pd) && /Heizöltank/.test(pd) && /Blitzschutzanlage/.test(pd) && /Feuerstättenschau/.test(pd), 'R7 Prüffristen-Übersicht zeigt neue Reihen und die ausgeblendete');
+  ok(has('kautF|m3'), 'R4 Kaution: Rückgabe vor 80 Tagen, keine Kette → Abrechnungsticket');
+  ok(has('vwB|o2|') && has('vwL|o2|'), 'R6 Verwalterbestellung: Ende in 90 Tagen → Ticket; Dauer über 5 Jahre → Hinweis-Ticket');
+  ok(ev('L("tops").some(x=>/Bestellung des Verwalters/.test(x.text)&&x.inv)'), 'R6 Tagesordnungspunkt für die nächste ETV angelegt', ev('L("tops")'));
+  ok(has('ja28|o2|') && has('z26a|'), 'R6 Jahresabrechnung/Vermögensbericht (§ 28) und Zertifikat (§ 26a) → Tickets');
+  ok(/über dem gesetzlichen Höchstmaß/.test(ev('verwalterView()')), 'R6 Verwalter-Ansicht warnt vor zu langer Bestellung');
+  ok(ev('eichSync()') === 1 && ev('L("zeich")[0].art') === 'Kaltwasser' && ev('L("zeich")[0].nr') === 'W-001', 'R1 Eichliste aus der Zählerliste: ein Zähler, Art erkannt', ev('L("zeich")'));
+  ev(`L('zeich')[0].einbau=${Y - 7}`);
+  ok(ev('eichAblauf(L("zeich")[0])') === (Y - 1) + '-12-31', 'R1 Kaltwasser 6 Jahre → Ablauf 31.12. des sechsten Jahres');
+  ev('fa()');
+  ok(ev('L("tickets").some(t=>t.auto&&t.auto.startsWith("eich|")&&/abgelaufen/.test(t.titel))'), 'R1 Abgelaufene Eichung → Ticket');
+  ok(/Eichfristen/.test(ev('eichView()')), 'R1 Ansicht Eichfristen rendert');
+  const sp = ev('sperrInfo(L("mv").find(m=>m.id=="m3"))');
+  ok(sp && sp.aktiv && sp.jahre === 3, 'R2 Sperrfrist § 577a: Mieter wohnte vor dem Verkauf → aktiv, 3 Jahre', sp);
+  ev("L('mv').push({id:'m4',obj:'WEG B',einh:'E1',mieter:'Dauer Mieter',beginn:'2016-01-01',miete:500})");
+  ok(/577a/.test(ev('eigenbedarfView()')) && /Dauer Mieter/.test(ev('eigenbedarfView()')), 'R2 Eigenbedarf-Ansicht zeigt den geschützten Mieter mit Sperrfrist');
+  ok(ev("eigenbedarfKuend('m4')") === 'gesperrt' && ev('ktRun("vkuend").length') === 0, 'R2 Kündigungsentwurf wird während der Sperrfrist verweigert');
+  const dkN = ev('L("doks").length');
+  ev(`vkStart('m1','Tochter Tina (Tochter des Eigentümers)','Einzug nach dem Studium','${today}')`);
+  const vk = ev('ktRun("vkuend")[0]');
+  ok(vk && vk.steps.length === 7 && vk.frist === 6 && vk.ende > today && /-(28|29|30|31)$/.test(vk.ende), 'R3 Vermieterkündigung: Mietdauer ~7 Jahre → 6 Monate, Mietende am Monatsletzten', vk && { frist: vk.frist, ende: vk.ende, steps: vk.steps.length });
+  ok(ev('L("mv").find(m=>m.id=="m1").ende') === vk.ende && ev('L("mv").find(m=>m.id=="m1").kuendArt') === 'Eigenbedarf', 'R3 Mietende und Kündigungsart im Vertrag eingetragen');
+  const vkDok = ev('L("doks").slice(-1)[0]');
+  ok(ev('L("doks").length') === dkN + 1 && /§ 574 BGB/.test(vkDok.text) && /§ 568 Abs. 2/.test(vkDok.text) && vkDok.st === 'entwurf', 'R3 Schreiben mit Widerspruchshinweis als Entwurf (Freigabe beim Menschen)', vkDok.text.slice(0, 80));
+  ok(vk.steps.find(s => s.k === 'wid').due === ev(`dAddM('${vk.ende}',-2)`), 'R3 Widerspruchsfrist zwei Monate vor Mietende (§ 574b BGB)');
+  ok(ev('eichSync()') === 0, 'R1 Zweiter Abgleich legt nichts doppelt an');
+  const mdB = ev("dAddM(td(),4)");
+  const md = ev(`modStart('Haus A','W1','Fassadendämmung und neue Fenster','${mdB}',6,50000)`);
+  ok(md && md.steps.length === 6 && md.zug === ev(`dAddM('${mdB}',-3)`), 'R5 Modernisierung: Ankündigung drei Monate vor Beginn', md && { zug: md.zug, beginn: md.beginn });
+  ok(md.haerte === ev(`ymL(ymA('${md.zug.slice(0, 7)}',1))`), 'R5 Härteeinwand bis Ende des Monats nach Zugang (§ 555d Abs. 3)');
+  const mdDok = ev(`dkG(ktRun('modern')[0].steps[0].dok)`);
+  ok(mdDok && /§ 555c BGB/.test(mdDok.text) && /§ 555e BGB/.test(mdDok.text) && /8 %/.test(mdDok.text), 'R5 Ankündigungsschreiben entsteht von selbst mit Härte- und Kündigungshinweis', mdDok && mdDok.text.slice(0, 80));
+  ok(ev(`modStart('Haus A','','Dach','${plus(10)}',2,1000)`) === undefined && ev('ktRun("modern").length') === 1, 'R5 Beginn in 10 Tagen wird abgelehnt (Frist § 555c)');
+  ok(ev('rcfg("eichKalt")') === 6 && (ev("cfgSet('r_eichKalt','8')"), ev('rcfg("eichKalt")') === 8), 'R9 Fristen sind unter Einstellungen anpassbar');
+  ok(/Gesetzliche Fristen/.test(ev('settings()')), 'R9 Einstellungen zeigen die Karte');
 
   ok(errors.length === 0, 'Keine Fehler in der Konsole', errors.slice(0, 5));
   timers.forEach(h => clearTimeout(h));
