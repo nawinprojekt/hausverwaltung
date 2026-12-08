@@ -204,7 +204,7 @@ if(S.ot=='Rundschreiben')c=coll('rundschr',[{k:'betr',l:'Betreff'},{k:'text',l:'
 if(S.ot=='ETV')c=coll('beschl',[{k:'top',l:'Beschluss-Nr. / TOP'},{k:'datum',l:'Datum',t:'date'},{k:'text',l:'Beschlusstext'},{k:'erg',l:'Ergebnis',t:'select',o:()=>['angenommen','abgelehnt','vertagt']}],{flt:r=>r.obj==o.name,def:df,nodel:1,note:'Beschluss-Sammlung (§ 24 Abs. 7 WEG): Einträge sind nicht löschbar. Digitale Anwesenheitsunterschrift braucht ein Backend.'});
 if(typeof XO!='undefined'&&XO[S.ot])c=XO[S.ot](o);
 return `<p><button class="btn" onclick="S.o=null;R()">← Zurück</button></p><h2>${esc(o.name)}</h2><div class="sub">${tb.map(x=>`<button class="${x==S.ot?'on':''}" onclick="S.ot='${x}';R()">${x}</button>`).join('')}</div>`+c}
-function settings(){return `<h2>Einstellungen</h2><div class="card"><h3>Zugriffsrechte</h3><div class="tw"><table><tr><th>Mitarbeiter</th>${MOD.map(x=>`<th>${typeof navLbl=='function'?navLbl(x):x}</th>`).join('')}</tr>${L('ma').map(u=>`<tr><td>${esc(u.name)}</td>${MOD.map(x=>`<td><input type="checkbox" ${(u.r||{})[x]?'checked':''} onchange="const r=L('ma').find(z=>z.id=='${u.id}');(r.r=r.r||{})['${x}']=this.checked;sv()"></td>`).join('')}</tr>`).join('')}</table></div><p class="mu">Mitarbeiter legst du unter Firma › Auswertung & Personal › Organigramm an. Rechte wirken erst mit echtem Login (Backend).</p></div>`+`<h3>Kontenplan (Admin)</h3>`+coll('konten',[{k:'nr',l:'Kontonummer'},{k:'bez',l:'Bezeichnung'},{k:'vs',l:'Verteilerschlüssel',t:'select',o:()=>VS}],{flt:r=>!r.obj,note:'Allgemeiner Kontenplan für alle Objekte. Zusätzliche Konten nur für ein Objekt legst du im Objekt unter Buchhaltung an.'})+`${imp()}<div class="card"><h3>Design</h3><label>Akzentfarbe <input type="color" value="#1f5fbf" onchange="dsg('ac',this.value)"></label> <select onchange="dsg('th',this.value)"><option value="">Automatisch</option><option value="light">Hell</option><option value="dark">Dunkel</option></select></div><div class="card"><h3>Passwort & Daten</h3><p class="mu">Passwort ändern gibt es mit echtem Login (Backend). Daten liegen nur in diesem Browser.</p><button class="btn" onclick="mo('Datenexport','<textarea>'+esc(JSON.stringify(D))+'</textarea>')">Daten exportieren</button></div>`}
+function settings(){return `<h2>Einstellungen</h2><div class="card"><h3>Zugriffsrechte</h3><div class="tw"><table><tr><th>Mitarbeiter</th>${MOD.map(x=>`<th>${typeof navLbl=='function'?navLbl(x):x}</th>`).join('')}</tr>${L('ma').map(u=>`<tr><td>${esc(u.name)}</td>${MOD.map(x=>`<td><input type="checkbox" ${(u.r||{})[x]?'checked':''} onchange="const r=L('ma').find(z=>z.id=='${u.id}');(r.r=r.r||{})['${x}']=this.checked;sv()"></td>`).join('')}</tr>`).join('')}</table></div><p class="mu">Mitarbeiter legst du unter Firma › Auswertung & Personal › Organigramm an. Rechte wirken erst mit echtem Login (Backend).</p></div>`+`<h3>Kontenplan (Admin)</h3>`+coll('konten',[{k:'nr',l:'Kontonummer'},{k:'bez',l:'Bezeichnung'},{k:'vs',l:'Verteilerschlüssel',t:'select',o:()=>VS}],{flt:r=>!r.obj,note:'Allgemeiner Kontenplan für alle Objekte. Zusätzliche Konten nur für ein Objekt legst du im Objekt unter Buchhaltung an.'})+`${imp()}${typeof thCard=='function'?thCard():''}<div class="card"><h3>Passwort & Daten</h3><p class="mu">Passwort ändern gibt es mit echtem Login (Backend). Daten liegen nur in diesem Browser.</p><button class="btn" onclick="mo('Datenexport','<textarea>'+esc(JSON.stringify(D))+'</textarea>')">Daten exportieren</button></div>`}
 const IMT={objekte:{l:'Objekte (Stammdaten)',dup:1,F:[{k:'name',l:'Objekt / Adresse',s:['objekt','adresse','bezeichnung','liegenschaft','strasse']},{k:'art',l:'Verwaltungsart',s:['verwaltungsart','art','verwaltungsform']},{k:'eig',l:'Eigentümer',s:['eigentuemer','weg']},{k:'vw',l:'Verwalter',s:['verwalter']},{k:'bh',l:'Buchhalter',s:['buchhalter']},{k:'sb',l:'Sachbearbeiter',s:['sachbearbeiter','betreuer']},{k:'jahr',l:'Abrechnungsjahr',t:'number',s:['abrechnungsjahr','wirtschaftsjahr','jahr']},{k:'iban',l:'IBAN',s:['iban']}]},
 handwerker:{l:'Handwerker / Dienstleister',dup:1,F:[{k:'name',l:'Name',s:['name','firma','handwerker','lieferant','dienstleister','kreditor']},{k:'gewerk',l:'Gewerk',s:['gewerk','branche','kategorie']},{k:'iban',l:'IBAN',s:['iban']},{k:'tel',l:'Telefon / E-Mail',s:['telefon','tel','email','mail','kontakt']}]},
 vertraege:{l:'Verwaltungsverträge',F:[{k:'obj',l:'Objekt',s:['objekt','adresse','liegenschaft']},{k:'art',l:'Verwaltungsart',s:['verwaltungsart','art']},{k:'eig',l:'Eigentümer',s:['eigentuemer']},{k:'bis',l:'Laufzeit bis',t:'date',s:['laufzeit','vertragsende','ende','bis']},{k:'hon',l:'Honorar €/Monat',t:'number',s:['honorar','verwaltergebuehr','gebuehr','verguetung']}]},
@@ -8375,6 +8375,175 @@ function dqX(){const r=[],t=td(),c=D.cfg||{},zg=L('zugaenge'),eh=L('einheiten');
 {const _faX=fa;fa=function(){let n=_faX.apply(this,arguments);try{n+=rzSync()}catch(e){}try{n+=nkhRun()}catch(e){}try{n+=eskRun()}catch(e){}try{n+=ebRun()}catch(e){}if(n)sv();return n}}
 Object.assign(SCH,{Zahlungen:(SCH.Zahlungen||'')+' Ratenzahlung: Rückstand in Monatsraten, Vereinbarung als Entwurf, Verfall mit Ticket und Rückkehr ins Mahnwesen.',Abrechnung:(SCH.Abrechnung||'')+' NK-Hochrechnung: Betriebskosten des laufenden Jahres hochrechnen, Nachzahler früh erkennen und informieren.',Tickets:(SCH.Tickets||'')+' Reaktionszeiten: Fristen je Ticketart, Eskalation an den Admin, Kennzahlen.','Büro':(SCH.Büro||'')+' Eigentümerbericht: Monats- oder Quartalsbericht je Mietobjekt als Schreiben an den Eigentümer.'});
 /* ===================== ENDE BAUSTEINE DEZEMBER 2026 (II) ===================== */
+
+/* ===================== DESIGN C2: FARBSCHEMATA, LEISTE LINKS MIT UNTERMENÜ, STARTSEITE „VERTRÄGE“ ===================== */
+/* ---------- Farbschemata: je Gerät und Browser gespeichert (localStorage „hv“, Schlüssel sch); Akzentfarbe (ac) darüber ---------- */
+const THEMES={
+ dunkel:{n:'Dunkel',bg:'#0f141c',card:'#161c26',tx:'#e6ebf3',mu:'#8b97ab',bd:'#1f2937',ac:'#2563eb',rail:'#0b0f16',sub:'#0f141c',dark:1},
+ nacht:{n:'Nachtblau',bg:'#0f172a',card:'#1e293b',tx:'#e2e8f0',mu:'#94a3b8',bd:'#334155',ac:'#0f766e',rail:'#0b1220',sub:'#0f172a',dark:1},
+ hell:{n:'Hell',bg:'#f3f5fa',card:'#ffffff',tx:'#161c28',mu:'#6b7589',bd:'#e5e9f1',ac:'#1d4ed8',rail:'#ffffff',sub:'#f8fafc'},
+ warm:{n:'Warm',bg:'#faf7f2',card:'#ffffff',tx:'#1c1917',mu:'#78716c',bd:'#e7e0d6',ac:'#c2410c',rail:'#f5f1ea',sub:'#f5f1ea'},
+ gruen:{n:'Grün',bg:'#f4f7f5',card:'#ffffff',tx:'#14201a',mu:'#5f6f68',bd:'#d9e3de',ac:'#0f766e',rail:'#eef3f0',sub:'#eef3f0'},
+ sw:{n:'Schwarz-weiß',bg:'#f3f3f1',card:'#ffffff',tx:'#111111',mu:'#666666',bd:'#e0e0dc',ac:'#111111',rail:'#f3f3f1',sub:'#f3f3f1'}};
+const thLS=()=>{try{return JSON.parse(localStorage.getItem('hv')||'{}')}catch(e){return{}}};
+function thCur(){const k=thLS().sch;return THEMES[k]?k:'dunkel'}
+function thAc(){return thLS().ac||THEMES[thCur()].ac}
+function thApply(k){const t=THEMES[k]||THEMES.dunkel,r=document.documentElement;['bg','card','tx','mu','bd','ac','rail','sub'].forEach(p=>r.style.setProperty('--'+p,t[p]));r.style.setProperty('--sh',t.dark?'0 1px 2px #0006,0 8px 24px #0004':'0 1px 2px rgba(16,24,40,.04),0 8px 24px rgba(16,24,40,.06)');r.dataset.theme=t.dark?'dark':'light';const ac=thLS().ac;if(ac)r.style.setProperty('--ac',ac)}
+function thSet(k){try{const s=thLS();s.sch=k;localStorage.setItem('hv',JSON.stringify(s))}catch(e){}thApply(k);R()}
+function thCard(){const c=thCur();return `<div class="card"><h3>Darstellung</h3><p class="mu">Farbschema für dieses Gerät und diesen Browser – jede Person wählt ihr eigenes. Auch unten links in der Leiste erreichbar.</p><div class="f thl">${Object.keys(THEMES).map(k=>{const t=THEMES[k];return `<button class="btn ${k==c?'on':''}" onclick="thSet('${k}')"><i style="background:${t.bg};border-color:${t.bd}"><u style="background:${t.rail}"></u><b style="background:${t.ac}"></b></i>${t.n}</button>`}).join('')}</div><div class="f" style="margin:0"><label>Eigene Akzentfarbe <input type="color" value="${esc(thAc())}" onchange="dsg('ac',this.value);thApply(thCur())"></label><button class="btn" onclick="dsg('ac','');thApply(thCur());R()">Akzent des Schemas</button></div></div>`}
+function thDlg(){mo('Farbschema',thCard())}
+thApply(thCur());
+
+/* ---------- Leiste links (Bereiche) und Untermenü (Teile und Unterpunkte des Bereichs) ---------- */
+const RLI={
+'Verträge':'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>',
+Tickets:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 9a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4z"/><path d="M13 7v10"/></svg>',
+Objekte:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 21h18M5 21V5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v16M15 9h3a1 1 0 0 1 1 1v11M9 8h2M9 12h2M9 16h2"/></svg>',
+Vermietung:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M10.9 12.1 21 2M15 8l3 3M18 5l3 3"/></svg>',
+Finanzen:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M7 12h.01M17 12h.01"/></svg>',
+Dienstleister:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0 5 5L13 18a2.1 2.1 0 0 1-3-3l6.7-6.7z"/><path d="M4 20l5-5"/></svg>',
+'Büro':'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+Firma:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12h18"/></svg>',
+Wissen:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h6a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H4zM20 4h-6a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h7z"/></svg>',
+Mehr:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>',
+palette:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.9 2-2 0-.6-.2-1-.5-1.4-.3-.4-.5-.8-.5-1.3 0-1 .9-1.8 2-1.8h2a4 4 0 0 0 4-4c0-4.2-4-7.5-9-7.5z"/><circle cx="7.5" cy="11.5" r="1.2"/><circle cx="10.5" cy="7.5" r="1.2"/><circle cx="15.5" cy="7.5" r="1.2"/></svg>',
+gear:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>'};
+const rlIc=n=>RLI[n]||RLI.Mehr;
+const shellOn=()=>location.hash!='#hausmeister';
+function shellInit(){if(!shellOn()||$('rail'))return;const h=document.querySelector('header');if(!h||!h.insertAdjacentHTML)return;document.body.classList.add('shell');h.insertAdjacentHTML('beforebegin','<aside id="rail"><div class="rl-logo" id="rl-logo">HV</div><nav id="rl-nav" aria-label="Bereiche"></nav><div class="rl-foot" id="rl-foot"></div></aside><aside id="sn"><div class="sn-h" id="sn-h"></div><nav id="sn-l" aria-label="Unterbereiche"></nav><div class="sn-f" id="sn-f"></div></aside>')}
+function snGoE(a){const t=a.dataset.t,l=a.dataset.l;if(a.dataset.g)goT(t,l);else{S.t=t;S.s[t]=l;S.set=false;S.o=null;R()}}
+/* Untermenü: je Teil des Bereichs seine Unterpunkte (Gruppen GR oder Reiter SU); hat der Bereich mehrere Teile, steht der Teil als Zwischenüberschrift */
+function snHtml(ar,SB,B){if(!ar)return '';SB=SB||{};B=B||{};const pr=ar.p.filter(t=>T.includes(t)&&navShow(t)),multi=pr.length>1;let h='';
+ pr.forEach(t=>{const ents=GR[t]?gList(t).map(e=>({l:e[0],cap:(GC[t]||{})[e[0]],on:t==S.t&&gCur(t)[0]==e[0],g:1,n:SB[t+'|'+e[0]]})):(SU[t]||[]).map(l=>({l,on:t==S.t&&S.s[t]==l,n:SB[t+'|'+l]}));
+  if(multi)h+=`<div class="sn-g">${esc(navName(t))}</div>`;
+  if(!ents.length){h+=`<a href="#" class="${t==S.t?'on':''}" onclick="navP('${t}');return false">${esc(navName(t))}${B[t]?`<i class="bd">${B[t]}</i>`:''}</a>`;return}
+  let cap='';ents.forEach(e=>{if(e.cap&&e.cap!=cap){cap=e.cap;h+=`<div class="sn-c">${esc(cap)}</div>`}h+=`<a href="#" class="${e.on?'on':''}" data-t="${esc(t)}" data-l="${esc(e.l)}" ${e.g?'data-g="1"':''} onclick="snGoE(this);return false">${esc(e.l)}${e.n?`<i class="bd">${e.n}</i>`:''}</a>`})});
+ return h}
+function shellRender(){if(!shellOn())return;shellInit();if(!$('rl-nav'))return;const adm=adminOK(),ar=navOf(S.t),vis=navAll().map(a=>({n:a.n,p:a.p.filter(t=>T.includes(t)),d:a.d})).filter(a=>a.p.length);let B={},SB={};try{const b=bdg();B=b.B||{};SB=b.SB||{}}catch(e){}
+ $('rl-nav').innerHTML=vis.map(a=>{const n=a.p.reduce((s,k)=>s+(B[k]||0),0);return `<a href="#" class="${ar&&a.n==ar.n&&!S.set?'on':''}" title="${esc(a.d||a.n)}" onclick="navGo(${KQ8(a.n)});return false">${rlIc(a.n)}<span>${esc(a.n)}</span>${n?`<i class="bd">${n}</i>`:''}</a>`}).join('');
+ const lg=fi().logo;$('rl-logo').innerHTML=lg?`<img src="${esc(lg)}" alt="">`:'HV';
+ const ini=String(me()||'').split(/\s+/).map(x=>x[0]||'').join('').slice(0,2).toUpperCase()||'?';
+ $('rl-foot').innerHTML=`<a href="#" title="Farbschema" aria-label="Farbschema" onclick="thDlg();return false">${RLI.palette}<span>Farben</span></a>${adm?`<a href="#" class="${S.set?'on':''}" title="Einstellungen" aria-label="Einstellungen" onclick="S.set=!S.set;R();return false">${RLI.gear}<span>Einstellungen</span></a>`:''}<div class="rl-av" title="${esc(me()||'')}">${esc(ini)}</div>`;
+ $('sn-h').textContent=S.set?'Einstellungen':ar?ar.n:S.t;
+ $('sn-l').innerHTML=S.set?`<a href="#" onclick="S.set=false;R();return false">← Zurück zur Software</a>`:snHtml(ar,SB,B);
+ $('sn-f').innerHTML=ar&&ar.n=='Verträge'&&!S.set?`<button class="btn p" onclick="vaNew()">+ Neuer Vertrag</button>`:'';
+ /* die Unterpunkte stehen jetzt im Untermenü: die Pillenzeile oben im Inhalt entfällt (nicht in Objekt- oder Einstellungsansichten) */
+ if(!S.set&&!S.o){const m=$('m'),f=m&&m.querySelector?m.querySelector(':scope>.sub'):null,has=GR[S.t]?gList(S.t).length>=2:!!(SU[S.t]&&SU[S.t].length);if(f&&has&&f.remove)f.remove()}}
+document.head.insertAdjacentHTML('beforeend',`<style>
+:root{--rail:#0b0f16;--sub:#0f141c}
+body.shell{display:grid;grid-template-columns:84px 204px minmax(0,1fr);grid-template-rows:auto 1fr;min-height:100vh;align-items:start}
+body.shell>#rail{grid-column:1;grid-row:1/span 2;position:sticky;top:0;height:100vh;background:var(--rail);border-right:1px solid var(--bd);display:flex;flex-direction:column;align-items:center;padding:14px 6px;box-sizing:border-box;gap:2px;overflow:hidden auto;scrollbar-width:none;z-index:6}
+body.shell>#sn{grid-column:2;grid-row:1/span 2;position:sticky;top:0;height:100vh;background:var(--sub);border-right:1px solid var(--bd);display:flex;flex-direction:column;padding:16px 10px;box-sizing:border-box;gap:2px;overflow:hidden auto;scrollbar-width:none;z-index:6}
+body.shell>header{grid-column:3;grid-row:1;position:sticky;top:0;flex-wrap:nowrap;padding:0 22px;min-height:58px;z-index:5}
+body.shell>header::before,body.shell>header>nav#nav,body.shell>header>.gear{display:none!important}
+body.shell>header #hdme{margin-left:auto}
+body.shell>main{grid-column:3;grid-row:2;max-width:none;margin:0;padding:22px 26px 60px;width:100%;box-sizing:border-box}
+body.shell>#mo{grid-column:3}
+body.shell #m>.prts{display:none}
+.rl-logo{width:40px;height:40px;border-radius:12px;background:var(--ac);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;margin-bottom:12px;overflow:hidden;flex:none}.rl-logo img{width:100%;height:100%;object-fit:cover}
+#rl-nav,.rl-foot{display:flex;flex-direction:column;gap:2px;width:100%;align-items:center}.rl-foot{margin-top:auto;padding-top:8px}
+#rail a{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 1px;border-radius:12px;color:var(--mu);font-size:9.5px;letter-spacing:-.01em;font-weight:600;width:72px;box-sizing:border-box;text-decoration:none;position:relative;line-height:1.1;text-align:center;overflow:hidden;transition:.15s}
+#rail a svg{width:20px;height:20px;flex:none}#rail a:hover{background:color-mix(in srgb,var(--tx) 8%,transparent);color:var(--tx)}#rail a.on{background:var(--ac);color:#fff}
+#rail a .bd{position:absolute;top:2px;right:3px;margin:0}
+.rl-av{width:34px;height:34px;border-radius:50%;background:var(--ac);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:12px;margin-top:6px;flex:none}
+.sn-h{font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mu);font-weight:700;padding:2px 12px 10px}
+.sn-g{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mu);font-weight:600;padding:12px 12px 4px;opacity:.9}
+.sn-c{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mu);font-weight:700;padding:10px 12px 2px;opacity:.7}
+#sn-l{display:flex;flex-direction:column;gap:2px}
+#sn-l a{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;border-radius:9px;color:var(--tx);opacity:.78;font-weight:500;text-decoration:none;font-size:13.5px;transition:.15s}
+#sn-l a:hover{opacity:1;background:color-mix(in srgb,var(--tx) 8%,transparent)}#sn-l a.on{opacity:1;background:var(--card);font-weight:600;box-shadow:inset 0 0 0 1px var(--bd),var(--sh)}
+#sn-l a .bd{margin:0}.sn-f{margin-top:auto;padding-top:12px}.sn-f .btn{width:100%}
+.va{display:flex;flex-wrap:wrap;background:var(--card);border:1px solid var(--bd);border-radius:16px;overflow:hidden;box-shadow:var(--sh)}
+.va-l{flex:0 0 240px;min-width:200px;border-right:1px solid var(--bd);padding:12px 0;display:flex;flex-direction:column}
+.va-u{display:block;padding:11px 14px;border-bottom:1px solid var(--bd);color:var(--tx);text-decoration:none}.va-u:hover{background:var(--bg)}.va-u.on{background:color-mix(in srgb,var(--ac) 14%,transparent);box-shadow:inset 3px 0 0 var(--ac)}
+.va-f{flex:1 1 280px;min-width:0;padding:20px 22px;border-right:1px solid var(--bd);display:flex;flex-direction:column;gap:10px}
+.va-f label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;color:var(--mu)}.va-f input,.va-f select,.va-f textarea{max-width:none;width:100%;height:auto}.va-f textarea{height:60px}
+.va-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.va-k{flex-direction:row!important;align-items:center;color:var(--tx)!important;font-weight:500!important}.va-k input{width:auto!important}
+.va-p{flex:1.2 1 300px;min-width:0;padding:20px 22px;background:var(--bg)}
+.va-doc{background:#fff;color:#1c1917;border-radius:8px;padding:34px 36px;font:12.5px/1.55 Georgia,'Times New Roman',serif;white-space:pre-wrap;box-shadow:0 1px 3px #0003;min-height:400px;overflow-wrap:anywhere}
+.va-doc b{font-size:15px}.va-doc mark{background:#dbeafe;color:#1e3a8a;padding:0 3px;border-radius:3px}
+.thl .btn{display:flex;align-items:center;gap:8px}.thl .btn.on{border-color:var(--ac);box-shadow:0 0 0 2px color-mix(in srgb,var(--ac) 30%,transparent)}
+.thl i{width:34px;height:24px;border:1px solid;border-radius:6px;position:relative;overflow:hidden;display:inline-block;flex:none}.thl i u{position:absolute;left:0;top:0;bottom:0;width:8px}.thl i b{position:absolute;right:4px;bottom:4px;width:10px;height:10px;border-radius:50%}
+@media(max-width:760px){body.shell{display:block;padding-bottom:66px}body.shell>#rail{position:fixed;left:0;right:0;bottom:0;top:auto;height:64px;flex-direction:row;padding:4px 6px;border-right:0;border-top:1px solid var(--bd);overflow:auto hidden}#rail .rl-logo,#rail .rl-foot{display:none}#rl-nav{flex-direction:row;width:auto}#rail a{width:64px;padding:6px 1px;flex:none;font-size:9px}
+ body.shell>#sn{position:static;height:auto;flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--bd);padding:8px 10px;gap:4px}#sn .sn-h,#sn .sn-g,#sn .sn-c,#sn .sn-f{display:none}#sn-l{flex-direction:row}#sn-l a{white-space:nowrap}
+ body.shell>header>.gear{display:inline-flex!important}body.shell>main{padding:16px 12px 40px}.va-l{flex-basis:100%;border-right:0;border-bottom:1px solid var(--bd)}.va-f{border-right:0}}
+@media print{#rail,#sn{display:none!important}body.shell{display:block}}
+</style>`);
+
+/* ---------- Bereich „Verträge“: Anruf-Assistent, Entwürfe, Mietverträge, Enden bald ---------- */
+TT.unshift('Verträge');
+NAV.unshift(['Verträge',['Verträge'],'Verträge auf Zuruf: Jemand ruft an, du wählst die freie Einheit – und der Mietvertrag entsteht als Entwurf. Dazu Entwürfe, laufende Verträge und Fristen.']);
+SU['Verträge']=['Anruf-Assistent','Entwürfe','Mietverträge','Enden bald'];
+NP['Verträge']=['Verträge',NAV[0][2]];
+XV['Verträge']=s=>s=='Entwürfe'?vaEntw():s=='Mietverträge'?mvView():s=='Enden bald'?vaEnd():vaView();
+S.va=S.va||{};
+function vaNew(){S.va={};S.t='Verträge';S.s['Verträge']='Anruf-Assistent';S.set=false;S.o=null;R()}
+/* freie und bald freie Einheiten der Mietobjekte, mit letzter Miete als Vorbelegung */
+function vaUnits(){const t=td(),out=[];nvUnits().forEach(u=>{const m=nvMvAkt(u.obj,u.einh,t),hist=L('mv').filter(x=>x.obj==u.obj&&nm(x.einh)==nm(u.einh)).sort((a,b)=>(b.beginn||'')>(a.beginn||'')?1:-1),last=hist[0];let st='frei',ab='';
+ if(m){if(bkaOk(m.ende)&&dl(m.ende)<=120){st='bald';ab=ad(m.ende,1)}else return}
+ if(hist.some(x=>x.beginn>t&&x.mieter&&(!bkaOk(x.ende)||x.ende>=x.beginn)))return; /* schon neu vergeben (Vertrag beginnt erst noch) */
+ const ins=L('inserate').find(i=>i.obj==u.obj&&nm(i.einh)==nm(u.einh)&&i.st!='Vermietet');
+ out.push({obj:u.obj,einh:u.einh,fl:u.fl,st,ab,mieter:m?m.mieter:'',seit:!m&&last&&bkaOk(last.ende)?last.ende:'',miete:fnum(ins&&ins.miete)||fnum(last&&last.miete),nk:fnum(last&&last.nk),ins:!!ins})});
+ return out.sort((a,b)=>a.st==b.st?(a.obj+a.einh).localeCompare(b.obj+b.einh):a.st=='frei'?-1:1)}
+function vaPick(obj,einh){const u=vaUnits().find(x=>x.obj==obj&&nm(x.einh)==nm(einh)),v=S.va;v.obj=obj;v.einh=einh;if(u){if(!v.miete)v.miete=u.miete||'';if(!v.nk)v.nk=u.nk||'';if(!v.kautM)v.kaution=u.miete?r2(3*u.miete):'';if(!v.ab)v.ab=u.ab||ad(td(),30)}R()}
+function vaSet(k,val){const v=S.va;v[k]=val;if(k=='kaution')v.kautM=1;if(k=='miete'&&!v.kautM){v.kaution=fnum(val)?r2(3*fnum(val)):'';const e=$('va_kaut');if(e)e.value=v.kaution}const p=$('va_prev');if(p)p.innerHTML=vaDoc()}
+function vaKl(k,on){const v=S.va;v.kl=v.kl||{};v.kl[k]=!!on;const p=$('va_prev');if(p)p.innerHTML=vaDoc()}
+/* Vertragstext aus der Vorlage „Mietvertrag (Entwurf)“ mit den Angaben des Assistenten */
+function vaText(){const v=S.va,o=L('objekte').find(x=>x.name==v.obj)||{},mi=fnum(v.miete),nk=fnum(v.nk),kl=v.kl||{},art=kl.staffel?'Staffelmiete':kl.index?'Indexmiete':'Normal';
+ const k7=[];if(kl.klein)k7.push('Kleinreparaturen: Der Mieter trägt die Kosten kleiner Instandhaltungen an Teilen, die seinem häufigen Zugriff unterliegen, bis [120 €] je Einzelfall und höchstens [8 % der Jahreskaltmiete] im Jahr.');
+ if(kl.schoen)k7.push('Schönheitsreparaturen: [Nur wirksam, wenn die Wohnung renoviert übergeben wird und keine starren Fristen vereinbart sind – Klausel vor Verwendung prüfen.]');
+ k7.push(kl.tier?'Tierhaltung: Kleintiere sind erlaubt. Andere Tiere nur mit Zustimmung des Vermieters, die nicht ohne sachlichen Grund verweigert wird.':'Tierhaltung: Kleintiere sind erlaubt; andere Tiere nur mit Zustimmung des Vermieters.');
+ k7.push('Untervermietung: nur mit Erlaubnis des Vermieters (§ 540 BGB).');
+ let t=fillT(getVl('Mietvertrag (Entwurf)'),bv({Vermieter:(o.eig||'').trim()||'[Vermieter]',Name:v.name||'[Name]',Objekt:v.obj||'[Objekt]',Einheit:v.einh||'[Einheit]',Beginn:bkaOk(v.ab)?dt(v.ab):'[Beginn]',Ende:'',Miete:mi?eur(mi):'[Miete]',Nebenkosten:nk?eur(nk):'[Nebenkosten]',Warmmiete:mi||nk?eur(mi+nk):'[Gesamtmiete]',Mietart:art,Kaution:fnum(v.kaution)?eur(v.kaution):'[Betrag]'}));
+ if(v.bes)t=t.replace('[bitte ergänzen]',v.bes);
+ t=t.replace(/\[Regelungen nach aktuellem Stand[^\]]*\]/,k7.join('\n'));
+ if(o.iban)t=t.replace('[IBAN Objektkonto]',o.iban);
+ const a=v.art||'Wohnung';if(a!='Wohnung')t=t.replace('WOHNRAUMMIETVERTRAG','MIETVERTRAG '+a.toUpperCase()).replace('Wohnraummietvertrag','Mietvertrag '+a).replace('Vermietet wird die Wohnung','Vermietet wird '+(a=='Gewerbe'?'die Gewerbeeinheit':'der Stellplatz'));
+ return t}
+/* Vorschau als Dokument: Überschriften fett, ausgefüllte Werte markiert */
+function vaDoc(){const v=S.va,t=vaText();let h=esc(t).split('\n').map(l=>/^(§ \d+|WOHNRAUMMIETVERTRAG|MIETVERTRAG|Betreff:)/.test(l)?'<b>'+l+'</b>':l).join('\n');
+ [v.name,v.obj,v.einh,fnum(v.miete)?eur(v.miete):'',fnum(v.nk)?eur(v.nk):'',bkaOk(v.ab)?dt(v.ab):'',fnum(v.kaution)?eur(v.kaution):'',v.bes].filter(x=>x&&String(x).length>1).forEach(x=>{const e=esc(String(x));h=h.split(e).join('<mark>'+e+'</mark>')});
+ return `<div class="va-doc">${h}</div>`}
+function vaView(){const v=S.va,U=vaUnits(),sel=U.find(u=>u.obj==v.obj&&nm(u.einh)==nm(v.einh)),kl=v.kl||{};
+ const list=U.length?U.map(u=>`<a href="#" class="va-u ${sel===u?'on':''}" onclick="vaPick(${KQ8(u.obj)},${KQ8(u.einh)});return false"><div class="f" style="justify-content:space-between;margin:0;gap:6px"><b>${esc(u.obj)} · ${esc(u.einh)}</b><span>${u.miete?eur(u.miete):''}</span></div><div class="mu" style="font-size:12.5px">${u.fl?u.fl+' m² · ':''}${u.st=='bald'?'frei ab '+dt(u.ab)+' ('+esc(u.mieter)+')':u.seit?'frei seit '+dt(ad(u.seit,1)):'frei'}${u.ins?' · inseriert':''}</div></a>`).join(''):'<p class="mu" style="padding:0 14px">Keine freie Einheit. Einheiten legst du im Objekt unter „Verteilerschlüssel“ an; eine Einheit gilt als frei, wenn kein Mietvertrag läuft oder er in den nächsten 120 Tagen endet.</p>';
+ const inp=(k,l,t,x,id)=>`<label>${l}<input ${id?`id="${id}"`:''} type="${t||'text'}" value="${esc(v[k]||'')}" oninput="vaSet('${k}',this.value)" ${x||''}></label>`;
+ const chk=(k,l)=>`<label class="va-k"><input type="checkbox" ${kl[k]?'checked':''} onchange="vaKl('${k}',this.checked)">${l}</label>`;
+ return `<div class="va"><div class="va-l"><div class="sn-h" style="padding-top:4px">Freie Einheiten</div>${list}</div>
+ <div class="va-f">${sel?`<h3 style="margin:0">Mietvertrag ${esc(v.art||'Wohnung')}</h3><div class="mu" style="font-size:12.5px;margin-bottom:4px">${esc(v.obj)}, ${esc(v.einh)} · Vorlage „Mietvertrag (Entwurf)“</div>`:'<h3 style="margin:0">Jemand ruft an</h3><div class="mu" style="font-size:12.5px;margin-bottom:4px">Links die Einheit anklicken – Miete, Nebenkosten und Kaution füllen sich aus der Einheit.</div>'}
+ ${inp('name','Name (alle Mieter)')}<div class="va-2">${inp('tel','Telefon','tel')}${inp('mail','E-Mail','email')}</div>
+ <div class="va-2"><label>Vertragsart<select onchange="vaSet('art',this.value)">${['Wohnung','Gewerbe','Stellplatz / Garage'].map(x=>`<option ${x==(v.art||'Wohnung')?'selected':''}>${x}</option>`).join('')}</select></label>${inp('ab','Mietbeginn','date')}</div>
+ <div class="va-2">${inp('miete','Kaltmiete €','number','step="0.01"')}${inp('nk','NK-Vorauszahlung €','number','step="0.01"')}</div>
+ ${inp('kaution','Kaution € (höchstens 3 Kaltmieten, § 551 BGB)','number','step="0.01"','va_kaut')}
+ <div class="mu" style="font-size:12.5px;font-weight:600">Klauseln</div><div class="va-2">${chk('klein','Kleinreparaturen')}${chk('schoen','Schönheitsreparaturen')}${chk('staffel','Staffelmiete')}${chk('index','Indexmiete')}${chk('tier','Tierhaltung erlaubt')}</div>
+ <label>Besondere Vereinbarungen (mitvermietete Räume, Einbauküche, Stellplatz …)<textarea oninput="vaSet('bes',this.value)">${esc(v.bes||'')}</textarea></label>
+ <p id="va_msg" class="w" style="margin:0"></p>
+ <div class="f" style="margin:0"><button class="btn p" onclick="vaSave()">Entwurf speichern</button><button class="btn" onclick="vaPrint()">Drucken / PDF</button><button class="btn" onclick="vaKette()">Als Neuvermietungs-Kette</button></div>
+ <p class="mu" style="font-size:12.5px;margin:0">Der Entwurf landet mit Mietvertrag und Mieter in der Mieterakte (Büro › Schreiben) und wartet auf Freigabe. Vorlage vor der ersten Verwendung rechtlich prüfen lassen.</p></div>
+ <div class="va-p"><div class="mu" style="font-size:12.5px;font-weight:600;margin-bottom:8px">Vorschau – füllt sich beim Tippen</div><div id="va_prev">${vaDoc()}</div></div></div>`}
+function vaSave(){const v=S.va,msg=t=>{const e=$('va_msg');if(e)e.textContent=t;return null};if(!v.obj||!v.einh)return msg('Bitte links eine Einheit wählen.');const name=String(v.name||'').trim();if(!name)return msg('Bitte den Namen eintragen.');if(!bkaOk(v.ab))return msg('Bitte den Mietbeginn eintragen.');
+ const mi=fnum(v.miete),k=fnum(v.kaution);if(k&&mi&&k>3*mi+0.005)return msg('Die Kaution ist höher als drei Monatskaltmieten (§ 551 Abs. 1 BGB).');
+ const akt=nvMvAkt(v.obj,v.einh,v.ab);if(akt&&nm(akt.mieter)!=nm(name))return msg('Am '+dD(v.ab)+' läuft noch der Mietvertrag mit '+akt.mieter+'. Trage dort zuerst das Mietende ein.');
+ const fut=L('mv').find(x=>x.obj==v.obj&&nm(x.einh)==nm(v.einh)&&x.id!=v.mv&&nm(x.mieter)!=nm(name)&&x.beginn>v.ab&&(!bkaOk(x.ende)||x.ende>=x.beginn));if(fut)return msg('Für diese Einheit ist ab '+dD(fut.beginn)+' schon ein Mietvertrag mit '+fut.mieter+' angelegt.');
+ const kl=v.kl||{},ma=kl.staffel?'Staffelmiete':kl.index?'Indexmiete':'Normal';let m=v.mv&&L('mv').find(x=>x.id==v.mv);if(!m&&akt&&nm(akt.mieter)==nm(name))m=akt;
+ if(!m){m={id:uid(),obj:v.obj,einh:v.einh,mieter:name,beginn:v.ab,miete:String(mi||''),nk:String(fnum(v.nk)||''),kaution:String(k||''),mietart:ma};L('mv').push(m);v.mv=m.id}else Object.assign(m,{mieter:name,beginn:v.ab,miete:String(mi||''),nk:String(fnum(v.nk)||''),kaution:String(k||''),mietart:ma});
+ let z=ktZ(v.obj,v.einh,name);if(!z){z={id:uid(),name,rolle:'Mieter',obj:v.obj,einh:v.einh,mail:v.mail||'',tel:v.tel||''};L('zugaenge').push(z)}else{if(v.mail)z.mail=v.mail;if(v.tel)z.tel=v.tel}
+ let d=L('doks').find(x=>x.ref=='va|'+m.id&&x.st=='entwurf');if(d){d.text=vaText();d.titel=dkTitel(d.text,d.titel)}else{d=dkMake({key:'p:'+z.id,art:'Vertrag',quelle:'Anruf-Assistent',text:vaText(),fb:'Mietvertrag '+name+' – '+v.obj+' '+v.einh});d.ref='va|'+m.id}
+ sv();plToast('Entwurf gespeichert: Mietvertrag, Mieter und Schreiben in der Mieterakte angelegt.');S.va={};S.s['Verträge']='Entwürfe';R();return d}
+function vaPrint(){const v=S.va;if(!v.obj)return;plPrint('Mietvertrag – '+(v.name||v.obj),`<div style="white-space:pre-wrap;font-family:Georgia,serif">${esc(vaText())}</div>`)}
+function vaKette(){const v=S.va;if(!v.obj||!v.einh){const e=$('va_msg');if(e)e.textContent='Bitte links eine Einheit wählen.';return}nvNew({obj:v.obj,einh:v.einh,ab:v.ab,miete:v.miete,nk:v.nk,kaution:v.kaution})}
+const vaTr=c=>`<tr>${c.map(x=>`<td>${x}</td>`).join('')}</tr>`;
+function vaEntw(){const l=L('doks').filter(d=>d.art=='Vertrag'&&d.st!='versendet').sort((a,b)=>(b.datum||'')>(a.datum||'')?1:-1);
+ return `<div class="card"><h3>Vertragsentwürfe</h3>${l.length?tbl(['Datum','Vertrag','Für','Quelle','Status',''],l.map(d=>vaTr([dt(d.datum),esc(d.titel),esc(d.zn||'Allgemein'),esc(d.quelle||''),esc(d.st),`<button class="btn" onclick="dkOpen('${d.id}')">Öffnen</button>`]))):'<p class="mu">Keine Entwürfe. Im Anruf-Assistenten entsteht aus einer freien Einheit der erste.</p>'}</div>`}
+function vaEnd(){const t=td(),mv=L('mv').filter(m=>bkaOk(m.ende)&&m.ende>=t&&dl(m.ende)<=180).sort((a,b)=>a.ende<b.ende?-1:1),vz=(typeof VZ=='function'?VZ():[]).filter(v=>bkaOk(v.bis)&&dl(v.bis)>=0&&dl(v.bis)<=183).sort((a,b)=>a.bis<b.bis?-1:1);
+ return `<div class="card"><h3>Mietverträge, die in 6 Monaten enden</h3>${mv.length?tbl(['Mietende','Mieter','Objekt','Einheit','Kaltmiete','Nächster Schritt'],mv.map(m=>vaTr([dt(m.ende),esc(m.mieter),esc(m.obj),esc(m.einh),eur(m.miete),'Übergabe planen, Einheit neu vermieten']))):'<p class="mu">Keine.</p>'}</div><div class="card"><h3>Verwalterverträge, die in 6 Monaten enden</h3>${vz.length?tbl(['Ende','Objekt','Eigentümer','Nächster Schritt'],vz.map(v=>vaTr([dt(v.bis),esc(v.obj||''),esc(v.eig||''),'Verlängerung ansprechen (Firma › Verwaltungsverträge)']))):'<p class="mu">Keine.</p>'}</div>`}
+/* Markierung in der Leiste: Entwürfe, die auf Freigabe warten */
+{const _bdV=bdg;bdg=function(){const r=_bdV.apply(this,arguments);let n=0;try{n=L('doks').filter(d=>d.art=='Vertrag'&&d.st=='entwurf').length}catch(e){}if(n){r.B['Verträge']=(r.B['Verträge']||0)+n;r.SB['Verträge|Entwürfe']=n}return r}}
+/* Start auf „Verträge“ statt „Tickets“; Leiste und Untermenü nach jeder Darstellung nachziehen */
+if(S.t=='Tickets'&&shellOn())S.t='Verträge';
+{const _Rsh=R;R=function(){_Rsh.apply(this,arguments);try{shellRender()}catch(e){console.warn('Leiste: '+(e&&e.message||e))}}}
+Object.assign(SCH,{'Verträge':'Verträge: Anruf-Assistent macht aus einer freien Einheit den Mietvertragsentwurf; Entwürfe, Mietverträge, Enden bald.'});
+/* ===================== ENDE DESIGN C2 ===================== */
 
 if(!D.seed1){D.seed1=1;L('objekte').push({id:uid(),name:'Musterstraße 1',art:'WEG',eig:'WEG Musterstraße 1'});['Max Mustermann','Max Musterfrau'].forEach(n=>L('zugaenge').push({id:uid(),name:n,rolle:'Eigentümer',obj:'Musterstraße 1'}));sv()}
 R();

@@ -351,6 +351,27 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   const ck8 = ev('cockpit()');
   ok(dq3.length === dq1.length - 1 && new RegExp('<b[^>]*>' + dq3.length + '</b> Stammdaten unvollständig').test(ck8) && /Erika Beispiel“ \(Haus A\) ohne Kontakt/.test(ev('settings()')), 'X8 Datenqualität: Zustand wiederhergestellt; Cockpit-Kachel zählt, Einstellungen zeigen die Liste', { n1: dq1.length, n3: dq3.length, ck: ck8.slice(ck8.indexOf('Stammdaten') - 60, ck8.indexOf('Stammdaten') + 30) });
 
+  /* 16. Design C2: Farbschemata, Leiste links, Startseite „Verträge“ mit Anruf-Assistent */
+  ok(ev("Object.keys(THEMES).join()") === 'dunkel,nacht,hell,warm,gruen,sw' && ev("THEMES.dunkel.dark&&!THEMES.hell.dark&&Object.values(THEMES).every(t=>t.n&&t.bg&&t.card&&t.tx&&t.mu&&t.bd&&t.ac&&t.rail&&t.sub)") && ev("thCur()") === 'dunkel', 'D1 Sechs Farbschemata, Standard „Dunkel“, jedes vollständig');
+  ok(ev("thSet('hell');thCur()") === 'hell' && ev("!THEMES[thCur()].dark") === true && ev("thSet('dunkel');!!THEMES[thCur()].dark") === true && /Darstellung/.test(ev('thCard()')) && /Schwarz-weiß/.test(ev('thCard()')) && /Darstellung/.test(ev('settings()')), 'D1 Schema wechseln wirkt sofort und steht in den Einstellungen');
+  ok(ev("TT[0]") === 'Verträge' && ev("NAV[0][0]") === 'Verträge' && ev("SU['Verträge'].join()") === 'Anruf-Assistent,Entwürfe,Mietverträge,Enden bald' && ev("typeof XV['Verträge']=='function'&&!!NP['Verträge']&&!!SCH['Verträge']&&navAll()[0].n=='Verträge'"), 'D2 Bereich „Verträge“ steht ganz oben (Startseite im Browser)');
+  const sn = ev("snHtml(navOf('Verträge'),{'Verträge|Entwürfe':2},{})"), sn2 = ev("snHtml(navAll().find(a=>a.p.length>1),{},{})");
+  ok(/Anruf-Assistent/.test(sn) && /Enden bald/.test(sn) && /class="bd"[^>]*>2</.test(sn) && /class="sn-g"/.test(sn2), 'D2 Untermenü zeigt Unterpunkte mit Markierung; Gruppen mit mehreren Teilen zeigen deren Namen', sn.slice(0, 200));
+  const vu = ev("vaUnits()");
+  ok(vu.length >= 1 && vu.every(u => u.obj === 'Haus A') && !vu.some(u => u.st === 'frei' && (u.einh === 'W1' || u.einh === 'W2')) && vu.every(u => u.st === 'frei' || u.st === 'bald'), 'D3 Freie Einheiten: vermietete fehlen, bald endende stehen als „bald“ drin', vu);
+  ev("L('einheiten').push({id:'eC2',obj:'Haus A',einh:'W9',flaeche:'55'})");
+  ok(ev("vaUnits().some(u=>u.einh=='W9')") && ev("vaNew();vaPick('Haus A','W9');S.va.obj=='Haus A'&&S.va.einh=='W9'&&!!S.va.ab"), 'D3 Neue Einheit ist frei; Auswahl setzt Objekt, Einheit und Mietbeginn');
+  ev("vaSet('name','Klara Test');vaSet('tel','0151 1');vaSet('miete','500');vaSet('nk','120');vaKl('klein',true);vaSet('bes','Kellerraum 3')");
+  const vt = ev('vaText()');
+  ok(ev("S.va.kaution") === 1500 && /Klara Test/.test(vt) && /W9/.test(vt) && /500,00 €/.test(vt) && /620,00 €/.test(vt) && /1\.500,00 €/.test(vt) && /Kleinreparaturen/.test(vt) && /Kellerraum 3/.test(vt) && !/\[bitte ergänzen\]/.test(vt) && /<mark>/.test(ev('vaDoc()')), 'D3 Vertragstext: Kaution 3 Kaltmieten, Warmmiete, Klausel, Vereinbarung eingesetzt; Vorschau markiert Werte', { k: ev('S.va.kaution'), t: vt.slice(0, 160) });
+  ok(/Mietvertrag Wohnung/.test(ev('vaView()')) && /W9/.test(ev('vaView()')) && /Entwurf speichern/.test(ev('vaView()')) && /id="va_prev"/.test(ev('vaView()')), 'D3 Ansicht: Einheitenliste, Formular, Vorschau');
+  const nMv = ev("L('mv').length"), nZ = ev("L('zugaenge').length"), nDk = ev("L('doks').length");
+  ev('vaSave()');
+  const mvC2 = ev("L('mv').find(m=>m.mieter=='Klara Test')"), zC2 = ev("L('zugaenge').find(z=>z.name=='Klara Test')"), dkC2 = ev("L('doks').find(d=>d.quelle=='Anruf-Assistent')");
+  ok(mvC2 && mvC2.obj === 'Haus A' && mvC2.einh === 'W9' && mvC2.miete === '500' && mvC2.nk === '120' && +mvC2.kaution === 1500 && zC2 && zC2.tel === '0151 1' && zC2.rolle === 'Mieter' && dkC2 && dkC2.art === 'Vertrag' && dkC2.st === 'entwurf' && dkC2.ref === 'va|' + mvC2.id && ev("L('mv').length") === nMv + 1 && ev("L('zugaenge').length") === nZ + 1 && ev("L('doks').length") === nDk + 1, 'D3 Entwurf speichern: Mietvertrag, Person und Schreiben in der Mieterakte, Einheit nicht mehr frei', { mv: mvC2, z: zC2 && { tel: zC2.tel, rolle: zC2.rolle }, dk: dkC2 && { st: dkC2.st, ref: dkC2.ref } });
+  ok(!ev("vaUnits().some(u=>u.einh=='W9')") && ev("S.s['Verträge']") === 'Entwürfe' && /Klara Test/.test(ev('vaEntw()')) && /<tr><td>/.test(ev('vaEntw()')) && ev("bdg().SB['Verträge|Entwürfe']") >= 1 && /Mietverträge, die in 6 Monaten enden/.test(ev('vaEnd()')), 'D3 Danach: Einheit vergeben, Entwürfe-Liste zeigt den Vertrag, Markierung in der Leiste, „Enden bald“ rendert');
+  ok(ev("vaNew();vaSave()") === null && ev("vaSet('name','Klara Test');vaSave()") === null && ev("S.va.obj='Haus A';S.va.einh='W9';S.va.ab=L('mv').find(m=>m.mieter=='Klara Test').beginn;vaSet('miete','520');!!vaSave()") && ev("L('mv').filter(m=>m.mieter=='Klara Test').length") === 1 && ev("L('mv').find(m=>m.mieter=='Klara Test').miete") === '520' && ev("L('doks').filter(d=>d.quelle=='Anruf-Assistent').length") === 1 && ev("S.va.name='Fremde Person';S.va.obj='Haus A';S.va.einh='W9';S.va.ab=td();vaSave()") === null, 'D3 Ohne Einheit oder Name keine Speicherung; derselbe Mieter aktualisiert den Vertrag statt ihn zu verdoppeln; fremder Name auf vergebener Einheit wird abgelehnt');
+
   ok(errors.length === 0, 'Keine Fehler in der Konsole', errors.slice(0, 5));
   timers.forEach(h => clearTimeout(h));
   done();
