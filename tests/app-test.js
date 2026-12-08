@@ -339,6 +339,18 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   ok(ev(`L('doks').some(d=>d.ref=='eb|Haus A|${prevM}'&&d.st=='entwurf')`) && hasN('eb|' + prevM) && ev('ebRun()') === 0 && ev(`L('doks').filter(d=>d.ref=='eb|Haus A|${prevM}').length`) === 1, 'X7 Automatik: Bericht des Vormonats für das Mietobjekt als Entwurf, Ticket „prüfen und versenden“, kein zweiter Lauf', { prevM, refs: ev("L('doks').filter(d=>d.quelle=='Eigentümerbericht').map(d=>d.ref)") });
   ok(ev("S.ebO='Haus A';S.ebM='" + Y + "-03';S.ebQ=false;ebView()").includes('Eigentümerbericht März') && /Schreiben öffnen/.test(ev('ebView()')) && ev('typeof XV.EbV=="function"&&typeof XV.NkhV=="function"&&GR["Büro"].some(x=>x[1]=="EbV")&&!GR.Zahlungen&&SU.Zahlungen.indexOf("Ratenzahlung")==SU.Zahlungen.indexOf("Mahnwesen")+1&&/Ratenzahlung vereinbaren/.test(XV.Zahlungen("Ratenzahlung"))&&GR.Abrechnung.some(x=>x[1]=="NkhV")'), 'X7 Ansicht rendert; neue Seiten eingehängt');
 
+  /* 15. Datenqualität für die Automatiken */
+  const dq1 = ev('dqX()');
+  ok(dq1.some(x => /Mieter „Erika Beispiel“.*ohne Kontakt/.test(x)) && dq1.some(x => /Eigentümer „Erwin.*ohne Anschrift/.test(x)) && !dq1.some(x => /Max Muster/.test(x)) && !dq1.some(x => /ohne Kennung|ohne Wohnfläche|Eskalation/.test(x)), 'X8 Datenqualität: Mieterin ohne Kontakt und Eigentümer ohne Anschrift gemeldet; id, Fläche und Admin in Ordnung', dq1);
+  ev("const _o=L('objekte').find(o=>o.name=='Haus A');_o.radr='Weg 1\\n12345 Ort';_o._id=_o.id;delete _o.id;L('einheiten').find(e=>e.id=='e1').flaeche=0;L('mv').find(m=>m.id=='m1').nk=0;D._admin=D.admin;D.admin=''");
+  const dq2 = ev('dqX()');
+  ok(!dq2.some(x => /ohne Anschrift/.test(x)) && dq2.some(x => /Objekt „Haus A“ ohne Kennung/.test(x)) && dq2.some(x => /Einheit Haus A \/ W1 ohne Wohnfläche/.test(x)) && dq2.some(x => /Max Muster.*ohne NK-Vorauszahlung/.test(x)) && dq2.some(x => /Eskalation/.test(x)), 'X8 Datenqualität: Anschrift behebt Meldung; fehlende id, Fläche, Vorauszahlung und Admin werden gemeldet', dq2);
+  ok(ev("L('ma').push({id:'maAdm',name:'Chef Admin',adm:true});eskEmpf()") === 'Chef Admin' && ev("L('ma').pop();eskEmpf()") === '', 'X8 Eskalationsempfänger: ohne lokalen Admin zählt der Mitarbeiter mit Admin-Recht (Login-Betrieb)');
+  ev("const _o2=L('objekte').find(o=>o.name=='Haus A');_o2.id=_o2._id;delete _o2._id;L('einheiten').find(e=>e.id=='e1').flaeche=60;L('mv').find(m=>m.id=='m1').nk=150;D.admin=D._admin;delete D._admin");
+  const dq3 = ev('dqX()');
+  const ck8 = ev('cockpit()');
+  ok(dq3.length === dq1.length - 1 && new RegExp('<b[^>]*>' + dq3.length + '</b> Stammdaten unvollständig').test(ck8) && /Erika Beispiel“ \(Haus A\) ohne Kontakt/.test(ev('settings()')), 'X8 Datenqualität: Zustand wiederhergestellt; Cockpit-Kachel zählt, Einstellungen zeigen die Liste', { n1: dq1.length, n3: dq3.length, ck: ck8.slice(ck8.indexOf('Stammdaten') - 60, ck8.indexOf('Stammdaten') + 30) });
+
   ok(errors.length === 0, 'Keine Fehler in der Konsole', errors.slice(0, 5));
   timers.forEach(h => clearTimeout(h));
   done();
