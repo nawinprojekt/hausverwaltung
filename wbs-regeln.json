@@ -1,0 +1,381 @@
+{
+  "format": "hausverwaltung-wbs-regeln",
+  "version": 1,
+  "stand": "2026-12-16",
+  "hinweis": "Startwerte aus den Bekanntmachungen der Länder (Stand 2025/2026). Alle Grenzen sind anrechenbares Jahreseinkommen des Haushalts, nicht Brutto.",
+  "felder": {
+    "n": "Name der Stufe",
+    "p1": "Grenze 1 Person",
+    "p2": "Grenze 2 Personen",
+    "w": "je weitere Person",
+    "k": "je Kind zusätzlich"
+  },
+  "laender": {
+    "BW": {
+      "name": "Baden-Württemberg",
+      "stand": "12/2025",
+      "quelle": "Ministerium für Landesentwicklung und Wohnen BW, Bekanntmachung der Einkommensgrenzen (§ 10 LWoFG)",
+      "hinweis": "Ein einheitlicher Wohnberechtigungsschein ohne Stufen. Grenze = Bezugsgröße 71.000 € abzüglich 15 % für geförderte Mietwohnungen; Kinder erhöhen die Grenze nicht.",
+      "stufen": [
+        {
+          "n": "WBS",
+          "p1": 60350,
+          "p2": 60350,
+          "w": 9000,
+          "k": 0
+        }
+      ]
+    },
+    "BY": {
+      "name": "Bayern",
+      "stand": "2025",
+      "quelle": "Art. 11 BayWoFG, Art. 4 BayWoBindG; Tabellen der Wohnungsämter (z. B. Landratsamt Starnberg)",
+      "hinweis": "Drei Einkommensstufen. Stufe I entspricht der klassischen Sozialwohnung; welche Stufe eine Wohnung voraussetzt, steht in der Förderzusage (EOF).",
+      "stufen": [
+        {
+          "n": "Stufe I",
+          "p1": 17500,
+          "p2": 27500,
+          "w": 5000,
+          "k": 1300
+        },
+        {
+          "n": "Stufe II",
+          "p1": 22900,
+          "p2": 35350,
+          "w": 7850,
+          "k": 2250
+        },
+        {
+          "n": "Stufe III",
+          "p1": 28300,
+          "p2": 43200,
+          "w": 10700,
+          "k": 3200
+        }
+      ]
+    },
+    "BE": {
+      "name": "Berlin",
+      "stand": "2025",
+      "quelle": "§ 9 WoFG; Berliner Wohnungsämter (WBS 100 bis 220)",
+      "hinweis": "Die Zahl sagt, wie weit das Einkommen über der Bundesgrenze (§ 9 WoFG) liegen darf. Die meisten Sozialwohnungen verlangen WBS 100 oder 140, Neubau aus neueren Programmen WBS 160 bis 220.",
+      "stufen": [
+        {
+          "n": "WBS 100",
+          "p1": 12000,
+          "p2": 18000,
+          "w": 4100,
+          "k": 500
+        },
+        {
+          "n": "WBS 140",
+          "p1": 16800,
+          "p2": 25200,
+          "w": 5740,
+          "k": 700
+        },
+        {
+          "n": "WBS 160",
+          "p1": 19200,
+          "p2": 28800,
+          "w": 6560,
+          "k": 800
+        },
+        {
+          "n": "WBS 180",
+          "p1": 21600,
+          "p2": 32400,
+          "w": 7380,
+          "k": 900
+        },
+        {
+          "n": "WBS 220",
+          "p1": 26400,
+          "p2": 39600,
+          "w": 9020,
+          "k": 1100
+        }
+      ]
+    },
+    "BB": {
+      "name": "Brandenburg",
+      "stand": "2024",
+      "quelle": "BbgWoFG; Wohnungsämter der Landkreise",
+      "hinweis": "Startwert aus öffentlichen Übersichten, beim zuständigen Wohnungsamt bestätigen. Einzelne Förderprogramme erlauben bis 40 % über der Bundesgrenze.",
+      "stufen": [
+        {
+          "n": "WBS",
+          "p1": 18500,
+          "p2": 26000,
+          "w": 5800,
+          "k": 2000
+        }
+      ]
+    },
+    "HB": {
+      "name": "Bremen",
+      "stand": "10/2026",
+      "quelle": "Senatorin für Bau, Mobilität und Stadtentwicklung; BremWoFG",
+      "hinweis": "Im Oktober 2026 erstmals seit 15 Jahren angehoben. Zuschläge je Person aus dem Verhältnis zur Bundesgrenze abgeleitet, bitte prüfen. Für Neubau gilt je Förderweg eine höhere Grenze (bis 60 % über der Bundesgrenze).",
+      "stufen": [
+        {
+          "n": "WBS",
+          "p1": 20400,
+          "p2": 30600,
+          "w": 6970,
+          "k": 850
+        }
+      ]
+    },
+    "HH": {
+      "name": "Hamburg",
+      "stand": "2026",
+      "quelle": "Hamburgisches Wohnraumförderungsgesetz (§ 5-Schein); IFB Hamburg",
+      "hinweis": "Der § 5-Schein nennt den Förderweg, für den der Haushalt berechtigt ist: 1. Förderweg bis 60 % über der Bundesgrenze, 2. Förderweg bis 100 %, 3. Förderweg bis 140 %.",
+      "stufen": [
+        {
+          "n": "1. Förderweg",
+          "p1": 19200,
+          "p2": 28800,
+          "w": 6560,
+          "k": 800
+        },
+        {
+          "n": "2. Förderweg",
+          "p1": 24000,
+          "p2": 36000,
+          "w": 8200,
+          "k": 1000
+        },
+        {
+          "n": "3. Förderweg",
+          "p1": 28800,
+          "p2": 43200,
+          "w": 9840,
+          "k": 1200
+        }
+      ]
+    },
+    "HE": {
+      "name": "Hessen",
+      "stand": "11/2025",
+      "quelle": "Hessisches Wirtschaftsministerium, Staatsanzeiger 47/2025 S. 1324 (§§ 6, 7 HWoFG)",
+      "hinweis": "Eine Grenze für Sozialmietwohnungen, alle drei Jahre an die Verbraucherpreise angepasst. Für Wohnungen aus dem Förderweg „mittlere Einkommen“ gilt die höhere Grenze aus der Förderzusage.",
+      "stufen": [
+        {
+          "n": "WBS",
+          "p1": 20146,
+          "p2": 30565,
+          "w": 6948,
+          "k": 924
+        }
+      ]
+    },
+    "MV": {
+      "name": "Mecklenburg-Vorpommern",
+      "stand": "7/2026",
+      "quelle": "Ministerium für Inneres, Bau und Digitalisierung MV; Informationsblatt Wohnberechtigungsschein",
+      "hinweis": "Zwei Förderwege. Kinderzuschlag in den Quellen nicht ausgewiesen, bitte ergänzen.",
+      "stufen": [
+        {
+          "n": "1. Förderweg",
+          "p1": 25800,
+          "p2": 38700,
+          "w": 8800,
+          "k": 0
+        },
+        {
+          "n": "2. Förderweg",
+          "p1": 27000,
+          "p2": 40500,
+          "w": 8800,
+          "k": 0
+        }
+      ]
+    },
+    "NI": {
+      "name": "Niedersachsen",
+      "stand": "3/2025",
+      "quelle": "§ 3 NWoFG (Anhebung um 25 % zum 1.3.2025)",
+      "hinweis": "Grundgrenze für den WBS; für einzelne Förderprogramme darf sie um 20 % oder 60 % überschritten werden.",
+      "stufen": [
+        {
+          "n": "WBS",
+          "p1": 21250,
+          "p2": 28750,
+          "w": 3750,
+          "k": 3750
+        },
+        {
+          "n": "WBS +20 %",
+          "p1": 25500,
+          "p2": 34500,
+          "w": 4500,
+          "k": 4500
+        },
+        {
+          "n": "WBS +60 %",
+          "p1": 34000,
+          "p2": 46000,
+          "w": 6000,
+          "k": 6000
+        }
+      ]
+    },
+    "NW": {
+      "name": "Nordrhein-Westfalen",
+      "stand": "1/2025",
+      "quelle": "Einkommenserlass Wohnen NRW (EEWo NRW); § 13 WFNG NRW",
+      "hinweis": "Einkommensgruppe A = klassische Förderwege; Einkommensgruppe B = bis 40 % über Gruppe A. Überschreitung um bis zu 5 % im Einzelfall zulässig.",
+      "stufen": [
+        {
+          "n": "Einkommensgruppe A",
+          "p1": 23540,
+          "p2": 28350,
+          "w": 6530,
+          "k": 860
+        },
+        {
+          "n": "Einkommensgruppe B",
+          "p1": 32956,
+          "p2": 39690,
+          "w": 9142,
+          "k": 1204
+        }
+      ]
+    },
+    "RP": {
+      "name": "Rheinland-Pfalz",
+      "stand": "1/2026",
+      "quelle": "Bekanntmachung des Finanzministeriums RLP vom 12.12.2025 (§ 13 LWoFG); ISB",
+      "hinweis": "Grundstufe nach § 13 Abs. 2 LWoFG; Förderstufe nach § 13 Abs. 3 = 60 % darüber.",
+      "stufen": [
+        {
+          "n": "Grundstufe",
+          "p1": 20000,
+          "p2": 28700,
+          "w": 6700,
+          "k": 1350
+        },
+        {
+          "n": "Förderstufe (+60 %)",
+          "p1": 32000,
+          "p2": 45920,
+          "w": 10720,
+          "k": 2160
+        }
+      ]
+    },
+    "SL": {
+      "name": "Saarland",
+      "stand": "1/2026",
+      "quelle": "§ 9 Saarländisches Wohnraumförderungsgesetz; SIKB",
+      "hinweis": "Ein WBS ohne Stufen.",
+      "stufen": [
+        {
+          "n": "WBS",
+          "p1": 19600,
+          "p2": 30000,
+          "w": 7900,
+          "k": 1400
+        }
+      ]
+    },
+    "SN": {
+      "name": "Sachsen",
+      "stand": "1/2026",
+      "quelle": "Sächsische Einkommensgrenzen-Verordnung vom 2.12.2025; Landeshauptstadt Dresden",
+      "hinweis": "Typ L / gMW / pMW für seit 2017 geförderte Wohnungen; Typ B (Bundesgrenze) für ältere Bindungen und Sanierungsgebiete.",
+      "stufen": [
+        {
+          "n": "Typ B (Bundesgrenze)",
+          "p1": 12000,
+          "p2": 18000,
+          "w": 4100,
+          "k": 500
+        },
+        {
+          "n": "Typ L / gMW / pMW",
+          "p1": 20520,
+          "p2": 30780,
+          "w": 7010,
+          "k": 855
+        }
+      ]
+    },
+    "ST": {
+      "name": "Sachsen-Anhalt",
+      "stand": "12/2025",
+      "quelle": "§ 9 WoFG; WoFöEGrenzV LSA",
+      "hinweis": "Bundesgrenze; für Wohnungen aus Landesprogrammen bis 50 % darüber. Startwert aus öffentlichen Übersichten, bitte bestätigen.",
+      "stufen": [
+        {
+          "n": "WBS (Bundesgrenze)",
+          "p1": 12000,
+          "p2": 18000,
+          "w": 4100,
+          "k": 500
+        },
+        {
+          "n": "WBS +50 %",
+          "p1": 18000,
+          "p2": 27000,
+          "w": 6150,
+          "k": 750
+        }
+      ]
+    },
+    "SH": {
+      "name": "Schleswig-Holstein",
+      "stand": "1/2025",
+      "quelle": "Anlage zum Dynamisierungserlass 2025 (§ 9 Abs. 2 SHWoFG-DVO); IB.SH",
+      "hinweis": "1. Förderweg = Grundgrenze; 2. Förderweg bis 20 %, 3. Förderweg bis 40 % darüber. Zuschläge je Person aus der Tabelle abgeleitet, Kinderzuschlag bitte prüfen.",
+      "stufen": [
+        {
+          "n": "1. Förderweg",
+          "p1": 23000,
+          "p2": 32000,
+          "w": 6750,
+          "k": 0
+        },
+        {
+          "n": "2. Förderweg",
+          "p1": 27600,
+          "p2": 38400,
+          "w": 8100,
+          "k": 0
+        },
+        {
+          "n": "3. Förderweg",
+          "p1": 32200,
+          "p2": 44800,
+          "w": 9450,
+          "k": 0
+        }
+      ]
+    },
+    "TH": {
+      "name": "Thüringen",
+      "stand": "2025",
+      "quelle": "§ 10 ThürWoFG; Thüringer Einkommensgrenzen-Verordnung",
+      "hinweis": "Grundgrenze; die Thüringer Richtlinie lässt Haushalte bis 40 % darüber zu. Startwert aus öffentlichen Übersichten, bitte bestätigen.",
+      "stufen": [
+        {
+          "n": "WBS",
+          "p1": 14400,
+          "p2": 21600,
+          "w": 5000,
+          "k": 1000
+        },
+        {
+          "n": "WBS +40 %",
+          "p1": 20160,
+          "p2": 30240,
+          "w": 7000,
+          "k": 1400
+        }
+      ]
+    }
+  }
+}

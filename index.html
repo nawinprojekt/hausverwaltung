@@ -8583,8 +8583,44 @@ ST:{stand:'12/2025',quelle:'§ 9 WoFG; WoFöEGrenzV LSA',hinweis:'Bundesgrenze; 
 SH:{stand:'1/2025',quelle:'Anlage zum Dynamisierungserlass 2025 (§ 9 Abs. 2 SHWoFG-DVO); IB.SH',hinweis:'1. Förderweg = Grundgrenze; 2. Förderweg bis 20 %, 3. Förderweg bis 40 % darüber. Zuschläge je Person aus der Tabelle abgeleitet, Kinderzuschlag bitte prüfen.',stufen:[{n:'1. Förderweg',p1:23000,p2:32000,w:6750,k:0},{n:'2. Förderweg',p1:27600,p2:38400,w:8100,k:0},{n:'3. Förderweg',p1:32200,p2:44800,w:9450,k:0}]},
 TH:{stand:'2025',quelle:'§ 10 ThürWoFG; Thüringer Einkommensgrenzen-Verordnung',hinweis:'Grundgrenze; die Thüringer Richtlinie lässt Haushalte bis 40 % darüber zu. Startwert aus öffentlichen Übersichten, bitte bestätigen.',stufen:[{n:'WBS',p1:14400,p2:21600,w:5000,k:1000},{n:'WBS +40 %',p1:20160,p2:30240,w:7000,k:1400}]}};
 const wbsCfg=()=>D.wbs||{};
-/* Regelwerk eines Landes: Startwert, überlagert von eigenen Änderungen */
-function wbsRules(l){const o=WBS0[l];if(!o)return null;const u=wbsCfg()[l]||{};return Object.assign({},o,u,{stufen:(u.stufen||o.stufen).map(s=>Object.assign({},s))})}
+/* Zentrales Regelwerk: der Hersteller pflegt die Stufen aller Länder in einer Datei (wbs-regeln.json, Pflegeseite wbs-admin.html).
+   Jede Installation holt sie täglich ab und ersetzt damit ihre eingebauten Startwerte; ein selbst angepasstes Land bleibt vorrangig, bis es zurückgesetzt wird. */
+const WBS_URL='https://nawinprojekt.github.io/hausverwaltung/wbs-regeln.json';
+const wbsFeed=()=>D.wbsFeed||{};
+const wbsUrl=()=>String(D.wbsUrl||WBS_URL).trim();
+/* Startwert eines Landes: zentral geladen, sonst eingebaut */
+function wbsBase(l){const f=wbsFeed().laender;return (f&&f[l])||WBS0[l]||null}
+/* Datei prüfen und übernehmen. Ergebnis {ok, neu, meld} */
+function wbsFeedApply(j,url){
+ if(!j||typeof j!='object'||!j.laender||typeof j.laender!='object')return {ok:false,neu:false,meld:'Die Datei hat nicht das Format eines WBS-Regelwerks.'};
+ const v=+j.version||0,LL={},bad=[];
+ Object.keys(j.laender).forEach(k=>{const r=j.laender[k];if(!LAND[k]||!r||!Array.isArray(r.stufen)){bad.push(k);return}
+  const st=r.stufen.map(s=>({n:String(s&&s.n||'').trim(),p1:fnum(s&&s.p1),p2:fnum(s&&s.p2),w:fnum(s&&s.w),k:fnum(s&&s.k)})).filter(s=>s.n);if(!st.length){bad.push(k);return}
+  LL[k]={stand:String(r.stand||''),quelle:String(r.quelle||''),hinweis:String(r.hinweis||''),stufen:st}});
+ if(bad.length)return {ok:false,neu:false,meld:'Fehlerhafte Länder in der Datei: '+bad.join(', ')};
+ if(!Object.keys(LL).length)return {ok:false,neu:false,meld:'Die Datei enthält kein Land.'};
+ const alt=wbsFeed();if(alt.version&&v<=alt.version)return {ok:true,neu:false,meld:'Bereits auf dem aktuellen Stand (Version '+alt.version+(alt.stand?', Stand '+alt.stand:'')+').'};
+ D.wbsFeed={version:v,stand:String(j.stand||''),hinweis:String(j.hinweis||''),laender:LL,url:String(url||''),geladen:td()};sv();
+ const eig=Object.keys(LL).filter(k=>wbsCfg()[k]).map(k=>LAND[k]);
+ return {ok:true,neu:true,meld:'Regelwerk übernommen: Version '+v+(j.stand?', Stand '+j.stand:'')+(eig.length?'. Eigene Anpassungen haben weiter Vorrang: '+eig.join(', ')+'.':'.')}}
+/* Abruf: einmal täglich automatisch (abschaltbar) oder von Hand. Ohne fetch (Server-Hintergrund, Test) passiert nichts. */
+const WBSF={busy:false,meld:''};
+async function wbsFeedCheck(hand){
+ if(typeof fetch!='function')return;if(!hand&&(D.wbsAuto===false||D.wbsChk===td()))return;
+ if(!hand){D.wbsChk=td();sv()}
+ WBSF.busy=true;WBSF.meld='';if(hand)R();let neu=false;
+ try{const r=await fetch(wbsUrl(),{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const e=wbsFeedApply(await r.json(),wbsUrl());WBSF.meld=e.meld;neu=e.neu}
+ catch(x){WBSF.meld='Regelwerk nicht abrufbar ('+(x&&x.message||x)+'). Adresse prüfen oder die Datei von Hand laden.'}
+ WBSF.busy=false;if(hand||neu)R()}
+/* Datei von Hand laden, etwa ohne Internet */
+function wbsFeedFile(inp){const f=inp.files&&inp.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{try{WBSF.meld=wbsFeedApply(JSON.parse(rd.result),'Datei '+f.name).meld}catch(x){WBSF.meld='Datei nicht lesbar: '+(x&&x.message||x)}R()};rd.readAsText(f)}
+function wbsFeedCard(){const f=wbsFeed(),m=WBSF.meld;
+ return `<div class="card"><h3>Zentrales Regelwerk</h3><p class="mu">Der Hersteller pflegt die Einkommensgrenzen aller Länder zentral. Diese Installation holt die Datei täglich ab und ersetzt damit ihre eingebauten Startwerte. Ein Land, das Sie selbst angepasst haben, bleibt unverändert, bis Sie dort „Startwerte wiederherstellen“ wählen.</p>
+ <p>${f.version?`Geladen: Version ${esc(f.version)}${f.stand?', Stand '+esc(f.stand):''} (am ${dt(f.geladen)}, ${Object.keys(f.laender||{}).length} Länder)`:'Noch kein zentrales Regelwerk geladen, es gelten die eingebauten Startwerte.'}${f.hinweis?`<br><b>Hinweis des Herstellers:</b> ${esc(f.hinweis)}`:''}</p>
+ <div class="f"><input value="${esc(wbsUrl())}" style="flex:1;min-width:260px" title="Adresse der Regelwerk-Datei" onchange="D.wbsUrl=this.value.trim();sv()"><button class="btn" ${WBSF.busy?'disabled':''} onclick="wbsFeedCheck(1)">${WBSF.busy?'Lädt …':'Jetzt abrufen'}</button><label class="btn">Datei laden<input type="file" accept=".json,application/json" hidden onchange="wbsFeedFile(this)"></label><label class="mu"><input type="checkbox" ${D.wbsAuto===false?'':'checked'} onchange="D.wbsAuto=this.checked;sv()"> täglich automatisch prüfen</label></div>
+ ${m?`<p class="${/nicht|Fehler|kein Land|Format/.test(m)?'w':'ok'}">${esc(m)}</p>`:''}</div>`}
+/* Regelwerk eines Landes: Startwert (zentral oder eingebaut), überlagert von eigenen Änderungen */
+function wbsRules(l){const o=wbsBase(l);if(!o)return null;const u=wbsCfg()[l]||{};return Object.assign({},o,u,{stufen:(u.stufen||o.stufen).map(s=>Object.assign({},s))})}
 function wbsSet(l,f,v){const r=wbsRules(l);if(!r)return;r[f]=v;r.eigen=1;D.wbs=Object.assign({},D.wbs,{[l]:r});sv()}
 function wbsStSet(l,i,f,v){const r=wbsRules(l);if(!r||!r.stufen[i])return;r.stufen[i][f]=f=='n'?String(v||'').trim():fnum(v);wbsSet(l,'stufen',r.stufen)}
 function wbsStAdd(l){const r=wbsRules(l);if(!r)return;r.stufen.push({n:'Neue Stufe',p1:0,p2:0,w:0,k:0});wbsSet(l,'stufen',r.stufen)}
@@ -8607,16 +8643,17 @@ function wbsObjCard(o){const a=parseAdr(o.name)||{},auto=plzLand(a.plz,a.ort),l=
  <p class="mu">${n?n+' von '+E.length+' Einheiten mit Belegungsbindung. ':''}Bewerber für eine WBS-Wohnung brauchen einen gültigen Schein mindestens der geforderten Stufe; die Prüfung steht unter Vermarktung › Selbstauskunft.</p></div>`}
 {const _obW=objekt;objekt=function(){const h=_obW.apply(this,arguments);if(S.ot!='Stammdaten')return h;const o=L('objekte').find(x=>x.id==S.o);return wbsArt(o)?h+wbsObjCard(o):h}}
 /* Einstellungen: Regelwerk je Land ändern, mit Probe */
-function wbsCard(){const l=WBS0[S.wbsL]?S.wbsL:'BY',r=wbsRules(l),eig=!!wbsCfg()[l];
+function wbsCard(){const l=wbsBase(S.wbsL)?S.wbsL:'BY',r=wbsRules(l),eig=!!wbsCfg()[l],zen=!!(wbsFeed().laender&&wbsFeed().laender[l]);
  return `<div class="card"><h3>Wohnberechtigung (WBS) nach Bundesland</h3><p class="mu">Startwerte aus den Bekanntmachungen der Länder und öffentlichen Übersichten; vor dem Einsatz mit der aktuellen Bekanntmachung des Landes abgleichen. Alle Grenzen sind anrechenbares Jahreseinkommen des Haushalts (nach den Abzügen des Landes), nicht Brutto. Das Land eines Objekts ergibt sich aus der Postleitzahl im Objektnamen.</p>
- <div class="f"><select onchange="S.wbsL=this.value;R()">${Object.keys(LAND).map(k=>`<option value="${k}" ${k==l?'selected':''}>${LAND[k]}${wbsCfg()[k]?' (angepasst)':''}</option>`).join('')}</select><span class="mu">Stand ${esc(r.stand)}</span>${eig?`<button class="btn" onclick="wbsReset('${l}');R()">Startwerte wiederherstellen</button>`:''}</div>
+ <div class="f"><select onchange="S.wbsL=this.value;R()">${Object.keys(LAND).map(k=>`<option value="${k}" ${k==l?'selected':''}>${LAND[k]}${wbsCfg()[k]?' (angepasst)':''}</option>`).join('')}</select><span class="mu">Stand ${esc(r.stand)} · ${eig?'eigene Anpassung':zen?'zentrales Regelwerk':'eingebauter Startwert'}</span>${eig?`<button class="btn" onclick="wbsReset('${l}');R()">Startwerte wiederherstellen</button>`:''}</div>
+ ${eig&&zen?`<p class="mu">Ihre Anpassung überdeckt das zentrale Regelwerk (Stand ${esc(wbsBase(l).stand)}). „Startwerte wiederherstellen“ übernimmt die zentralen Werte.</p>`:''}
  ${tbl(['Stufe','1 Person','2 Personen','je weitere Person','je Kind',''],r.stufen.map((s,i)=>`<tr><td><input value="${esc(s.n)}" onchange="wbsStSet('${l}',${i},'n',this.value);R()"></td>${['p1','p2','w','k'].map(f=>`<td><input type="number" value="${fnum(s[f])}" style="max-width:110px" onchange="wbsStSet('${l}',${i},'${f}',this.value);R()"></td>`).join('')}<td><button class="btn" title="Stufe entfernen" onclick="wbsStDel('${l}',${i});R()">✕</button></td></tr>`))}
  <p><button class="btn" onclick="wbsStAdd('${l}');R()">Stufe hinzufügen</button></p>
  <p class="mu"><b>Hinweis:</b> ${esc(r.hinweis)}<br><b>Quelle:</b> ${esc(r.quelle)}</p>
  <div class="f"><b>Probe:</b><input id="wbs_p" type="number" placeholder="Personen" style="max-width:100px"><input id="wbs_k" type="number" placeholder="davon Kinder" style="max-width:120px"><input id="wbs_e" type="number" placeholder="Jahreseinkommen €" style="max-width:160px"><button class="btn" onclick="wbsProbe('${l}')">Stufe ermitteln</button><span id="wbs_r"></span></div></div>`}
 function wbsProbe(l){const p=$('wbs_p').value,k=$('wbs_k').value,e=$('wbs_e').value,r=wbsRules(l),s=wbsStufe(l,p,k,e);if(!r||!r.stufen.length)return;
  $('wbs_r').innerHTML=s?`<span class="ok">${esc(s)}</span> <span class="mu">(Grenze ${eur(wbsGrenze(r.stufen.find(x=>x.n==s),p,k))})</span>`:`<span class="w">über allen Grenzen (höchste ${eur(wbsGrenze(r.stufen[r.stufen.length-1],p,k))})</span>`}
-{const _stW=settings;settings=function(){return _stW.apply(this,arguments)+wbsCard()}}
+{const _stW=settings;settings=function(){return _stW.apply(this,arguments)+wbsCard()+wbsFeedCard()}}
 /* Selbstauskunft: WBS-Angaben des Bewerbers und Eignung für die gewünschte Einheit */
 function saEinheit(r){const t=nm(r.obj||'');if(!t)return null;return L('einheiten').find(e=>[' ',', ',' / ',' · '].some(j=>nm(e.obj+j+e.einh)==t))||null}
 function saWbs(r){const e=saEinheit(r);if(!e||!e.wbs)return '';const o=L('objekte').find(x=>x.name==e.obj),l=objLand(o),g=e.wbsSt?' (gefordert '+esc(e.wbsSt)+')':'';
@@ -8625,10 +8662,11 @@ function saWbs(r){const e=saEinheit(r);if(!e||!e.wbs)return '';const o=L('objekt
  if(e.wbsSt&&r.wbsSt&&wbsRang(l,r.wbsSt)>wbsRang(l,e.wbsSt))return `<span class="w">Stufe passt nicht${g}</span>`;
  if(e.wbsSt&&!r.wbsSt)return `<span class="w">WBS-Stufe fehlt${g}</span>`;
  return '<span class="ok">WBS passt</span>'}
-saView=function(){const st=L('objekte').filter(wbsArt).map(objLand).filter(Boolean),ls=[...new Set(st.length?st:Object.keys(WBS0))],sn=[];ls.forEach(l=>wbsRules(l).stufen.forEach(s=>{if(!sn.includes(s.n))sn.push(s.n)}));
+saView=function(){const st=L('objekte').filter(wbsArt).map(objLand).filter(Boolean),ls=[...new Set(st.length?st:Object.keys(LAND))],sn=[];ls.forEach(l=>wbsRules(l).stufen.forEach(s=>{if(!sn.includes(s.n))sn.push(s.n)}));
  return `<div class="card"><h3>Auswahlkriterium</h3><label>Haushaltsnetto mindestens das <input type="number" step="0.1" value="${kriF()}" style="max-width:80px" onchange="D.krit={f:+this.value||3};sv();R()">-fache der Warmmiete</label><p class="mu">Der Score ist nur eine Entscheidungshilfe: Die Auswahl trifft immer ein Mensch (Art. 22 DSGVO). Nach der Vergabe die Daten der Abgelehnten löschen; Fragen nur zu zulässigen Kriterien (AGG). Bei WBS-Wohnungen zählt zuerst der gültige Schein mit passender Stufe.</p></div>`+
  coll('selbst',[{k:'name',l:'Bewerber'},{k:'obj',l:'Objekt / Einheit'},{k:'miete',l:'Warmmiete €',t:'number'},{k:'netto',l:'Haushaltsnetto €/Monat',t:'number'},{k:'pers',l:'Personen',t:'number'},{k:'kinder',l:'davon Kinder',t:'number'},{k:'wbs',l:'WBS',t:'select',o:()=>['ja','beantragt','nein']},{k:'wbsSt',l:'WBS-Stufe',t:'select',o:()=>sn},{k:'wbsBis',l:'WBS gültig bis',t:'date'},{k:'schufa',l:'Bonitätsauskunft in Ordnung',t:'check'},{k:'unbefr',l:'unbefristet beschäftigt',t:'check'},{k:'st',l:'Status',t:'select',o:()=>['offen','empfohlen','abgelehnt','vermietet']}],{def:()=>({datum:td()}),x:[['Score',r=>{const s=scr(r);return `<span class="${s.p>=4?'ok':s.p<=2?'w':''}">${s.p}/5</span> <span class="mu">${s.ra?s.ra.toFixed(1)+'×':''}</span>`}],['Wohnberechtigung',r=>saWbs(r)||'<span class="mu">–</span>']],note:'Objekt / Einheit wie im Objekt benannt, z. B. „Lindenweg 4, 30159 Hannover W3“. Bei WBS-Wohnungen prüft die Spalte Wohnberechtigung Schein, Gültigkeit und Stufe nach dem Regelwerk des Bundeslands.'})};
 Object.assign(SCH,{Selbstauskunft:'Selbstauskunft mit Score und WBS-Prüfung: Schein, Gültigkeit und Stufe nach dem Regelwerk des Bundeslands der Einheit.'});
+if(typeof setTimeout=='function')setTimeout(()=>{try{wbsFeedCheck()}catch(e){}},1500);
 /* ===================== ENDE WOHNBERECHTIGUNG ===================== */
 
 if(!D.seed1){D.seed1=1;L('objekte').push({id:uid(),name:'Musterstraße 1',art:'WEG',eig:'WEG Musterstraße 1'});['Max Mustermann','Max Musterfrau'].forEach(n=>L('zugaenge').push({id:uid(),name:n,rolle:'Eigentümer',obj:'Musterstraße 1'}));sv()}

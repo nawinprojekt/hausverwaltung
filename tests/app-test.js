@@ -393,6 +393,27 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   const saH = ev("S.set=false;S.o=null;S.t='Vermietung';S.s['Vermietung']='Selbstauskunft';view()");
   ok(/Wohnberechtigung/.test(saH) && /WBS-Stufe/.test(saH) && /davon Kinder/.test(saH) && /WBS passt/.test(saH) && /Stufe passt nicht/.test(saH) && /Anna Antrag/.test(saH), 'W5 Selbstauskunft zeigt die neuen Felder und die Spalte Wohnberechtigung');
   ev("D.selbst=L('selbst').filter(s=>!/^sb/.test(s.id));D.objekte=L('objekte').filter(o=>o.id!='oW'&&o.id!='oU');D.einheiten=L('einheiten').filter(e=>!/^e[WU]/.test(e.id))");
+  /* 18. Zentrales WBS-Regelwerk: Datei prüfen, übernehmen, Vorrang eigener Anpassungen, Versionen */
+  {
+    const feed = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'wbs-regeln.json'), 'utf8'));
+    ok(feed.version >= 1 && Object.keys(feed.laender).length === 16, 'wbs-regeln.json: 16 Länder, Version gesetzt', [feed.version, Object.keys(feed.laender).length]);
+    ok(Object.keys(feed.laender).every(k => JSON.stringify(feed.laender[k].stufen) === ev('JSON.stringify(WBS0.' + k + '.stufen)')), 'wbs-regeln.json: Stufen stimmen mit den eingebauten Startwerten überein');
+    ok(ev('wbsFeedApply({a:1}).ok') === false && ev('wbsFeedApply({version:2,laender:{XX:{stufen:[]}}}).ok') === false && ev('wbsFeedApply({version:2,laender:{BY:{stufen:[{n:"",p1:1}]}}}).ok') === false, 'Fehlerhafte Regelwerk-Datei wird abgewiesen');
+    ev('wbsStSet("BY",0,"p1",11111)');
+    const e1 = ev('wbsFeedApply(' + JSON.stringify({ version: 2, stand: 'Test 2027', hinweis: 'Hallo Installationen', laender: { BW: { stand: '1/2027', quelle: 'Q', stufen: [{ n: 'WBS', p1: 70000, p2: 70000, w: 9500, k: 0 }] }, BY: { stand: '2027', stufen: [{ n: 'Stufe I', p1: 99999, p2: 1, w: 1, k: 1 }] } } }) + ',"test")');
+    ok(e1.ok && e1.neu && /Bayern/.test(e1.meld), 'Regelwerk Version 2 übernommen, Hinweis auf eigene Anpassung Bayern', e1);
+    ok(ev('wbsRules("BW").stufen[0].p1') === 70000 && ev('wbsRules("BW").stand') === '1/2027', 'Zentraler Wert ersetzt den eingebauten Startwert (BW)', ev('wbsRules("BW")'));
+    ok(ev('wbsRules("BY").stufen[0].p1') === 11111, 'Eigene Anpassung hat Vorrang vor dem zentralen Wert (BY)');
+    ev('wbsReset("BY")');
+    ok(ev('wbsRules("BY").stufen[0].p1') === 99999 && ev('wbsRules("BY").stufen.length') === 1, 'Nach „Startwerte wiederherstellen“ gilt der zentrale Wert (BY)');
+    ok(ev('wbsRules("HE").stufen[0].p1') === 20146, 'Land ohne zentralen Eintrag behält den eingebauten Startwert (HE)');
+    const e2 = ev('wbsFeedApply({version:1,laender:{BW:{stufen:[{n:"WBS",p1:1,p2:1,w:1,k:1}]}}},"alt")');
+    ok(e2.ok && !e2.neu && ev('wbsRules("BW").stufen[0].p1') === 70000, 'Ältere Version wird nicht übernommen', e2);
+    const st = ev('S.set=true;S.wbsL="BW";settings()');
+    ok(/Zentrales Regelwerk/.test(st) && /Version 2/.test(st) && /Hallo Installationen/.test(st) && /zentrales Regelwerk/.test(st), 'Einstellungen zeigen Version, Herstellerhinweis und Herkunft „zentrales Regelwerk“');
+    ok(ev('typeof wbsFeedCheck') === 'function' && ev('(wbsFeedCheck(),1)') === 1, 'Abruf ohne fetch (Server-Hintergrund, Test) bricht still ab');
+    ev('delete D.wbsFeed;S.set=false;sv()');
+  }
   ok(errors.length === 0, 'Keine Fehler in der Konsole', errors.slice(0, 5));
   timers.forEach(h => clearTimeout(h));
   done();

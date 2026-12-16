@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WBS-Regelwerk pflegen · Hausverwaltung mit Wissen</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--tx:#1c2430;--mu:#667;--bd:#dde1e8;--ac:#1f5fbf;--ok:#1d7a46;--w:#c0392b;--y:#f6e7b0}
+@media(prefers-color-scheme:dark){:root{--bg:#14181f;--card:#1d232d;--tx:#e8ebf0;--mu:#9aa4b2;--bd:#2f3744;--ok:#5fcf8a;--w:#f08080;--y:#5a4b1a}}
+*{box-sizing:border-box}body{margin:0;font:14px system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+header{padding:18px 24px 6px}h1{margin:0 0 4px;font-size:22px}h2{font-size:16px;margin:0 0 10px}h3{font-size:14px;margin:14px 0 6px}
+main{padding:0 24px 40px;max-width:1200px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:16px;margin:12px 0}
+.row{display:grid;grid-template-columns:260px 1fr;gap:12px;align-items:start}@media(max-width:800px){.row{grid-template-columns:1fr}}
+.f{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+input,textarea,select{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:6px 8px}
+input[type=number]{max-width:120px}textarea{width:100%;min-height:56px}
+.btn{border:1px solid var(--bd);background:var(--card);color:var(--tx);padding:6px 12px;border-radius:8px;cursor:pointer;font:inherit}.btn.p{background:var(--ac);color:#fff;border-color:var(--ac)}.btn:disabled{opacity:.5;cursor:default}
+.mu{color:var(--mu)}.ok{color:var(--ok);font-weight:600}.w{color:var(--w);font-weight:600}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:6px 6px;border-bottom:1px solid var(--bd);vertical-align:middle}th{font-weight:600;color:var(--mu);font-size:12px}
+.list button{display:flex;width:100%;justify-content:space-between;gap:8px;text-align:left;border:0;background:none;color:var(--tx);padding:8px 10px;border-radius:8px;cursor:pointer;font:inherit}
+.list button:hover{background:var(--bg)}.list button.on{background:var(--ac);color:#fff}.list .tag{font-size:11px;padding:1px 7px;border-radius:999px;background:var(--y);color:#5a4b1a}.list button.on .tag{background:#fff}
+pre{background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:10px;max-height:260px;overflow:auto;font-size:12px}
+ul{margin:6px 0;padding-left:20px}details summary{cursor:pointer;font-weight:600}
+</style>
+</head>
+<body>
+<header><h1>WBS-Regelwerk pflegen</h1><p class="mu">Für den Hauptadmin: Einkommensgrenzen und Stufen aller 16 Länder, gültig für alle Installationen der Hausverwaltung. Jede Installation holt die veröffentlichte Datei täglich ab.</p></header>
+<main>
+<section class="card">
+ <h2>1. Aktuelles Regelwerk laden</h2>
+ <div class="f"><input id="url" style="flex:1;min-width:280px" title="Adresse der veröffentlichten Datei"><button class="btn" onclick="laden()">Laden</button><label class="btn">Datei öffnen<input type="file" accept=".json,application/json" hidden onchange="datei(this)"></label><button class="btn" onclick="leer()">Leer beginnen</button></div>
+ <p id="lstat" class="mu">Noch nichts geladen.</p>
+</section>
+<section class="card" id="allg" hidden>
+ <h2>2. Allgemein</h2>
+ <div class="f"><span>Veröffentlicht: Version <b id="ver">–</b></span><span>→ neue Version <b id="ver2">–</b></span><label>Stand <input type="date" id="stand" onchange="F.stand=this.value;render()"></label></div>
+ <label class="mu">Hinweis an alle Installationen (erscheint unter ⚙ Einstellungen › Zentrales Regelwerk)</label>
+ <textarea id="hinw" onchange="F.hinweis=this.value;render()"></textarea>
+</section>
+<div class="row" id="editor" hidden>
+ <nav class="card list" id="list"></nav>
+ <section class="card" id="edit"></section>
+</div>
+<section class="card" id="pub" hidden>
+ <h2>4. Prüfen und veröffentlichen</h2>
+ <div id="check"></div>
+ <div class="f"><button class="btn" onclick="herunterladen()">JSON herunterladen</button><button class="btn" onclick="kopieren()">In die Zwischenablage</button><button class="btn" onclick="$('vorschau').hidden=!$('vorschau').hidden">Vorschau</button></div>
+ <pre id="vorschau" hidden></pre>
+ <details open>
+  <summary>Direkt auf GitHub veröffentlichen</summary>
+  <p class="mu">Schreibt die Datei in das Repository, aus dem GitHub Pages die Seite ausliefert. Nötig ist ein <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Fine-grained Personal Access Token</a> nur für dieses Repository mit der Berechtigung „Contents: Read and write“. Das Token wird an niemanden außer GitHub gesendet und höchstens bis zum Schließen des Browser-Tabs gemerkt.</p>
+  <div class="f"><label>Repository <input id="gh_repo" value="nawinprojekt/hausverwaltung" style="min-width:240px"></label><label>Zweig <input id="gh_branch" value="main" style="max-width:110px"></label><label>Datei <input id="gh_path" value="wbs-regeln.json" style="max-width:170px"></label></div>
+  <div class="f"><label>Token <input id="gh_tok" type="password" autocomplete="off" style="min-width:300px" oninput="tokMerken()"></label><label class="mu"><input type="checkbox" id="gh_mem" onchange="tokMerken()"> bis Tab-Ende merken</label><button class="btn p" id="gh_btn" onclick="veroeffentlichen()">Veröffentlichen</button><button class="btn" onclick="pruefen()">Veröffentlichte Datei prüfen</button></div>
+  <p id="pstat"></p>
+ </details>
+</section>
+</main>
+<script>
+const LAND={BW:'Baden-Württemberg',BY:'Bayern',BE:'Berlin',BB:'Brandenburg',HB:'Bremen',HH:'Hamburg',HE:'Hessen',MV:'Mecklenburg-Vorpommern',NI:'Niedersachsen',NW:'Nordrhein-Westfalen',RP:'Rheinland-Pfalz',SL:'Saarland',SN:'Sachsen',ST:'Sachsen-Anhalt',SH:'Schleswig-Holstein',TH:'Thüringen'};
+const FELDER={n:'Name der Stufe',p1:'Grenze 1 Person',p2:'Grenze 2 Personen',w:'je weitere Person',k:'je Kind zusätzlich'};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eur=n=>new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR',maximumFractionDigits:0}).format(+n||0);
+const klon=o=>JSON.parse(JSON.stringify(o));
+const heute=()=>new Date().toISOString().slice(0,10);
+let F=null,ORIG=null,cur='BW';
+$('url').value=new URL('wbs-regeln.json',location.href).href.replace(/^file:.*$/,'https://nawinprojekt.github.io/hausverwaltung/wbs-regeln.json');
+try{const t=sessionStorage.getItem('hv_gh_tok');if(t){$('gh_tok').value=t;$('gh_mem').checked=true}}catch(e){}
+
+/* ---- Laden ---- */
+function normal(j){
+ if(!j||typeof j!='object'||!j.laender||typeof j.laender!='object')throw new Error('Die Datei hat nicht das Format eines WBS-Regelwerks.');
+ const l={};Object.keys(LAND).forEach(k=>{const r=j.laender[k]||{};l[k]={name:LAND[k],stand:String(r.stand||''),quelle:String(r.quelle||''),hinweis:String(r.hinweis||''),
+  stufen:(Array.isArray(r.stufen)?r.stufen:[]).map(s=>({n:String(s&&s.n||''),p1:+(s&&s.p1)||0,p2:+(s&&s.p2)||0,w:+(s&&s.w)||0,k:+(s&&s.k)||0}))}});
+ return {format:'hausverwaltung-wbs-regeln',version:+j.version||0,stand:String(j.stand||''),hinweis:String(j.hinweis||''),felder:FELDER,laender:l}}
+function uebernehmen(j,quelle){ORIG=normal(j);F=klon(ORIG);F.stand=heute();$('lstat').innerHTML=`<span class="ok">Geladen:</span> Version ${esc(ORIG.version)}, Stand ${esc(ORIG.stand)||'–'} (${esc(quelle)})`;cur='BW';zeigen();render()}
+async function laden(){$('lstat').textContent='Lädt …';try{const r=await fetch($('url').value.trim(),{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);uebernehmen(await r.json(),$('url').value.trim())}
+ catch(e){$('lstat').innerHTML=`<span class="w">Nicht ladbar:</span> ${esc(e.message||e)}. Datei öffnen oder leer beginnen.`}}
+function datei(inp){const f=inp.files&&inp.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{try{uebernehmen(JSON.parse(rd.result),'Datei '+f.name)}catch(e){$('lstat').innerHTML=`<span class="w">Datei nicht lesbar:</span> ${esc(e.message||e)}`}};rd.readAsText(f);inp.value=''}
+function leer(){uebernehmen({version:0,stand:'',hinweis:'',laender:{}},'leer')}
+function zeigen(){['allg','editor','pub'].forEach(id=>$(id).hidden=false)}
+
+/* ---- Anzeige ---- */
+const geaendert=k=>JSON.stringify(F.laender[k])!==JSON.stringify(ORIG.laender[k]);
+function render(){
+ $('ver').textContent=ORIG.version||'–';$('ver2').textContent=(ORIG.version||0)+1;$('stand').value=F.stand;$('hinw').value=F.hinweis;
+ $('list').innerHTML=Object.keys(LAND).map(k=>{const r=F.laender[k];return `<button class="${k==cur?'on':''}" onclick="cur='${k}';render()"><span>${esc(LAND[k])}<br><small class="${k==cur?'':'mu'}">${r.stufen.length} Stufe${r.stufen.length==1?'':'n'}${r.stand?' · Stand '+esc(r.stand):''}</small></span>${geaendert(k)?'<span class="tag">geändert</span>':''}</button>`}).join('');
+ const r=F.laender[cur];
+ $('edit').innerHTML=`<h2>3. ${esc(LAND[cur])}</h2>
+ <div class="f"><label>Stand <input value="${esc(r.stand)}" placeholder="z. B. 1/2027" onchange="setL('stand',this.value)"></label><label style="flex:1;min-width:260px;display:flex;gap:6px;align-items:center">Quelle <input style="flex:1" value="${esc(r.quelle)}" placeholder="Bekanntmachung, Gesetz, Behörde" onchange="setL('quelle',this.value)"></label></div>
+ <label class="mu">Hinweis (erscheint in der Hausverwaltung unter dem Regelwerk)</label><textarea onchange="setL('hinweis',this.value)">${esc(r.hinweis)}</textarea>
+ <h3>Stufen (anrechenbares Jahreseinkommen in Euro, niedrigste zuerst)</h3>
+ <table><tr><th>${FELDER.n}</th><th>${FELDER.p1}</th><th>${FELDER.p2}</th><th>${FELDER.w}</th><th>${FELDER.k}</th><th></th></tr>
+ ${r.stufen.map((s,i)=>`<tr><td><input value="${esc(s.n)}" onchange="setS(${i},'n',this.value)"></td>${['p1','p2','w','k'].map(f=>`<td><input type="number" min="0" step="1" value="${s[f]}" onchange="setS(${i},'${f}',this.value)"></td>`).join('')}
+  <td style="white-space:nowrap"><button class="btn" title="nach oben" ${i?'':'disabled'} onclick="mv(${i},-1)">↑</button> <button class="btn" title="nach unten" ${i<r.stufen.length-1?'':'disabled'} onclick="mv(${i},1)">↓</button> <button class="btn" title="Stufe entfernen" onclick="del(${i})">✕</button></td></tr>`).join('')}
+ ${r.stufen.length?'':'<tr><td colspan="6" class="mu">Noch keine Stufe. Ohne Stufe wird das Land in der Hausverwaltung nicht übernommen.</td></tr>'}</table>
+ <div class="f"><button class="btn" onclick="add()">Stufe hinzufügen</button>${geaendert(cur)?`<button class="btn" onclick="zurueck()">Änderungen an diesem Land verwerfen</button>`:''}</div>
+ <h3>Probe</h3><div class="f"><input id="pp" type="number" placeholder="Personen" style="max-width:110px"><input id="pk" type="number" placeholder="davon Kinder" style="max-width:130px"><input id="pe" type="number" placeholder="Jahreseinkommen €" style="max-width:170px"><button class="btn" onclick="probe()">Stufe ermitteln</button><span id="pr"></span></div>`;
+ pruefung();$('vorschau').textContent=JSON.stringify(ausgabe(),null,2)}
+function setL(f,v){F.laender[cur][f]=v.trim();render()}
+function setS(i,f,v){F.laender[cur].stufen[i][f]=f=='n'?v.trim():Math.max(0,Math.round(+v||0));render()}
+function add(){F.laender[cur].stufen.push({n:'Neue Stufe',p1:0,p2:0,w:0,k:0});render()}
+function del(i){F.laender[cur].stufen.splice(i,1);render()}
+function mv(i,d){const s=F.laender[cur].stufen,j=i+d;if(j<0||j>=s.length)return;[s[i],s[j]]=[s[j],s[i]];render()}
+function zurueck(){F.laender[cur]=klon(ORIG.laender[cur]);render()}
+function grenze(s,p,k){p=Math.max(1,Math.round(+p)||1);k=Math.min(Math.round(+k)||0,Math.max(0,p-1));return p==1?s.p1:s.p2+(p-2)*s.w+k*s.k}
+function probe(){const p=$('pp').value,k=$('pk').value,e=+$('pe').value||0,st=F.laender[cur].stufen;if(!st.length)return;const s=st.find(x=>e<=grenze(x,p,k));
+ $('pr').innerHTML=s?`<span class="ok">${esc(s.n)}</span> <span class="mu">(Grenze ${eur(grenze(s,p,k))})</span>`:`<span class="w">über allen Grenzen</span> <span class="mu">(höchste ${eur(grenze(st[st.length-1],p,k))})</span>`}
+
+/* ---- Prüfung und Ausgabe ---- */
+function pruefung(){const F_=[],H_=[];
+ Object.keys(LAND).forEach(k=>{const r=F.laender[k],N=LAND[k];if(!r.stufen.length){F_.push(N+': keine Stufe');return}
+  const names=r.stufen.map(s=>s.n);if(names.some(n=>!n))F_.push(N+': Stufe ohne Namen');if(new Set(names).size!=names.length)F_.push(N+': doppelter Stufenname');
+  r.stufen.forEach(s=>{if(s.p1<=0||s.p2<=0)F_.push(N+', '+s.n+': Grenze für 1 oder 2 Personen fehlt');if(s.p2<s.p1)H_.push(N+', '+s.n+': Grenze für 2 Personen liegt unter der für 1 Person');if(!s.w)H_.push(N+', '+s.n+': kein Zuschlag je weitere Person')});
+  for(let i=1;i<r.stufen.length;i++)if(r.stufen[i].p1<r.stufen[i-1].p1)H_.push(N+': Stufe „'+r.stufen[i].n+'“ hat eine niedrigere Grenze als die davor (niedrigste zuerst)');
+  if(!r.stand)H_.push(N+': kein Stand angegeben');if(!r.quelle)H_.push(N+': keine Quelle angegeben')});
+ const ch=Object.keys(LAND).filter(geaendert),allg=F.hinweis!==ORIG.hinweis;
+ $('check').innerHTML=(F_.length?`<p class="w">Fehler (verhindern das Veröffentlichen):</p><ul>${F_.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'')+(H_.length?`<p class="mu"><b>Hinweise:</b></p><ul>${H_.map(x=>`<li class="mu">${esc(x)}</li>`).join('')}</ul>`:'')+
+  `<p>${ch.length?'Geändert: <b>'+ch.map(k=>esc(LAND[k])).join(', ')+'</b>'+(allg?' und der allgemeine Hinweis':''):allg?'Geändert: der allgemeine Hinweis':'<span class="mu">Noch keine Änderung gegenüber der geladenen Version.</span>'}</p>`;
+ $('gh_btn').disabled=!!F_.length;return !F_.length}
+function ausgabe(){const l={};Object.keys(LAND).forEach(k=>{const r=F.laender[k];if(r.stufen.length)l[k]={name:LAND[k],stand:r.stand,quelle:r.quelle,hinweis:r.hinweis,stufen:r.stufen}});
+ return {format:'hausverwaltung-wbs-regeln',version:(ORIG.version||0)+1,stand:F.stand||heute(),hinweis:F.hinweis,felder:FELDER,laender:l}}
+const text=()=>JSON.stringify(ausgabe(),null,2)+'\n';
+function herunterladen(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text()],{type:'application/json'}));a.download='wbs-regeln.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+async function kopieren(){try{await navigator.clipboard.writeText(text());$('pstat').innerHTML='<span class="ok">In die Zwischenablage kopiert.</span>'}catch(e){$('pstat').innerHTML='<span class="w">Zwischenablage nicht verfügbar.</span>'}}
+
+/* ---- GitHub ---- */
+function tokMerken(){try{if($('gh_mem').checked)sessionStorage.setItem('hv_gh_tok',$('gh_tok').value);else sessionStorage.removeItem('hv_gh_tok')}catch(e){}}
+function b64(s){const u=new TextEncoder().encode(s);let b='';for(let i=0;i<u.length;i+=0x8000)b+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(b)}
+async function veroeffentlichen(){
+ if(!pruefung())return;const repo=$('gh_repo').value.trim(),br=$('gh_branch').value.trim()||'main',p=$('gh_path').value.trim()||'wbs-regeln.json',tok=$('gh_tok').value.trim(),out=ausgabe();
+ if(!/^[\w.-]+\/[\w.-]+$/.test(repo))return $('pstat').innerHTML='<span class="w">Repository als „Besitzer/Name“ angeben.</span>';if(!tok)return $('pstat').innerHTML='<span class="w">Token fehlt.</span>';
+ const H={Authorization:'Bearer '+tok,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'},api='https://api.github.com/repos/'+repo+'/contents/'+p.split('/').map(encodeURIComponent).join('/');
+ $('gh_btn').disabled=true;$('pstat').textContent='Veröffentlicht …';
+ try{let sha;const g=await fetch(api+'?ref='+encodeURIComponent(br),{headers:H});if(g.ok)sha=(await g.json()).sha;else if(g.status!=404)throw new Error('Lesen fehlgeschlagen: HTTP '+g.status+' '+((await g.json().catch(()=>({}))).message||''));
+  const body={message:'WBS-Regelwerk Version '+out.version+' (Stand '+out.stand+')',content:b64(JSON.stringify(out,null,2)+'\n'),branch:br};if(sha)body.sha=sha;
+  const r=await fetch(api,{method:'PUT',headers:Object.assign({'Content-Type':'application/json'},H),body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.message||('HTTP '+r.status));
+  ORIG=normal(out);F=klon(ORIG);F.stand=heute();render();
+  $('pstat').innerHTML=`<span class="ok">Veröffentlicht als Version ${esc(out.version)}.</span> <a href="${esc(j.commit&&j.commit.html_url||'#')}" target="_blank" rel="noopener">Commit ansehen</a>. GitHub Pages liefert die neue Datei nach etwa einer Minute aus; die Installationen übernehmen sie beim nächsten täglichen Abruf oder sofort über ⚙ Einstellungen › Zentrales Regelwerk › „Jetzt abrufen“.`}
+ catch(e){$('pstat').innerHTML=`<span class="w">Veröffentlichen fehlgeschlagen:</span> ${esc(e.message||e)}`}
+ $('gh_btn').disabled=false}
+async function pruefen(){$('pstat').textContent='Prüft …';try{const r=await fetch($('url').value.trim(),{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();
+ $('pstat').innerHTML=`Veröffentlicht ist Version <b>${esc(j.version)}</b>, Stand ${esc(j.stand)||'–'}, ${Object.keys(j.laender||{}).length} Länder.`}catch(e){$('pstat').innerHTML=`<span class="w">Nicht abrufbar:</span> ${esc(e.message||e)}`}}
+laden();
+</script>
+</body>
+</html>
