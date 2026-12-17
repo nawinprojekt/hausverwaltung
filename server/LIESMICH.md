@@ -191,7 +191,7 @@ Die Mail wird danach im Postfach als gelesen markiert, nicht gelöscht. Anhänge
 
 Von Hand abholen: `node server.js postfach`.
 
-> Eine direkte Verbindung zum Bankkonto (FinTS/EBICS oder ein Dienst wie finAPI) ist bewusst nicht eingebaut. Dafür braucht es einen Vertrag mit der Bank oder dem Dienst und eine Freigabe per TAN. Der Weg über CAMT-Dateien funktioniert mit jeder Bank.
+> Eine direkte Verbindung zum Bankkonto gibt es über EBICS, FinTS oder finAPI (Abschnitt 10). Sie braucht einen Vertrag mit der Bank oder dem Dienst und eine Freigabe per TAN. Der Weg über CAMT-Dateien funktioniert ohne das mit jeder Bank.
 
 ## 7. Mieter- und Eigentümerportal
 
