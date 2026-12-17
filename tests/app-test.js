@@ -414,6 +414,43 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ok(ev('typeof wbsFeedCheck') === 'function' && ev('(wbsFeedCheck(),1)') === 1, 'Abruf ohne fetch (Server-Hintergrund, Test) bricht still ab');
     ev('delete D.wbsFeed;S.set=false;sv()');
   }
+  /* 19. Bewerbungsseite: Inserate, Prüfung, Eingang, Vergabe, Suchprofile, Seite */
+  {
+    ev('L("objekte").push({id:"oB",name:"Testweg 1, 89231 Neu-Ulm",art:"MV",eig:"Test"});L("einheiten").push({id:"eB1",obj:"Testweg 1, 89231 Neu-Ulm",einh:"W1",flaeche:"70",zimmer:"3",wbs:true,wbsSt:"Stufe I"},{id:"eB2",obj:"Testweg 1, 89231 Neu-Ulm",einh:"W2",flaeche:"55",zimmer:"2"});' +
+      'L("expose").push({id:"exB1",titel:"3-Zimmer-Wohnung Neu-Ulm",typ:"Miete",obj:"Testweg 1, 89231 Neu-Ulm",einh:"W1",preis:"700",nk:"200",grenze:"2700",adr:"Testweg 1, 89231 Neu-Ulm",pt:{web:{st:"online"}}},{id:"exB2",titel:"2-Zimmer frei finanziert",typ:"Miete",obj:"Testweg 1, 89231 Neu-Ulm",einh:"W2",preis:"600",nk:"150",pt:{web:{st:"online"}}},{id:"exB3",titel:"Nicht online",typ:"Miete",pt:{web:{st:"vorbereitet"}}},{id:"exB4",titel:"Kauf",typ:"Kauf",pt:{web:{st:"online"}}});sv()');
+    const li = ev('bwListe()');
+    ok(li.length === 2 && li[0].wbs && li[0].wbs.land === 'BY' && li[0].wbs.stufen.length === 3 && li[0].wbs.stufe === 'Stufe I' && li[0].wbs.zimmer === 3 && li[0].zimmer === 3 && li[0].grenze === 2700 && !li[1].wbs, 'bwListe: nur Miet-Exposés mit Status online bei „Eigene Website“; WBS-Angaben aus Einheit und Regelwerk Bayern', li);
+    const pr = (b) => ev('bwPruef(L("expose").find(x=>x.id=="exB1"),' + JSON.stringify(b) + ').map(x=>x.t+":"+x.s)');
+    ok(/w:Haushaltsnetto 1.500 bis 2.500 €: unter/.test(pr({ spanne: '1', wbs: 'ja', wbsSt: 'Stufe I' }).join('|')) && /ok:Haushaltsnetto 3.500 bis 5.000 €: über/.test(pr({ spanne: '3', wbs: 'ja', wbsSt: 'Stufe I' }).join('|')) && /mu:Haushaltsnetto 2.500 bis 3.500 €: Spanne umfasst/.test(pr({ spanne: '2', wbs: 'ja', wbsSt: 'Stufe I' }).join('|')), 'Spanne gegen Betragsgrenze: unter, über, umfasst', [pr({ spanne: '1' }), pr({ spanne: '3' }), pr({ spanne: '2' })]);
+    ok(/w:Stufe Stufe II passt nicht \(gefordert Stufe I\)/.test(pr({ wbs: 'ja', wbsSt: 'Stufe II' }).join('|')) && /w:WBS fehlt/.test(pr({ wbs: 'nein' }).join('|')) && /w:Laut Schein höchstens 2 Räume, Wohnung hat 3/.test(pr({ wbs: 'ja', wbsSt: 'Stufe I', wbsZi: '2' }).join('|')) && /w:Laut Schein höchstens 60 m², Wohnung hat 70/.test(pr({ wbs: 'ja', wbsSt: 'Stufe I', wbsQm: '60' }).join('|')) && /w:Schein gilt für 2 Personen, Haushalt hat 3/.test(pr({ wbs: 'ja', wbsSt: 'Stufe I', wbsPers: '2', erw: '2', kinder: '1' }).join('|')) && /w:Schein abgelaufen/.test(pr({ wbs: 'ja', wbsSt: 'Stufe I', wbsBis: '2020-01-01' }).join('|')), 'WBS-Prüfung: Stufe, fehlender Schein, Räume, Fläche, Personen, Gültigkeit', pr({ wbs: 'ja', wbsSt: 'Stufe II', wbsZi: '2' }));
+    ok(pr({ wbs: 'ja', wbsSt: 'Stufe I', wbsZi: '3', wbsQm: '75', wbsPers: '3', erw: '2', kinder: '1', wbsBis: '2099-01-01', spanne: '3', insolv: 'nein', raeum: 'nein' }).join('|').replace(',00 €',' €') === 'ok:Haushaltsnetto 3.500 bis 5.000 €: über die Grenze 2.700 €|ok:WBS passt zur Wohnung (Stufe I)', 'Passende Bewerbung: alles grün', pr({ wbs: 'ja', wbsSt: 'Stufe I', wbsZi: '3', wbsQm: '75', wbsPers: '3', erw: '2', kinder: '1', wbsBis: '2099-01-01', spanne: '3' }));
+    const a0 = ev('L("anfragen").length'), s0 = ev('L("selbst").length');
+    const items = [{ id: 'bwT1', quelle: 'bewerbung', typ: 'mieten', exid: 'exB1', datum: '2026-12-17', b: { vor: 'Anna', nach: 'Test', mail: 'anna@example.org', tel: '0170', erw: '2', kinder: '1', spanne: '3', wbs: 'ja', wbsSt: 'Stufe I', wbsBis: '2027-06-01', wbsPers: '3', insolv: 'nein', raeum: 'nein', suche: 'ja', ds: 'ja', best: 'ja' }, datei: { n: 'wbs.pdf', typ: 'application/pdf', url: '/api/files/abc' } },
+      { id: 'bwT2', quelle: 'bewerbung', typ: 'besichtigung', exid: 'exB2', datum: '2026-12-17', b: { vor: 'Ben', nach: 'Test', mail: 'ben@example.org', tel: '0171', ds: 'ja' } },
+      { id: 'bwT1', quelle: 'bewerbung', typ: 'mieten', exid: 'exB1', datum: '2026-12-17', b: { vor: 'Anna', nach: 'Test' } }];
+    const done = ev('eingang(' + JSON.stringify(items) + ')');
+    ok(Array.isArray(done) && done.includes('bwT1') && done.includes('bwT2') && ev('L("anfragen").length') === a0 + 2 && ev('L("selbst").length') === s0 + 1, 'Eingang: Anmietwunsch wird Anfrage und Selbstauskunft, Besichtigung nur Anfrage, Doppel ignoriert', [done, ev('L("anfragen").length') - a0, ev('L("selbst").length') - s0]);
+    const an = ev('L("anfragen").find(a=>a.bwid=="bwT1")'), se = ev('L("selbst").find(a=>a.bwid=="bwT1")');
+    ok(an && an.name === 'Anna Test' && an.einh === 'Testweg 1, 89231 Neu-Ulm W1' && an.st === 'neu' && an.bw.typ === 'mieten' && an.bw.datei.url === '/api/files/abc' && se && se.obj === 'Testweg 1, 89231 Neu-Ulm W1' && se.miete === '900' && se.pers === '3' && se.kinder === '1' && se.wbs === 'ja' && se.wbsSt === 'Stufe I' && se.netto === '', 'Anfrage und Selbstauskunft tragen Einheit, Warmmiete, Haushalt und WBS; keine erfundene Netto-Zahl aus der Spanne', [an, se]);
+    ok(ev('L("suchprofile").filter(s=>s.bwid=="bwT1").length') === 1 && ev('L("suchprofile").filter(s=>s.bwid=="bwT2").length') === 0 && ev('L("suchprofile").find(s=>s.bwid=="bwT1").bis') === ev('ad(td(),90)'), 'Suchprofil nur mit Einwilligung, gültig 90 Tage');
+    ok(/WBS passt/.test(ev('saWbs(L("selbst").find(a=>a.bwid=="bwT1"))')), 'Selbstauskunft-Prüfung erkennt den passenden Schein', ev('saWbs(L("selbst").find(a=>a.bwid=="bwT1"))'));
+    const v = ev('S.t="Vermietung";S.s={Vermietung:"Anfragen"};XV.Vermietung("Anfragen")');
+    ok(/Anna Test/.test(v) && /bwShow\(/.test(v) && /Anmietwunsch/.test(v) && /Vergabe abschließen/.test(v) && /Suchprofile/.test(v), 'Anfragen-Ansicht zeigt Details-Knopf, Anmietwunsch-Marke, Vergabe und Suchprofile');
+    const mo = ev('bwShowHtml(L("anfragen").find(a=>a.bwid=="bwT1").id)') || ['', ''];
+    ok(/Anmietwunsch – Anna Test/.test(mo[0]) && /WBS passt zur Wohnung/.test(mo[1]) && /über die Grenze/.test(mo[1]) && /wbs\.pdf/.test(mo[1]) && /Nachweise anfordern/.test(mo[1]), 'Details zeigen Prüfung, Schein-Link und Nachweis-Anforderung', mo[1].slice(0, 300));
+    ok(/Portale und Export|Eigene Website: Inserate/.test(ev('ptView()')) && /2 Inserate online/.test(ev('ptView()')), 'Portale-Ansicht zeigt die Website-Karte mit Zahl der Inserate', ev('ptView()').slice(-400));
+    const seite = ev('bwSeite({modus:"server"})'), seiteM = ev('bwSeite({modus:"mail"})');
+    ok(/3-Zimmer-Wohnung Neu-Ulm/.test(seite) && /\/mieten\/bewerbung/.test(seite) && /Datenschutzhinweis für Bewerber/.test(seite) && /"modus":"server"/.test(seite) && /"modus":"mail"/.test(seiteM) && /"stufen":\["Stufe I","Stufe II","Stufe III"\]/.test(seite) && !/"eig"/.test(seite), 'Seite enthält Inserate, Formularziel, Datenschutzhinweis und WBS-Stufen, aber keine internen Felder');
+    const sc = /<script>([\s\S]*?)<\/script>/.exec(seite);
+    let scOk = true; try { new vm.Script(sc ? sc[1] : 'x(', { filename: 'mieten.js' }); } catch (e) { scOk = e.message; }
+    ok(scOk === true, 'Das Skript der Bewerbungsseite ist syntaktisch korrekt', scOk);
+    ev('L("mv").push({id:"mvB",obj:"Testweg 1, 89231 Neu-Ulm",einh:"W1",mieter:"Anna Test",beginn:td()});L("suchprofile").push({id:"spAlt",name:"Alt",bis:ad(td(),-20)});fa()');
+    ok(ev('L("tickets").some(t=>t.auto=="bwdel|mvB")') && !ev('L("suchprofile").some(s=>s.id=="spAlt")'), 'Fristenlauf: Erinnerung an die Löschung nach Vertragsbeginn, abgelaufenes Suchprofil weg');
+    ev('L("anfragen").find(a=>a.bwid=="bwT1").st="Zusage"');
+    const n = ev('bwVergabe("Testweg 1, 89231 Neu-Ulm W1")');
+    ok(n === 1 && ev('L("anfragen").some(a=>a.bwid=="bwT1")') && !ev('L("selbst").some(a=>a.bwid=="bwT1")') && ev('L("vergaben").slice(-1)[0].n') === 1 && !/Anna/.test(JSON.stringify(ev('L("vergaben").slice(-1)[0]'))), 'Vergabe abschließen: löscht die übrigen Bewerbungen, behält die Zusage, Vermerk ohne Namen', [n, ev('L("vergaben").slice(-1)[0]')]);
+    ev('D.anfragen=L("anfragen").filter(a=>!a.bwid);D.selbst=L("selbst").filter(a=>!a.bwid);D.suchprofile=L("suchprofile").filter(a=>!a.bwid);D.vergaben=[];D.mv=L("mv").filter(m=>m.id!="mvB");D.tickets=L("tickets").filter(t=>t.auto!="bwdel|mvB");delete D.ak["bwdel|mvB"];D.expose=L("expose").filter(x=>!/^exB/.test(x.id));D.einheiten=L("einheiten").filter(x=>!/^eB/.test(x.id));D.objekte=L("objekte").filter(x=>x.id!="oB");sv()');
+  }
   ok(errors.length === 0, 'Keine Fehler in der Konsole', errors.slice(0, 5));
   timers.forEach(h => clearTimeout(h));
   done();

@@ -333,7 +333,7 @@ async function upload(req, res, u, opt) {
   if (u.role === 'lesen') return fail(res, 403, 'permission_denied', 'Nur lesen');
   const mb = opt.maxMB || CFG.maxUploadMB, max = mb * 1048576, len = +req.headers['content-length'] || 0;
   if (len > max) return fail(res, 413, 'too_large', 'Die Datei ist größer als ' + mb + ' MB.');
-  if (opt.only && !opt.only.test(String(req.headers['content-type'] || ''))) return fail(res, 415, 'invalid_argument', 'Nur Fotos und Videos.');
+  if (opt.only && !opt.only.test(String(req.headers['content-type'] || ''))) return fail(res, 415, 'invalid_argument', opt.msg || 'Nur Fotos und Videos.');
   const id = rnd(16), tmp = path.join(P.files, id + '.part'), h = crypto.createHash('sha256');
   let n = 0, aborted = false;
   const out = fs.createWriteStream(tmp);
@@ -957,6 +957,7 @@ async function nightlyCheck(trigger) {
       const items = inboxTake();
       r = await runApp({ tasks: items.length ? [{ fn: 'eingang', arg: items }] : [] });
       inboxDone(items, r.tasks && r.tasks.eingang);
+      try { bwFilesTidy(); } catch (e) { log('Bewerber-Dateien: ' + e.message); }
     } catch (e) { r = { ok: false, fehler: e.message }; }
     r.at = new Date().toISOString().replace('T', ' ').slice(0, 16); r.dauer = Math.round((Date.now() - t0) / 1000) + ' s'; r.anlass = trigger;
     const st = readJson(P.status, {}); st.last = r; if (trigger === 'nacht') st.nightDate = today(); writeJson(P.status, st);
@@ -1027,6 +1028,56 @@ async function vpiFetch(force) {
   st.vpiMonth = ym; st.vpiN = n; writeJson(P.status, st);
   log('VPI: ' + n + ' Monatswerte übernommen');
   return werte;
+}
+
+/* ---------------- Öffentliche Bewerbungsseite /mieten ---------------- */
+/* Die Seite baut die App (bwSeite) aus den Exposés mit Status „online“ bei „Eigene Website“; hier nur Auslieferung, Annahme und Ablage im Eingang. */
+let MIET = { html: '', info: null, at: 0 };
+async function mietLaden() {
+  if (MIET.html && Date.now() - MIET.at < 5 * 60e3) return MIET;
+  const r = await runApp({ tasks: [{ fn: 'bwSeite', arg: { modus: 'server' } }, { fn: 'bwInfo' }], fristen: false });
+  const h = r.tasks && r.tasks.bwSeite, i = r.tasks && r.tasks.bwInfo;
+  if (typeof h === 'string' && h && i) MIET = { html: h, info: i, at: Date.now() };
+  return MIET;
+}
+const BWIP = new Map(); // Bewerbungen und Uploads je Adresse und Tag
+function bwZuViel(ip, art, max) { const k = ip + '|' + art + '|' + today(), c = BWIP.get(k) || 0; if (c >= max) return true; BWIP.set(k, c + 1); return false; }
+const BW_MAX = { vor: 80, nach: 80, mail: 120, tel: 40, strasse: 120, plz: 10, ort: 80, termine: 300, barriere: 4, spanne: 1, netto: 10, einzug: 20, erw: 2, kinder: 2, beruf: 80, insolv: 4, raeum: 4, tiere: 20, wbs: 12, wbsSt: 40, wbsBis: 10, wbsPers: 2, wbsZi: 3, wbsQm: 6, wbsVon: 80, datei: 32, nachricht: 2000, suche: 4, best: 4, ds: 4 };
+function bwFelder(b) { const o = {}; Object.keys(BW_MAX).forEach(k => { if (b[k] != null && b[k] !== '') o[k] = String(b[k]).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, BW_MAX[k]); }); return o; }
+function bwFehlt(typ, b, ins) {
+  const f = [], B = typ === 'mieten';
+  if (!b.vor) f.push('Vorname'); if (!b.nach) f.push('Nachname'); if (!addrOk(b.mail)) f.push('E-Mail'); if (!b.tel) f.push('Telefon');
+  if (B) { if (!b.strasse || !b.plz || !b.ort) f.push('Anschrift'); if (!b.einzug) f.push('Einzug'); if (!(+b.erw >= 1)) f.push('Erwachsene'); if (b.kinder == null) f.push('Kinder'); if (!/^(ja|nein)$/.test(b.insolv || '')) f.push('Insolvenzverfahren'); if (!/^(ja|nein)$/.test(b.raeum || '')) f.push('Räumungstitel'); if (b.best !== 'ja') f.push('Bestätigung'); }
+  if (ins && ins.wbs) { if (!/^(ja|beantragt|nein)$/.test(b.wbs || '')) f.push('Wohnberechtigungsschein'); if (B && b.wbs === 'ja') { if (!b.wbsBis) f.push('Gültigkeit des Scheins'); if (!(+b.wbsPers >= 1)) f.push('Personen laut Schein'); if (!b.datei) f.push('Schein hochladen'); } }
+  if (b.ds !== 'ja') f.push('Datenschutzhinweis');
+  return f;
+}
+function bwMailText(typ, b, ins, info) {
+  const B = typ === 'mieten', L = info.felder || {}, sp = info.spannen || [];
+  const z = Object.keys(L).filter(k => b[k] != null && b[k] !== '' && k !== 'ds' && k !== 'best' && k !== 'datei').map(k => '- ' + L[k] + ': ' + (k === 'spanne' ? (sp[+b[k]] || b[k]) : b[k]));
+  if (b.datei) z.push('- Wohnberechtigungsschein: hochgeladen');
+  return 'Guten Tag ' + b.vor + ' ' + b.nach + ',\n\n' + (B ? 'vielen Dank für Ihre Bewerbung für „' + ins.titel + '“. Wir prüfen Ihre Angaben und melden uns zur Besichtigung oder mit einer Rückmeldung.' : 'vielen Dank für Ihre Anfrage zu „' + ins.titel + '“. Wir melden uns mit einem Terminvorschlag für die Besichtigung.') +
+    (B ? ' Einkommensnachweise und eine Mietbonitätsauskunft bitten wir erst von der Person, mit der wir den Mietvertrag schließen wollen.' : '') +
+    '\n\nIhre Angaben:\n' + z.join('\n') +
+    '\n\nDatenschutz: Verantwortlich ist ' + (info.name || CFG.name) + (info.adr ? ', ' + info.adr : '') + '. Wir verarbeiten Ihre Angaben zur Vermittlung der Wohnung (Art. 6 Abs. 1 Buchst. b und f DSGVO). Sobald die Wohnung vermietet ist, löschen wir die Daten aller anderen Bewerber' + (b.suche === 'ja' ? '; mit Ihrer Einwilligung behalten wir Name, Kontakt, Haushaltsgröße und Wohnungswunsch drei Monate, um Ihnen passende Wohnungen vorzuschlagen. Diese Einwilligung können Sie jederzeit widerrufen' : '') + '. Sie haben das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung, Widerspruch und Beschwerde bei einer Aufsichtsbehörde. Antworten Sie auf diese E-Mail, wenn Sie Ihre Daten löschen lassen möchten.' +
+    '\n\nMit freundlichen Grüßen\n' + (info.name || CFG.name) + (info.tel ? '\nTelefon ' + info.tel : '');
+}
+/* Hochgeladene Scheine, die zu keiner Bewerbung mehr gehören, nach zwei Tagen löschen */
+function bwFilesTidy() {
+  const D = Core.docsToD(store), used = new Set();
+  const nimm = r => { if (r && r.bw && r.bw.datei && r.bw.datei.url) used.add(String(r.bw.datei.url).replace('/api/files/', '')); };
+  (D.anfragen || []).forEach(nimm); (D.selbst || []).forEach(nimm);
+  let n = 0;
+  for (const f of fs.readdirSync(P.files)) {
+    if (!/\.json$/.test(f)) continue;
+    const m = readJson(path.join(P.files, f), null); if (!m || m.by !== 'bewerber' || used.has(m.id)) continue;
+    if (Date.now() - new Date(m.at).getTime() < 2 * 864e5) continue;
+    try { fs.unlinkSync(path.join(P.files, m.id)); } catch (e) { /* weg */ }
+    try { fs.unlinkSync(path.join(P.files, f)); } catch (e) { /* weg */ }
+    n++;
+  }
+  if (n) { log('Bewerber-Dateien gelöscht: ' + n); audit('Server', 'bewerber-dateien gelöscht', String(n)); }
+  return n;
 }
 
 /* ---------------- Anfragen verteilen ---------------- */
@@ -1137,6 +1188,40 @@ async function handle(req, res) {
       setPw(u, f.pw); saveUsers(); RESETS.delete(k); for (const [kk, s] of SESS) if (s.uid === u.id) SESS.delete(kk); saveSess(); audit(u.name, 'passwort zurückgesetzt');
       return send(res, 302, '', 'text/plain', { Location: '/login' });
     }
+  }
+  /* Öffentliche Bewerbungsseite: ohne Anmeldung */
+  if (p === '/mieten' || p === '/mieten/') {
+    if (M !== 'GET' && M !== 'HEAD') return send(res, 405, 'Nicht erlaubt');
+    let m; try { m = await mietLaden(); } catch (e) { log('Bewerbungsseite: ' + e.message); }
+    if (!m || !m.html) return send(res, 503, page('Wohnungen', '<h1>Wohnungen</h1><p>Die Seite ist gerade nicht verfügbar. Bitte versuchen Sie es in wenigen Minuten noch einmal.</p>'), 'text/html; charset=utf-8');
+    return send(res, 200, m.html, 'text/html; charset=utf-8', { 'Cache-Control': 'no-store' });
+  }
+  if (p === '/mieten/datei' && M === 'POST') {
+    if (!sameOrigin(req)) return fail(res, 403, 'csrf', 'Herkunft ungültig');
+    if (bwZuViel(ipOf(req), 'datei', 5)) return fail(res, 429, 'too_many', 'Heute wurden von dieser Adresse schon mehrere Dateien hochgeladen. Bitte morgen erneut versuchen oder den Schein zur Besichtigung mitbringen.');
+    return upload(req, res, { id: 'bewerber', name: 'Bewerber', role: 'bewerber' }, { maxMB: 10, only: /^(application\/pdf|image\/(jpeg|png|webp|heic|heif))/, msg: 'Bitte den Schein als PDF oder Foto (JPG, PNG) hochladen.' });
+  }
+  if (p === '/mieten/bewerbung' && M === 'POST') {
+    if (!sameOrigin(req)) return fail(res, 403, 'csrf', 'Herkunft ungültig');
+    const ip = ipOf(req), j = await bodyJson(req, 65536), b = bwFelder(j.b || {}), typ = j.typ === 'mieten' ? 'mieten' : 'besichtigung';
+    if (String((j.b || {}).web || '').trim()) return json(res, 200, { ok: true }); // Spam-Falle: stillschweigend verwerfen
+    if (!(+j.t0 > 0) || Date.now() - (+j.t0) < 4000) return fail(res, 400, 'invalid_argument', 'Bitte das Formular in Ruhe ausfüllen und dann erneut senden.');
+    const m = await mietLaden().catch(() => null), ins = m && m.info && (m.info.inserate || []).find(x => x.id === String(j.exid || ''));
+    if (!ins) return fail(res, 404, 'not_found', 'Dieses Inserat ist nicht mehr online. Bitte die Seite neu laden.');
+    const f = bwFehlt(typ, b, ins); if (f.length) return fail(res, 400, 'invalid_argument', 'Bitte ergänzen: ' + f.join(', '));
+    let datei = null;
+    if (b.datei) { const meta = FILE_ID.test(b.datei) ? readJson(path.join(P.files, b.datei + '.json'), null) : null; if (!meta || meta.by !== 'bewerber') return fail(res, 400, 'invalid_argument', 'Die hochgeladene Datei wurde nicht gefunden. Bitte erneut hochladen.'); datei = { n: meta.name, typ: meta.type, url: '/api/files/' + meta.id }; }
+    if (bwZuViel(ip, 'bewerbung', 10)) return fail(res, 429, 'too_many', 'Von dieser Adresse sind heute schon viele Anfragen eingegangen. Bitte morgen erneut versuchen oder uns anrufen.');
+    const id = 'bw' + rnd(10);
+    inboxAdd([{ id, quelle: 'bewerbung', typ, exid: ins.id, datum: today(), b, datei }]); scheduleInbox(3000);
+    audit('Bewerber', typ === 'mieten' ? 'anmietwunsch' : 'besichtigungsanfrage', ins.titel + ' | ' + b.vor + ' ' + b.nach);
+    let mailOk = false;
+    if (CFG.mail.type === 'smtp' || CFG.mail.type === 'graph') {
+      try { await mcpCall('Gmail', 'send_message', { to: [b.mail], subject: (typ === 'mieten' ? 'Ihre Bewerbung: ' : 'Ihre Anfrage: ') + ins.titel, body: bwMailText(typ, b, ins, m.info) }, 'Bewerbungsseite'); mailOk = true; }
+      catch (e) { log('Bestätigungsmail: ' + e.message); }
+    }
+    pushStaff({ title: typ === 'mieten' ? 'Neuer Anmietwunsch' : 'Neue Besichtigungsanfrage', body: b.vor + ' ' + b.nach + ': ' + ins.titel, url: '/', tag: 'bewerbung' }).catch(() => {});
+    return json(res, 200, { ok: true, mail: mailOk });
   }
   if (p === '/logout') {
     const t = cookies(req).hv_s; if (t) { SESS.delete(sha(t)); saveSess(); }
@@ -1276,6 +1361,7 @@ async function handle(req, res) {
     if (!Core.validPath(dp)) return fail(res, 400, 'invalid_argument', 'Ungültiger Pfad');
     if (M === 'GET') { if (!canRead(u, dp)) return fail(res, 403, 'permission_denied'); const b = store.get(dp); return json(res, 200, { exists: b != null, b }); }
     if (!canWrite(u, dp)) return fail(res, 403, 'permission_denied', 'Keine Schreibberechtigung.');
+    MIET.at = 0; // Bewerbungsseite beim nächsten Aufruf neu bauen
     if (M === 'PUT') {
       const j = await bodyJson(req, (/^b\//.test(dp) ? 24 : 4) * 1048576);
       if (!j || typeof j.b !== 'object' || j.b === null) return fail(res, 400, 'invalid_argument', 'Inhalt fehlt');
