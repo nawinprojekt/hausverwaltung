@@ -188,14 +188,14 @@ Erzeugt aus der Navigation der Software (tests/render-test.js liste). Status: �
 
 Abläufe von Anfang bis Ende (zusätzlich zu den Unterpunkten):
 
-| ☑ | Ablauf | 1 | Objekt mit Einheiten, Eigentümern bzw. Mietern anlegen |  |
-| ☑ | Ablauf | 2 | Anruf-Assistent: Einheit wählen, Vertrag als Entwurf, Neuvermietungs-Kette bis Einzug |  |
-| ☑ | Ablauf | 3 | Ticket › Schadensmeldung › Handwerkerauftrag › Rechnung prüfen › Freigabe › Zahlung |  |
-| ☑ | Ablauf | 4 | Sollstellung › Kontoauszug einlesen › Abgleich › Mahnlauf › Ratenzahlung |  |
-| ☑ | Ablauf | 5 | Nebenkostenabrechnung (Mietobjekt) und Hausgeldabrechnung mit Wirtschaftsplan (WEG) |  |
-| ☑ | Ablauf | 6 | Eigentümerversammlung: Einladung, Tagesordnung, Beschlüsse, Protokoll, Umlaufbeschluss |  |
-| ☑ | Ablauf | 7 | Kündigung › Übergabe › Kaution › Inserat › Interessent |  |
-| ☑ | Ablauf | 8 | Schreiben, Rundschreiben, Postausgang, E-Mail |  |
-| ☑ | Ablauf | 9 | Fristen-Automatik über Nacht (fa) und Prüfserien |  |
-| ☑ | Ablauf | 10 | Mitarbeiter, Rechte, Login, Portal für Eigentümer und Mieter |  |
-| ☑ | Ablauf | 11 | Datensicherung, Export, Import, Datenqualität |  |
+| ☑ | Ablauf | 1 | Objekt mit Einheiten, Eigentümern bzw. Mietern anlegen | Objekt „Testweg 7“ (Mietverwaltung) mit Einheit WE 1 und Mieter über die Oberfläche angelegt |
+| ☑ | Ablauf | 2 | Anruf-Assistent: Einheit wählen, Vertrag als Entwurf, Neuvermietungs-Kette bis Einzug | Lief erst nach zwei Korrekturen: Kette startete nicht, wenn der neue Vertrag schon als Entwurf da war; Schritt „Mietvertrag“ legte einen zweiten Vertrag an – beides behoben |
+| ☑ | Ablauf | 3 | Ticket › Schadensmeldung › Handwerkerauftrag › Rechnung prüfen › Freigabe › Zahlung | Ticket → Auftrag A-2026-0001 → UBL-E-Rechnung automatisch zugeordnet, IBAN-Abweichung gewarnt, Prüfung und Freigabe → SEPA-Lauf mit XML |
+| ☑ | Ablauf | 4 | Sollstellung › Kontoauszug einlesen › Abgleich › Mahnlauf › Ratenzahlung | CSV-Kontoauszug: 2 Buchungen, Rechnung bezahlt, Zahllauf gebucht, Eingang dem ältesten offenen Soll vorgeschlagen; Mahnlauf und Ratenzahlung (3 × 188,84 €) mit Schreiben |
+| ☑ | Ablauf | 5 | Nebenkostenabrechnung (Mietobjekt) und Hausgeldabrechnung mit Wirtschaftsplan (WEG) | Betriebskosten: Import aus Buchungen zunächst leer (negative Beträge) – behoben; 11 Abrechnungsschreiben; Wirtschaftsplan Lindenweg 2026 mit Planansätzen je Konto, Hausgeld-Beschluss |
+| ☑ | Ablauf | 6 | Eigentümerversammlung: Einladung, Tagesordnung, Beschlüsse, Protokoll, Umlaufbeschluss | TOP, Einladung, Anwesenheit, Beschluss 9/2/1, Niederschrift, Beschluss-Sammlung; Umlaufbeschluss über Abstimmungen geprüft (Karte „Umlaufbeschluss starten“ nutzt prompt(), siehe oben); Handstimme ohne gewählten Eigentümer wird jetzt ignoriert |
+| ☑ | Ablauf | 7 | Kündigung › Übergabe › Kaution › Inserat › Interessent | Kündigung Karin Vogel: Kette mit 9 Schritten, Bestätigung und Eigentümer-Info als Entwurf, Inserat, Übergabe (Auszug), Kautionsabrechnung mit offenen Forderungen, Interessentin erfasst |
+| ☑ | Ablauf | 8 | Schreiben, Rundschreiben, Postausgang, E-Mail | Schreiben freigegeben, PDF, E-Mail-Vorbereitung (ohne Mailserver über das Mailprogramm); Rundschreiben je Objekt mit Empfängerwahl, Versand (BCC) und Aushang (im Portal sichtbar) |
+| ☑ | Ablauf | 9 | Fristen-Automatik über Nacht (fa) und Prüfserien | Standardserien (10) angelegt; die Fristen-Automatik erzeugt bei überfälliger Prüfung ein Ticket |
+| ☑ | Ablauf | 10 | Mitarbeiter, Rechte, Login, Portal für Eigentümer und Mieter | Mitarbeiter und Zugänge mit Rechtevorlagen; Portal: Registrierung mit Zugangscode, Anliegen, Schwarzes Brett, Schadensmeldung kommt als Ticket (Quelle Portal) an. Hinweis: Portal-Anmeldung im selben Browser ersetzt die Admin-Sitzung (ein Cookie je Browser) |
+| ☑ | Ablauf | 11 | Datensicherung, Export, Import, Datenqualität | Sicherung (JSON) herunterladen und einspielen (Rückfrage vor dem Ersetzen), DATEV-Buchungsstapel, Datenqualität listet Eigentümer ohne E-Mail |
