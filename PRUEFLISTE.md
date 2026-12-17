@@ -34,6 +34,7 @@ Erzeugt aus der Navigation der Software (tests/render-test.js liste). Status: �
 | ☑ | Vermietung | Vermarktung | Selbstauskunft |  |
 | ☑ | Vermietung | Vermarktung | Mietverträge *(Mietverhältnis)* |  |
 | ☑ | Vermietung | Vermarktung | Kündigungen | Ablauf 7 geprüft |
+| ☑ | Vermietung | Vermarktung | Mieterwechsel | Neu am 17.12.2026: Stand je Einheit (vermietet, gekündigt, Leerstand, Neuvermietung), Journal je Wohnung mit eigenen Notizen und Textausgabe, Häkchen „ehemalige Mieter anzeigen“ (gilt auch für Objekt › Mieter und das Mietverträge-Archiv); App-Test Abschnitt 20, Render-Test, im Browser geprüft |
 | ☑ | Vermietung | Vermarktung | Mieterhöhungen |  |
 | ☑ | Vermietung | Vermarktung | Kautionen | Testdaten ohne Kautionskonto („Anlage nicht dokumentiert“); Prüfung „über 3 Kaltmieten“ schlug bei genau drei Kaltmieten an (Rundung) – behoben |
 | ✎ | Vermietung | Vermarktung | Übergaben | Menüpunkt zeigt den Inhalt der Objektübernahme (Büro) statt der Wohnungsübergaben – Beschriftung oder Ziel prüfen |

@@ -8846,6 +8846,80 @@ Object.assign(SCH,{Anfragen:'Anfragen von Portalen und von der eigenen Bewerbung
 function bwObjCard(o){return `<div class="card"><h3>Bewerbungsseite</h3><label><input type="checkbox" ${o.tiere?'checked':''} onchange="upd('objekte','${o.id}','tiere',this.checked)"> Tierhaltung zustimmungspflichtig (blendet im Formular „Diese Wohnung möchte ich mieten“ die Haustierfrage ein; Kleintiere sind immer erlaubt)</label></div>`}
 {const _obBw=objekt;objekt=function(){const h=_obBw.apply(this,arguments);if(S.ot!='Stammdaten')return h;const o=L('objekte').find(x=>x.id==S.o);return o?h+bwObjCard(o):h}}
 /* ===================== ENDE BEWERBUNG ===================== */
+/* ===================== MIETERWECHSEL: Journal je Wohnung, aktuelle und ehemalige Mieter ===================== */
+/* Vermietung › Mieterwechsel zeigt jede Einheit der Mietobjekte mit ihrem Stand (vermietet, gekündigt, Leerstand, Neuvermietung
+   läuft, Einzug steht an) und verbindet die vorhandenen Ketten: „Kündigung erfassen“ startet die Kündigungskette, „Neuvermietung
+   starten“ die Neuvermietung mit den Daten des auslaufenden Vertrags. Je Wohnung gibt es ein Journal: Mietverhältnisse, Kündigungen,
+   Übergaben mit Protokoll, Neuvermietung, Mieterhöhungen, Schäden, Schreiben, Tickets, Inserate und eigene Notizen in zeitlicher
+   Folge. Ehemalige Mieter sind ausgeblendet, bis das Häkchen „ehemalige Mieter anzeigen“ gesetzt ist; es gilt für die Sitzung und
+   wirkt hier, im Objekt unter „Mieter“ und bei den Mietverträgen (Archiv). */
+const mwMv=(obj,einh)=>L('mv').filter(m=>m.obj==obj&&nm(m.einh||'')==nm(einh||'')&&m.mieter);
+const mwAlt=m=>!!(bkaOk(m.ende)&&m.ende<td());
+// Ehemalig ist ein Zugang mit Rolle Mieter, wenn ein Auszugsdatum eingetragen ist oder alle passenden Mietverträge beendet sind
+function mwIstAlt(z){if(!z||z.rolle!='Mieter')return false;if(bkaOk(z.aus)&&z.aus<td())return true;const l=L('mv').filter(m=>m.obj==z.obj&&nm(m.einh||'')==nm(z.einh||'')&&nm(m.mieter||'')==nm(z.name||''));return l.length>0&&l.every(mwAlt)}
+const mwBox=n=>`<label class="mu" style="white-space:nowrap"><input type="checkbox" ${S.mwAlt?'checked':''} onchange="S.mwAlt=this.checked;R()"> ehemalige Mieter anzeigen${n?` <span class="mu">(${n} ausgeblendet)</span>`:''}</label>`;
+function mwStand(obj,einh){const t=td(),l=mwMv(obj,einh),akt=l.find(m=>(!m.beginn||m.beginn<=t)&&(!bkaOk(m.ende)||m.ende>=t))||null,
+ kuenftig=l.filter(m=>m.beginn&&m.beginn>t).sort((a,b)=>a.beginn<b.beginn?-1:1)[0]||null,
+ kd=L('ketten').find(c=>c.typ=='kuendigung'&&c.st=='läuft'&&c.obj==obj&&nm(c.einh||'')==nm(einh||''))||null,
+ nv=ktRun('neuvermietung').find(c=>c.obj==obj&&nm(c.einh||'')==nm(einh||''))||null,
+ alt=l.filter(mwAlt).sort((a,b)=>a.ende<b.ende?1:-1);
+ let st='',cls='';
+ if(akt&&bkaOk(akt.ende)){st='gekündigt zum '+dD(akt.ende);cls='y'}else if(akt){st='vermietet'}else if(kuenftig){st='Einzug am '+dD(kuenftig.beginn);cls='g'}else if(nv){st='Neuvermietung läuft';cls='y'}else{st='Leerstand'+(alt[0]?' seit '+dD(alt[0].ende):'');cls='r'}
+ return{akt,kuenftig,kd,nv,alt,st,cls}}
+function mwView(){const cur=cob(),rows=nvUnits().filter(u=>!cur||u.obj==cur);
+ // Einheiten, die nur über einen Mietvertrag bekannt sind, kommen dazu
+ L('mv').filter(m=>m.obj&&m.einh&&(!cur||m.obj==cur)&&!rows.some(u=>u.obj==m.obj&&nm(u.einh)==nm(m.einh))&&L('objekte').some(o=>o.name==m.obj&&!isW(o))).forEach(m=>{if(!rows.some(u=>u.obj==m.obj&&nm(u.einh)==nm(m.einh)))rows.push({obj:m.obj,einh:m.einh,fl:0})});
+ let hid=0;const ST=rows.map(u=>mwStand(u.obj,u.einh)),z=k=>ST.filter(s=>s.st.startsWith(k)).length;
+ const tr=rows.map((u,i)=>{const s=ST[i];if(!S.mwAlt)hid+=s.alt.length;const q=KQ8(u.obj)+','+KQ8(u.einh),akt=s.akt||s.kuenftig,v=s.akt||s.alt[0]||null,
+  altH=S.mwAlt&&s.alt.length?`<div class="mu" style="white-space:normal">ehemals: ${s.alt.map(m=>esc(m.mieter)+' ('+dD(m.beginn)+' – '+dD(m.ende)+')').join(', ')}</div>`:'',
+  b=[`<button class="btn" onclick="mwJournal(${q})">Journal</button>`];
+  if(s.akt&&!bkaOk(s.akt.ende)&&!s.kd)b.push(`<button class="btn" onclick="kdNew(${KQ8(s.akt.id)})">Kündigung erfassen</button>`);
+  if(s.kd)b.push(`<button class="btn" onclick="S.kd=${KQ8(s.kd.id)};gP('Vermarktung','Kündigungen')">Kündigung öffnen</button>`);
+  if(!s.kuenftig&&!s.nv&&(!s.akt||bkaOk(s.akt.ende)))b.push(`<button class="btn" onclick="nvNew({obj:${KQ8(u.obj)},einh:${KQ8(u.einh)},ab:${KQ8(s.akt?ad(s.akt.ende,1):td())},miete:${KQ8(v?String(v.miete||''):'')},nk:${KQ8(v?String(v.nk||''):'')},kaution:${KQ8(v?String(v.kaution||''):'')}})">Neuvermietung starten</button>`);
+  if(s.nv)b.push(`<button class="btn" onclick="S.kt=${KQ8(s.nv.id)};gP('Vermarktung','Neuvermietung')">Neuvermietung öffnen</button>`);
+  return `<tr><td>${esc(u.obj)}</td><td>${esc(u.einh)}</td><td style="white-space:normal">${akt?esc(akt.mieter)+(akt.beginn?' <span class="mu">seit '+dD(akt.beginn)+'</span>':''):'<span class="mu">–</span>'}${altH}</td><td><span class="tag ${s.cls}">${esc(s.st)}</span></td><td>${s.alt.length||'<span class="mu">–</span>'}</td><td style="white-space:normal">${b.join(' ')}</td></tr>`});
+ return `<div class="card"><div class="f" style="justify-content:space-between;align-items:center"><div><b>${rows.length}</b> Einheiten · ${z('vermietet')} vermietet · ${z('gekündigt')} gekündigt · ${z('Leerstand')} Leerstand · ${z('Neuvermietung')+z('Einzug')} in Neuvermietung</div>${mwBox(hid)}</div></div>
+ <div class="card">${tbl(['Objekt','Einheit','Mieter','Stand','ehemalige',''],tr)}${rows.length?'':'<p class="mu">Keine Einheiten in Mietobjekten. Einheiten legst du im Objekt unter „Verteilerschlüssel“ an.</p>'}</div>`}
+// Alle Ereignisse einer Wohnung, neueste zuerst
+function mwEvents(obj,einh){const E=[],t=td(),same=x=>x.obj==obj&&nm(x.einh||'')==nm(einh||''),add=(d,was,det,cls,id)=>{if(!d)return;E.push({d:String(d).slice(0,10),was,det:det||'',cls:cls||'',id:id||''})};
+ const zid=new Set(L('zugaenge').filter(z=>z.rolle=='Mieter'&&same(z)).map(z=>z.id)),ket=L('ketten').filter(same),kid=new Set(ket.map(c=>c.id));
+ mwMv(obj,einh).forEach(m=>{add(m.beginn,(m.beginn>t?'Einzug geplant: ':'Mietbeginn: ')+m.mieter,[fnum(m.miete)?'Kaltmiete '+eur(m.miete):'',fnum(m.nk)?'Nebenkosten '+eur(m.nk):'',fnum(m.kaution)?'Kaution '+eur(m.kaution):'',m.mietart&&m.mietart!='Normal'?m.mietart:''].filter(Boolean).join(' · '),'g');
+  if(bkaOk(m.kuend))add(m.kuend,'Kündigung eingegangen: '+m.mieter,bkaOk(m.ende)?'Mietende '+dD(m.ende):'','y');
+  if(bkaOk(m.ende))add(m.ende,(m.ende<t?'Auszug / Mietende: ':'Mietende vereinbart: ')+m.mieter,m.krueck?'Kaution zurückgezahlt':fnum(m.kaution)?'Kaution offen: '+eur(m.kaution):'',m.ende<t?'':'y')});
+ ket.forEach(c=>{const n=c.typ=='kuendigung'?'Kündigung':(KT_T[c.typ]||c.typ);add(c.am,'Vorgangskette „'+n+'“ begonnen'+(c.mieter?': '+c.mieter:''),c.st!='läuft'?'Stand: '+c.st+(c.fertig?' am '+dD(c.fertig):''):'läuft');
+  (c.steps||[]).forEach(s=>{if(s.done)add(s.done,n+': '+s.t,s.dvon?'erledigt von '+s.dvon:'')});
+  if(c.typ=='mieterhoehung'&&bkaOk(c.wirk))add(c.wirk,'Mieterhöhung wirksam: '+eur(c.alt)+' → '+eur(c.neu),c.zus?'Zustimmung: '+c.zus:'')});
+ L('uebergaben').filter(same).forEach(u=>{const p=u.prot||{},zl=(p.zaehler||[]).filter(x=>x.stand!==''&&x.stand!=null).map(x=>x.art+' '+x.stand).join(', '),sk=(p.schl||[]).reduce((a,x)=>a+(+x.n||0),0),mg=(p.raeume||[]).filter(x=>x.z=='Mängel').length;
+  add(u.datum,'Übergabe ('+(u.typ||'')+'): '+(u.mieter||''),[p.fertig?'Protokoll unterschrieben am '+dD(String(p.fertig).slice(0,10)):'Protokoll offen',zl?'Zähler: '+zl:'',sk?sk+' Schlüssel':'',mg?mg+' Raum/Räume mit Mängeln':''].filter(Boolean).join(' · '),p.fertig?'g':'y')});
+ L('schaeden').filter(same).forEach(s=>add(s.datum,'Schaden: '+(s.beschr||''),[s.art,s.st,s.vers?'Versicherungsschaden':''].filter(Boolean).join(' · '),'r'));
+ L('doks').filter(d=>(d.zi&&zid.has(d.zi))||(d.obj==obj&&d.einh&&nm(d.einh)==nm(einh))).forEach(d=>add(d.datum,'Schreiben: '+(d.titel||''),(DKS[d.st]||[d.st||''])[0]+(d.zn?' · an '+d.zn:'')));
+ L('tickets').filter(x=>(x.kid&&zid.has(x.kid))||(x.kette&&kid.has(x.kette))).forEach(x=>add(x.am||x.wv,'Ticket: '+(x.titel||''),x.st));
+ L('inserate').filter(same).forEach(r=>add(r.von||r.datum||r.am,'Inserat: '+(r.st||'')+(r.portal?' · '+r.portal:''),fnum(r.miete)?eur(r.miete):''));
+ L('mwj').filter(same).forEach(n=>add(n.datum,'Notiz: '+n.text,n.von?'von '+n.von:'','n',n.id));
+ return E.sort((a,b)=>a.d<b.d?1:a.d>b.d?-1:0)}
+function mwJournalHtml(obj,einh){const E=mwEvents(obj,einh),s=mwStand(obj,einh),q=KQ8(obj)+','+KQ8(einh),t=td(),
+ mvs=mwMv(obj,einh).slice().sort((a,b)=>(a.beginn||'')<(b.beginn||'')?1:-1),
+ ml=mvs.map(m=>{const z=ktZ(obj,einh,m.mieter),alt=mwAlt(m);return `<tr><td>${esc(m.mieter)} ${alt?'<span class="tag">ehemalig</span>':m.beginn>t?'<span class="tag g">künftig</span>':'<span class="tag g">aktuell</span>'}</td><td>${dD(m.beginn)} – ${bkaOk(m.ende)?dD(m.ende):'offen'}</td><td>${eur(m.miete)}</td><td>${fnum(m.kaution)?eur(m.kaution)+(m.krueck?' <span class="ok">zurückgezahlt</span>':alt?' <span class="w">offen</span>':''):'–'}</td><td>${z?`<button class="btn" onclick="pdet(${KQ8(z.id)})">Daten</button>`:'<span class="mu">kein Zugang</span>'}</td></tr>`}),
+ html=`<p><span class="tag ${s.cls}">${esc(s.st)}</span> · ${mvs.length} Mietverhältnis${mvs.length==1?'':'se'} · ${E.length} Einträge</p>
+ <h3>Mieter dieser Wohnung</h3>${mvs.length?tbl(['Mieter','Zeitraum','Kaltmiete','Kaution',''],ml):'<p class="mu">Noch kein Mietvertrag für diese Einheit.</p>'}
+ <h3>Journal</h3><div class="f wf"><label>Datum<input type="date" id="mwj_d" value="${t}"></label><label style="flex:1">Notiz<input id="mwj_t" style="width:100%" placeholder="z. B. Kellerschlüssel nachträglich übergeben"></label><button class="btn" onclick="mwNote(${q})">Eintrag hinzufügen</button></div>
+ ${E.length?tbl(['Datum','Ereignis','Details',''],E.map(e=>`<tr><td style="white-space:nowrap">${dD(e.d)}</td><td style="white-space:normal">${e.cls=='n'?esc(e.was):`<span class="${e.cls=='g'?'ok':e.cls=='r'||e.cls=='y'?'w':''}">${esc(e.was)}</span>`}</td><td style="white-space:normal" class="mu">${esc(e.det)}</td><td>${e.id?`<button class="btn" title="Notiz löschen" onclick="mwNoteDel(${KQ8(e.id)},${q})">✕</button>`:''}</td></tr>`)):'<p class="mu">Noch keine Einträge.</p>'}
+ <p><button class="btn" onclick="mwText(${q})">Als Text</button></p>`;
+ return ['Journal '+(einh||'')+' · '+(obj||''),html]}
+function mwJournal(obj,einh){const r=mwJournalHtml(obj,einh);mo(esc(r[0]),r[1]);if(typeof moWide=='function')moWide()}
+function mwJz(zid){const z=L('zugaenge').find(x=>x.id==zid);if(z)mwJournal(z.obj,z.einh||'')}
+function mwNote(obj,einh){const d=$('mwj_d'),x=$('mwj_t'),txt=x?String(x.value||'').trim():'';if(!txt)return plToast('Bitte einen Text eintragen.');L('mwj').push({id:uid(),obj,einh,datum:d&&bkaOk(d.value)?d.value:td(),text:txt,von:me()||'',am:dkNow()});sv();mwJournal(obj,einh)}
+function mwNoteDel(id,obj,einh){D.mwj=L('mwj').filter(n=>n.id!=id);sv();mwJournal(obj,einh)}
+function mwText(obj,einh){const E=mwEvents(obj,einh);xout('Journal '+(einh||'')+' · '+(obj||''),E.slice().reverse().map(e=>dD(e.d)+'  '+e.was+(e.det?' – '+e.det:'')).join('\n'),{hint:'Chronologisch, älteste zuerst.'})}
+/* Einbau: Objekt › Mieter mit Filter und Journal-Knopf, Mietverträge-Archiv hinter dem Häkchen, Reiter im Menü */
+{const _pers0=pers;pers=function(o,rl){if(rl!='Mieter')return _pers0(o,rl);const hid=S.mwAlt?0:L('zugaenge').filter(r=>r.obj==o.name&&r.rolle==rl&&mwIstAlt(r)).length;
+ return `<p><button class="btn p" onclick="pall('${o.id}','${rl}')">Alle noch nicht aktiven einladen</button> ${mwBox(hid)}</p>`+coll('zugaenge',ZF.map(f=>['obj','rolle'].includes(f.k)?{...f,h:1}:f),{flt:r=>r.obj==o.name&&r.rolle==rl&&(S.mwAlt||!mwIstAlt(r)),def:()=>({obj:o.name,rolle:rl}),x:ZX.concat([['Stand',r=>mwIstAlt(r)?'<span class="tag">ehemalig</span>':'']]),a:[['Code senden','pinv'],['Vorschau','pvOpen'],['Journal','mwJz']],open:'pdet',note:'„Code senden“ erzeugt einen einmaligen Zugangscode und bereitet die E-Mail vor; auch erneut, wenn jemand nicht mehr hineinkommt. Die Nutzer vergeben ihr Passwort selbst. Ehemalige Mieter (Mietvertrag beendet) erscheinen erst mit dem Häkchen oben; „Journal“ zeigt alles zur Wohnung.'})}}
+{const _mv1=mvView;mvView=function(){const h=_mv1();if(S.mwAlt)return h;const k='<div class="card"><h3>Beendete Mietverträge (Archiv)</h3>',i=h.indexOf(k);if(i<0)return h;const j=h.indexOf('</div>',i),n=L('mv').filter(m=>m.ende&&m.ende<td()).length;return h.slice(0,i)+`<div class="card"><div class="f">${mwBox(n)}</div></div>`+(j<0?'':h.slice(j+6))}}
+{const i=GR.Vermarktung.findIndex(e=>e[0]=='Kündigungen');if(!GR.Vermarktung.some(e=>e[0]=='Mieterwechsel'))GR.Vermarktung.splice(i<0?GR.Vermarktung.length:i+1,0,['Mieterwechsel','Wechsel',null]);GC.Vermarktung=GC.Vermarktung||{};GC.Vermarktung.Mieterwechsel='Mietverhältnis';if(!SU.Vermietung.includes('Mieterwechsel'))SU.Vermietung.push('Mieterwechsel')}
+XV.Wechsel=()=>mwView();
+{const _xvmw=XV.Vermietung;XV.Vermietung=s=>s=='Mieterwechsel'?mwView():_xvmw(s)}
+Object.assign(SCH,{Mieterwechsel:'Jede Wohnung der Mietobjekte mit Stand und Knöpfen für Kündigung und Neuvermietung. „Journal“ zeigt alles zu dieser Wohnung in zeitlicher Folge, auch eigene Notizen. Ehemalige Mieter sind ausgeblendet, bis das Häkchen gesetzt ist – das gilt auch im Objekt unter „Mieter“ und bei den Mietverträgen.'});
+/* ===================== ENDE MIETERWECHSEL ===================== */
 if(!D.seed1){D.seed1=1;L('objekte').push({id:uid(),name:'Musterstraße 1',art:'WEG',eig:'WEG Musterstraße 1'});['Max Mustermann','Max Musterfrau'].forEach(n=>L('zugaenge').push({id:uid(),name:n,rolle:'Eigentümer',obj:'Musterstraße 1'}));sv()}
 R();
 </script>

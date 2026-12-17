@@ -502,6 +502,35 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ok(/Ablesung anfordern/.test(za) && /drei Tage vor dem Stichtag/.test(za) && !/Ablage-Ordner und automatische Sicherung/.test(za), 'Zähler-Ansicht zeigt „Ablesung anfordern“ (Namenskollision ablCard behoben)', za.slice(0, 200));
     ok((st.match(/<h3>Ablage-Ordner und automatische Sicherung/g) || []).length === 1, 'Einstellungen zeigen die Ablage-Karte genau einmal', (st.match(/<h3>Ablage-Ordner und automatische Sicherung/g) || []).length);
   }
+  /* 20. Mieterwechsel: Stand je Einheit, Journal, Filter ehemalige Mieter */
+  {
+    ev('L("einheiten").push({id:"eW7",obj:"Haus A",einh:"W7",flaeche:55,mea:300});L("mv").push({id:"mwAkt1",obj:"Haus A",einh:"W7",mieter:"Tim Test",beginn:"2021-02-01",miete:520,nk:110,kaution:1560},{id:"mwAlt1",obj:"Haus A",einh:"W7",mieter:"Vera Vormieterin",beginn:"2012-03-01",ende:"2019-12-31",miete:450,nk:90,kaution:1350,krueck:true});L("zugaenge").push({id:"zAkt1",name:"Tim Test",rolle:"Mieter",obj:"Haus A",einh:"W7"},{id:"zAlt1",name:"Vera Vormieterin",rolle:"Mieter",obj:"Haus A",einh:"W7"});L("uebergaben").push({id:"ugAlt1",obj:"Haus A",einh:"W7",mieter:"Vera Vormieterin",typ:"Auszug",datum:"2019-12-30",prot:{fertig:"2019-12-30 10:00",zaehler:[{art:"Strom",nr:"1",stand:"12345"}],schl:[{a:"Haustür",n:"2"}],raeume:[{n:"Bad",z:"Mängel",b:"Fuge"}]}});S.mwAlt=false');
+    ok(ev('mwIstAlt(L("zugaenge").find(z=>z.id=="zAlt1"))') === true && ev('mwIstAlt(L("zugaenge").find(z=>z.id=="zAkt1"))') === false, 'Ehemalige Mieter werden am beendeten Mietvertrag erkannt, aktuelle nicht');
+    const st1 = ev('JSON.stringify(mwStand("Haus A","W7"))'), st2 = ev('mwStand("Haus A","W2").st'), st3 = ev('JSON.stringify(mwStand("Haus A","W8"))');
+    ok(/"st":"vermietet"/.test(st1) && /Vera Vormieterin/.test(st1), 'Stand W7: vermietet, mit einer ehemaligen Mieterin', st1.slice(0, 200));
+    ok(/^gekündigt zum /.test(st2), 'Stand W2: gekündigt zum Mietende', st2);
+    ok(/"st":"Leerstand/.test(st3), 'Stand ohne Mietvertrag: Leerstand', st3);
+    const v0 = ev('XV.Vermietung("Mieterwechsel")'), p0 = ev('pers(L("objekte").find(o=>o.id=="o1"),"Mieter")'), m0 = ev('mvView()');
+    ok(/Tim Test/.test(v0) && !/Vera Vormieterin/.test(v0) && /ehemalige Mieter anzeigen/.test(v0) && /mwJournal/.test(v0) && /Kündigung erfassen/.test(v0), 'Mieterwechsel-Ansicht zeigt aktuelle Mieter, blendet ehemalige aus, bietet Journal und Kündigung', v0.length);
+    ok(/Tim Test/.test(p0) && !/Vera Vormieterin/.test(p0) && /mwJz/.test(p0), 'Objekt › Mieter blendet ehemalige Mieter ohne Häkchen aus und hat den Journal-Knopf');
+    ok(!/Beendete Mietverträge \(Archiv\)/.test(m0) && /ehemalige Mieter anzeigen/.test(m0), 'Mietverträge: Archiv ohne Häkchen ausgeblendet');
+    ev('S.mwAlt=true');
+    const v1 = ev('XV.Vermietung("Mieterwechsel")'), p1 = ev('pers(L("objekte").find(o=>o.id=="o1"),"Mieter")'), m1 = ev('mvView()');
+    ok(/Vera Vormieterin/.test(v1) && /Vera Vormieterin/.test(p1) && /Beendete Mietverträge \(Archiv\)/.test(m1), 'Mit Häkchen erscheinen ehemalige Mieter in allen drei Ansichten');
+    ev('S.mwAlt=false');
+    ok(ev('GR.Vermarktung.some(e=>e[0]=="Mieterwechsel")') === true && ev('GC.Vermarktung.Mieterwechsel') === 'Mietverhältnis' && /Tim Test/.test(ev('XV.Wechsel()')), 'Reiter „Mieterwechsel“ steht im Menü bei Mietverhältnis und rendert');
+    const j = ev('mwJournalHtml("Haus A","W7")[1]');
+    ok(/Mietbeginn: Tim Test/.test(j) && /Mietbeginn: Vera Vormieterin/.test(j) && /Auszug \/ Mietende: Vera Vormieterin/.test(j) && /Kaution zurückgezahlt/.test(j), 'Journal W7 zeigt Mietbeginn, Auszug und Kautionsrückzahlung', j.slice(0, 300));
+    ok(/Übergabe \(Auszug\): Vera Vormieterin/.test(j) && /Protokoll unterschrieben am 30\.12\.2019/.test(j) && /Zähler: Strom 12345/.test(j) && /2 Schlüssel/.test(j) && /1 Raum\/Räume mit Mängeln/.test(j), 'Journal zeigt die Übergabe mit Protokoll, Zählern, Schlüsseln und Mängeln');
+    ok(/ehemalig/.test(j) && /aktuell/.test(j), 'Mieterliste im Journal kennzeichnet aktuelle und ehemalige Mieter');
+    const n0 = ev('mwEvents("Haus A","W7").length');
+    ev('L("mwj").push({id:"n1",obj:"Haus A",einh:"W7",datum:"' + today + '",text:"Kellerschlüssel übergeben",von:"Admin"})');
+    const j2 = ev('mwJournalHtml("Haus A","W7")[1]');
+    ok(ev('mwEvents("Haus A","W7").length') === n0 + 1 && /Notiz: Kellerschlüssel übergeben/.test(j2) && /mwNoteDel/.test(j2), 'Eigene Notiz steht im Journal und lässt sich löschen');
+    const tx = ev('(function(){let out="";const _x=xout;xout=function(t,x){out=x};mwText("Haus A","W7");xout=_x;return out})()');
+    ok(/Kellerschlüssel übergeben/.test(tx) && tx.indexOf('Vera Vormieterin') < tx.indexOf('Kellerschlüssel'), 'Textausgabe des Journals ist chronologisch, älteste zuerst', tx.slice(0, 120));
+    ev('D.mv=L("mv").filter(m=>!/^mw(Akt|Alt)1$/.test(m.id));D.zugaenge=L("zugaenge").filter(z=>!/^z(Akt|Alt)1$/.test(z.id));D.uebergaben=L("uebergaben").filter(u=>u.id!="ugAlt1");D.einheiten=L("einheiten").filter(e=>e.id!="eW7");D.mwj=[]');
+  }
   ok(errors.length === 0, 'Keine Fehler in der Konsole', errors.slice(0, 5));
   timers.forEach(h => clearTimeout(h));
   done();
