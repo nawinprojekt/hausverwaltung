@@ -295,6 +295,24 @@ cd /home/hv/hausverwaltung && sudo -u hv git pull && sudo systemctl restart haus
 
 Daten und `config.json` bleiben dabei erhalten (sie sind von git ausgeschlossen).
 
+## 15. Immobilienportale: Inserate mit einem Klick
+
+Mit einem Zugang je Portal veröffentlicht die Software ein Exposé mit einem Klick auf ImmoScout24, Immowelt und Kleinanzeigen und auf der eigenen Seite `/mieten` – und nimmt es mit einem Klick überall wieder herunter (Vermietung › Portale, am Exposé „Überall veröffentlichen“ / „Überall deaktivieren“). Die Antwort jedes Portals (Status, Inserats-Nr., Link oder Ablehnung) steht danach je Portal am Exposé.
+
+Die Zugangsdaten der Portale liegen **nur auf dem Server**, verschlüsselt in `daten/portale.json` (Schlüssel in `secret.json`), nie in der Datenbank der Software. Angelegt werden sie als Admin auf der Seite `/portale` (Link unter „Benutzer und Server“).
+
+Jeder Zugang hat einen Modus:
+
+- **Test:** Es wird nichts übertragen. Der Server meldet eine erfundene Inserats-Nr. zurück. So lässt sich der ganze Ablauf ohne Vertrag mit dem Portal üben und vorführen.
+- **Live:** Der Server spricht mit dem Portal. Dafür braucht die Verwaltung ihren eigenen Vertrag:
+  - **ImmoScout24** – Import/Export-API. Consumer Key und Secret aus dem Entwicklerportal eintragen, dann „Freigabe starten“: ImmoScout24 öffnet sich, du erlaubst den Zugriff und trägst den angezeigten Code unter „Freigabe abschließen“ ein. Das Häkchen „Sandbox“ nutzt das Testsystem von ImmoScout24.
+  - **Immowelt** – OpenImmo-Import per FTP (wahlweise FTPS). Host, Benutzer, Passwort und Anbieternummer vom Portal. Der Server legt je Übertragung eine ZIP-Datei ab; das Portal verarbeitet sie zeitversetzt und bestätigt per E-Mail, deshalb steht das Inserat zunächst auf „übertragen“.
+  - **Kleinanzeigen** – Schnittstelle für Gewerbekunden (Partnerzugang vom Portal, dazu E-Mail und Passwort oder Token des Kontos).
+
+„Verbindung prüfen“ auf `/portale` testet den Zugang, ohne ein Inserat anzulegen. Die Live-Abläufe folgen den veröffentlichten Unterlagen der Portale und wurden ohne echten Portalvertrag noch nicht gegen die Portale geprüft: vor dem ersten Einsatz ein Testinserat übertragen und beim Portal nachsehen.
+
+Ohne eigenen Server bleibt der bisherige Weg: OpenImmo-Datei je Portal erzeugen und beim Portal hochladen; die eigene Website wird am Exposé geschaltet.
+
 ## Befehle
 
 ```
