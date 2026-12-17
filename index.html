@@ -105,6 +105,8 @@ span.w{background:color-mix(in srgb,#e5484d 13%,transparent);color:#e5484d;paddi
   pay:function(id,b){return api('POST','/api/bank/'+id+'/zahlung',b)},job:function(j){return api('GET','/api/bank/job/'+j)},
   tan:function(j,t){return api('POST','/api/bank/job/'+j+'/tan',{tan:t})},answer:function(j,ok){return api('POST','/api/bank/job/'+j+'/antwort',{ok:!!ok})},
   cancel:function(j){return api('POST','/api/bank/job/'+j+'/abbrechen',{})}};
+ /* Portal-Zugänge des Servers: Inserate mit einem Klick veröffentlichen oder deaktivieren */
+ window.hvPortale={list:function(){return api('GET','/api/portale')},publish:function(b){return api('POST','/api/portale/publish',b)}};
 })();
 </script>
 <script>
@@ -8920,6 +8922,47 @@ XV.Wechsel=()=>mwView();
 {const _xvmw=XV.Vermietung;XV.Vermietung=s=>s=='Mieterwechsel'?mwView():_xvmw(s)}
 Object.assign(SCH,{Mieterwechsel:'Jede Wohnung der Mietobjekte mit Stand und Knöpfen für Kündigung und Neuvermietung. „Journal“ zeigt alles zu dieser Wohnung in zeitlicher Folge, auch eigene Notizen. Ehemalige Mieter sind ausgeblendet, bis das Häkchen gesetzt ist – das gilt auch im Objekt unter „Mieter“ und bei den Mietverträgen.'});
 /* ===================== ENDE MIETERWECHSEL ===================== */
+/* ===================== PORTAL-SCHNITTSTELLE über den eigenen Server (E2) =====================
+   Mit eigenem Server (window.hvPortale) überträgt ein Klick das Inserat auf alle aktiven Portale und nimmt es dort auch
+   wieder herunter; die eigene Website (/mieten) wird in der Software selbst geschaltet. Die Zugangsdaten der Portale liegen
+   nur auf dem Server (Seite /portale, Admin). Ohne Server bleibt der Weg über die OpenImmo-Datei je Portal. */
+const PTS={konten:null,inserate:{},at:0,err:''};
+function ptSrv(){return !!window.hvPortale}
+async function ptSrvLoad(force){if(!ptSrv())return PTS;if(!force&&PTS.konten&&Date.now()-PTS.at<60000)return PTS;try{const r=await window.hvPortale.list();PTS.konten=r.konten||[];PTS.inserate=r.inserate||{};PTS.at=Date.now();PTS.err=''}catch(e){PTS.konten=PTS.konten||[];PTS.err=e.message||String(e)}return PTS}
+function ptSrvKonto(k){return (PTS.konten||[]).find(c=>c.portal==k&&c.aktiv!==false)||null}
+/* Ziele eines Klicks: aktive Portale mit Server-Zugang; die eigene Website immer, wenn sie aktiv ist */
+function ptZiele(){return PORT.filter(p=>ptOn(p.k)&&(p.k=='web'||ptSrvKonto(p.k))).map(p=>p.k)}
+function ptExData(r){const o={id:r.id};['titel','typ','oart','obj','einh','verf','str','hnr','plz','ort','etage','adrfrei','flaeche','zimmer','preis','nk','hk','kaution','prov','txt','lage','ausst','ea_art','ea_dat','ea_bis','ea_wert','ea_kl','ea_bj','ea_tr'].forEach(k=>{if(r[k]!=null&&r[k]!=='')o[k]=r[k]});return o}
+/* Antwort des Servers je Portal ins Exposé übernehmen; „web“ wird hier geschaltet */
+function ptApply(r,erg,aktion,ziele){r.pt=Object.assign({},r.pt);const t=td(),now=new Date().toISOString().slice(0,16);let ok=0;const bad=[];
+ (ziele||[]).forEach(k=>{const s=Object.assign({},r.pt[k]);if(k=='web'){s.st=aktion=='offline'?'deaktiviert':'online';if(s.st=='online'&&!s.seit)s.seit=t;if(aktion=='offline')s.seit='';s.err='';s.at=now;r.pt[k]=s;ok++;return}
+  const e=(erg||{})[k];if(!e)return;if(e.ok){s.st=e.st||s.st;if(e.pid)s.pid=e.pid;if(e.url)s.url=e.url;if(s.st=='online'&&!s.seit)s.seit=t;if(aktion=='offline')s.seit='';s.err='';s.test=!!e.test;ok++}else{s.err=e.err||'Fehler';bad.push((PORT.find(p=>p.k==k)||{n:k}).n+': '+s.err)}s.at=now;r.pt[k]=s});
+ return {ok,bad}}
+async function ptPublish(id,aktion,nur){const r=L('expose').find(x=>x.id==id);if(!r)return;aktion=aktion=='offline'?'offline':'online';
+ if(aktion=='online'){const f=egMiss(r);if(f.length)return mo('Veröffentlichen',`<p>Erst die Pflichtangaben aus dem Energieausweis ergänzen: <b>${f.map(esc).join(', ')}</b>.</p><p>${btn('Angaben bearbeiten','exOpen',id)}</p>`);if(!fnum(r.preis))return plToast('Bitte zuerst den Preis eintragen.')}
+ await ptSrvLoad();let ziele=ptZiele();if(nur)ziele=ziele.filter(k=>k==nur);if(!ziele.length)return plToast(ptSrv()?'Kein Portal mit Server-Zugang aktiv (Admin: Serverseite „Portale“).':'Diese Funktion braucht den eigenen Server der Verwaltung.');
+ const srv=ziele.filter(k=>k!='web');let erg={};
+ if(srv.length){if(!ptSrv())return plToast('Diese Funktion braucht den eigenen Server der Verwaltung.');const xml={},xmlDel={};if(srv.includes('iw')&&!oiErr(r).length&&!oiCfgErr('iw').length){try{xml.iw=oiXml(r,'iw','CHANGE');xmlDel.iw=oiXml(r,'iw','DELETE')}catch(e){}}
+  plToast(aktion=='offline'?'Deaktiviere …':'Übertrage …');try{const res=await window.hvPortale.publish({exid:id,ex:ptExData(r),aktion,portale:srv,xml,xmlDel});erg=res.ergebnis||{}}catch(e){return mo('Portale',`<p class="w">Der Server meldet: ${esc(e.message||String(e))}</p>`)}}
+ const a=ptApply(r,erg,aktion,ziele);sv();PTS.at=0;R();if($('mo')&&$('mo').innerHTML)pfOpen(id);
+ if(a.bad.length)mo(aktion=='offline'?'Deaktivieren':'Veröffentlichen',`<p>${a.ok} Portal(e) ${aktion=='offline'?'deaktiviert':'übertragen'}.</p><p class="w">Fehlgeschlagen:</p><ul>${a.bad.map(b=>`<li>${esc(b)}</li>`).join('')}</ul><p class="mu">Meldung des Portals prüfen, Angaben ergänzen und erneut versuchen. Der Admin sieht Zugänge und Protokoll auf der Serverseite „Portale“.</p>`);
+ else plToast(aktion=='offline'?`Auf ${a.ok} Portal(en) deaktiviert.`:`Auf ${a.ok} Portal(en) ${Object.values(erg).some(e=>e&&e.test)?'übertragen (Testmodus).':'veröffentlicht.'}`)}
+function ptSrvCard(){const E=L('expose'),adm=plAdm();
+ if(!ptSrv())return `<div class="card"><h3>Übertragung mit einem Klick</h3><p class="mu">Mit dem eigenen Server der Verwaltung veröffentlicht ein Klick das Inserat auf allen aktiven Portalen (ImmoScout24, Immowelt, Kleinanzeigen) und der eigenen Website – und nimmt es auch überall gleichzeitig wieder herunter. Die Zugangsdaten der Portale liegen dann verschlüsselt auf dem Server (LIESMICH, Abschnitt 15). Ohne Server bleibt der Weg über die OpenImmo-Datei je Portal; die eigene Website schaltest du am Exposé unter „Portale“.</p></div>`;
+ if(!PTS.konten&&!PTS.err){ptSrvLoad().then(()=>{if(S.t=='Makler'&&S.s=='Portale')R()});return `<div class="card"><h3>Übertragung mit einem Klick (Server)</h3><p class="mu">Lade Portal-Zugänge vom Server …</p></div>`}
+ const k=PTS.konten||[];
+ return `<div class="card"><h3>Übertragung mit einem Klick (Server)</h3>${PTS.err?`<div class="hint wa">Server nicht erreichbar: ${esc(PTS.err)}</div>`:''}
+ ${k.length?tbl(['Portal','Zugang','Modus','Stand'],k.map(c=>`<tr><td>${esc(c.portalName||c.portal)}</td><td>${esc(c.name)}${c.aktiv===false?' <span class="tag">ausgeschaltet</span>':''}</td><td>${c.modus=='live'?'<span class="tag g">Live</span>':'<span class="tag y">Test</span>'}</td><td>${c.err?`<span class="w">⚠ ${esc(c.err)}</span>`:c.last?'zuletzt '+dt(c.last.slice(0,10)):'<span class="mu">noch nichts übertragen</span>'}</td></tr>`)):`<p class="mu">Noch kein Portal-Zugang auf dem Server.${adm?' Lege ihn auf der Serverseite „Portale“ an – im Testmodus geht das ohne Vertrag mit dem Portal.':' Der Admin legt ihn auf dem Server an.'}</p>`}
+ <p class="mu">Testmodus: nichts wird übertragen, die Software erhält eine erfundene Inserats-Nr. – so lässt sich der Ablauf üben. Live braucht den Vertrag der Verwaltung mit dem Portal.${ptOn('web')?' Die eigene Website (/mieten) ist bei „Überall“ immer dabei.':''}</p>
+ <div class="f">${adm?'<a class="btn" href="/portale" target="_blank" rel="noopener">Portal-Zugänge (Server)</a>':''}<button class="btn" onclick="ptSrvLoad(1).then(()=>R())">Neu laden</button></div>
+ ${E.length?tbl(['Exposé','Stand','',''],E.map(r=>{const on=PORT.filter(p=>((r.pt||{})[p.k]||{}).st=='online').map(p=>p.n),err=PORT.filter(p=>((r.pt||{})[p.k]||{}).err).map(p=>p.n+': '+r.pt[p.k].err);return `<tr><td>${esc(r.titel)}</td><td>${on.length?`<span class="tag g">online: ${esc(on.join(', '))}</span>`:'<span class="mu">nirgends online</span>'}${err.length?`<br><span class="w">⚠ ${esc(err.join(' · '))}</span>`:''}</td><td><button class="btn p" onclick="ptPublish('${r.id}','online')">Überall veröffentlichen</button></td><td><button class="btn" onclick="ptPublish('${r.id}','offline')">Überall deaktivieren</button></td></tr>`})):''}</div>`}
+{const _pv=ptView;ptView=function(){return _pv()+ptSrvCard()}}
+{const _pf=pfOpen;pfOpen=function(id){_pf(id);const r=L('expose').find(x=>x.id==id),c=document.querySelector('#mo .card');if(!r||!c)return;const z=ptZiele();
+ const rows=PORT.filter(p=>ptOn(p.k)).map(p=>{const s=(r.pt||{})[p.k]||{},k=ptSrvKonto(p.k),via=p.k=='web'?'Software':k?(k.modus=='test'?'Server (Testmodus)':'Server'):'nur Datei';return `<tr><td>${p.n}</td><td>${esc(via)}</td><td>${s.st&&s.st!='–'?esc(s.st):'–'}${s.test?' <span class="mu">(Test)</span>':''}${s.at?` <span class="mu">${esc(s.at.replace('T',' '))}</span>`:''}${s.err?`<br><span class="w">⚠ ${esc(s.err)}</span>`:''}</td><td>${z.includes(p.k)?`<button class="btn" onclick="ptPublish('${id}','online','${p.k}')">${s.st=='online'?'Aktualisieren':'Veröffentlichen'}</button> ${s.st=='online'||s.st=='übertragen'?`<button class="btn" onclick="ptPublish('${id}','offline','${p.k}')">Deaktivieren</button>`:''}`:''}</td></tr>`});
+ const h=document.createElement('div');h.className='box';h.innerHTML=`<b>Mit einem Klick</b> <span class="mu">${ptSrv()?'über den eigenen Server':'ohne Server nur die eigene Website'}</span><div class="f" style="margin:6px 0">${z.length?`<button class="btn p" onclick="ptPublish('${id}','online')">Überall veröffentlichen</button><button class="btn" onclick="ptPublish('${id}','offline')">Überall deaktivieren</button>`:'<span class="mu">Kein Portal mit Server-Zugang aktiv.</span>'}</div>${tbl(['Portal','Weg','Stand',''],rows)}`;
+ const h3=c.querySelector('h3');if(h3)h3.insertAdjacentElement('afterend',h);if(ptSrv()&&!PTS.konten)ptSrvLoad().then(()=>{if($('mo')&&$('mo').innerHTML)pfOpen(id)})}}
+SCH.Vermarktung+=' Mit eigenem Server veröffentlicht „Überall veröffentlichen“ das Inserat mit einem Klick auf allen aktiven Portalen und der eigenen Website; „Überall deaktivieren“ nimmt es überall gleichzeitig herunter. Ablehnungen eines Portals stehen je Portal am Exposé.';
+/* ===================== ENDE PORTAL-SCHNITTSTELLE ===================== */
 if(!D.seed1){D.seed1=1;L('objekte').push({id:uid(),name:'Musterstraße 1',art:'WEG',eig:'WEG Musterstraße 1'});['Max Mustermann','Max Musterfrau'].forEach(n=>L('zugaenge').push({id:uid(),name:n,rolle:'Eigentümer',obj:'Musterstraße 1'}));sv()}
 R();
 </script>

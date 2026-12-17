@@ -19,6 +19,7 @@ const zlib = require('zlib');
 const os = require('os');
 const Core = require('./core.js');
 const Bank = require('./bank.js');
+const Portale = require('./portale.js');
 const PWA = require('./pwa.js');
 
 const VERSION = '1.0';
@@ -70,6 +71,7 @@ const SECRET = (() => {
   if (!s.calToken) { s.calToken = rnd(20); ch = true; }
   if (!s.setupCode) { s.setupCode = rnd(4); ch = true; }
   if (!s.bankKey) { s.bankKey = rnd(32); ch = true; }
+  if (!s.portalKey) { s.portalKey = rnd(32); ch = true; }
   if (!s.vapid || !s.vapid.pub || !s.vapid.priv) { try { s.vapid = PWA.vapidKeys(); ch = true; } catch (e) { /* ohne Push weiter */ } }
   if (ch) writeJson(P.secret, s);
   return s;
@@ -243,7 +245,7 @@ ${needTotp(u) ? '<p class="w"><b>Bitte zuerst die Zwei-Faktor-Anmeldung einricht
 ${adm ? `<h3 style="margin-top:28px">Benutzer</h3><div id="ul">…</div>
 <h4>Neuer Benutzer</h4><label>Name<input id="nn"></label><label>Anmeldename<input id="nl"></label><label>Rolle<select id="nr"><option value="mitarbeiter">Mitarbeiter (lesen und schreiben)</option><option value="lesen">Nur lesen</option><option value="admin">Admin (alles, auch Einstellungen)</option></select></label>
 <button onclick="add()">Anlegen</button> <span id="ar"></span><p class="mu">Das Startpasswort wird einmal angezeigt. Gib es persönlich weiter; die Person ändert es danach hier selbst.<br>In der Software ordnet der Admin neue Personen anschließend unter Einstellungen › Mitarbeiter und Zugänge zu.</p>
-<h3 style="margin-top:28px">Bankzugänge</h3><p>Kontoumsätze automatisch per EBICS, FinTS oder finAPI abholen: <a href="/bank">Bankzugänge verwalten</a></p>
+<h3 style="margin-top:28px">Bankzugänge</h3><p>Kontoumsätze automatisch per EBICS, FinTS oder finAPI abholen: <a href="/bank">Bankzugänge verwalten</a></p><h3 style="margin-top:28px">Immobilienportale</h3><p>Inserate mit einem Klick auf ImmoScout24, Immowelt und Kleinanzeigen veröffentlichen: <a href="/portale">Portalzugänge verwalten</a></p>
 <h3 style="margin-top:28px">Server</h3><div id="st">…</div><button onclick="run()">Fristen jetzt prüfen</button> <span id="rr"></span>
 <h3 style="margin-top:28px">Kalender abonnieren</h3><p>Diese Adresse in Outlook, Apple Kalender, Google Kalender oder Thunderbird als <b>Internetkalender abonnieren</b>. Sie enthält alle offenen Fristen, Termine und Eigentümerversammlungen und aktualisiert sich selbst.</p>
 <p><code id="ics">${esc((base || '') + '/kalender/' + CAL_TOKEN + '.ics')}</code></p><p class="mu">Wer diese Adresse kennt, sieht die Termine. Nicht weitergeben.</p>` : ''}
@@ -816,6 +818,7 @@ const BANK = Bank.create({
     scheduleInbox(500);
   }
 });
+const PORTALE = Portale.create({ file: path.join(DATA, 'portale.json'), secret: SECRET.portalKey, log });
 function bankPage() {
   return page('Bankzugänge – ' + CFG.name, `<h1>Bankzugänge</h1><p><a href="/">← zur Hausverwaltung</a> · <a href="/benutzer">Benutzer und Server</a></p>
 <p class="mu">Der Server holt die Kontoumsätze selbst ab (alle ${esc(String(CFG.bankEveryHours || 6))} Stunden) und gibt nur neue Buchungen an die Software weiter. Dort werden sie wie ein eingelesener Kontoauszug den Sollstellungen zugeordnet. Überweisungen und Lastschriften reicht der Server nur ein, wenn ein Admin sie in der Software unter Zahlungsverkehr mit seinem Passwort freigibt; bei FinTS und finAPI fragt die Bank zusätzlich die TAN ab.</p>
@@ -870,6 +873,36 @@ async function poll(jid){clearTimeout(JT);let r;try{r=await api('GET','/api/bank
  if(r.state!='tan')JT=setTimeout(()=>poll(jid),2000)}
 async function tan(jid){try{await api('POST','/api/bank/job/'+jid+'/tan',{tan:$('tan').value});poll(jid)}catch(e){alert(e.message)}}
 async function stop(jid){await api('POST','/api/bank/job/'+jid+'/abbrechen').catch(()=>{});poll(jid)}
+form();load();
+</script>`);
+}
+function portalePage() {
+  return page('Immobilienportale – ' + CFG.name, `<h1>Immobilienportale</h1><p><a href="/">← zur Hausverwaltung</a> · <a href="/benutzer">Benutzer und Server</a> · <a href="/bank">Bankzugänge</a></p>
+<p class="mu">Mit einem Zugang je Portal überträgt die Software Inserate mit einem Klick (Vermietung › Portale, am Exposé „Überall veröffentlichen“ und „Überall deaktivieren“). Die Zugangsdaten liegen verschlüsselt auf dem Server, nicht in der Datenbank der Software. Ein Zugang im <b>Testmodus</b> überträgt nichts und meldet ein erfundenes Inserat zurück – so lässt sich der Ablauf ohne Vertrag üben. Für den Livebetrieb braucht die Verwaltung ihren eigenen Vertrag mit dem Portal: ImmoScout24 (Import/Export-API: Consumer Key und Secret aus dem Entwicklerportal, danach einmalige Freigabe hier), Immowelt (OpenImmo-Import per FTP, Zugangsdaten vom Portal) und Kleinanzeigen (Schnittstelle für Gewerbekunden, Partnerzugang vom Portal). Vor dem ersten Live-Einsatz mit einem Testinserat prüfen.</p>
+<div id="pl">Lädt …</div>
+<h3 style="margin-top:28px">Neuen Zugang anlegen</h3>
+<label>Portal<select id="ty" onchange="form()"><option value="is24">ImmoScout24 – Import/Export-API</option><option value="iw">Immowelt – OpenImmo per FTP</option><option value="ka">Kleinanzeigen – Schnittstelle für Gewerbekunden</option></select></label>
+<div id="ff"></div><button onclick="add()">Anlegen</button> <span id="ar" class="w"></span>
+<script>
+const H={'Content-Type':'application/json','X-HV':'1'},$=i=>document.getElementById(i),E=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function api(m,u,b){const r=await fetch(u,{method:m,headers:H,body:b?JSON.stringify(b):undefined});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error((j.error&&j.error.message)||r.status);return j}
+const F={is24:[['name','Bezeichnung','z. B. ImmoScout24 Musterverwaltung'],['anbieternr','Kundennummer bei ImmoScout24','optional'],['consumerKey','Consumer Key','aus dem ImmoScout24-Entwicklerportal','pw'],['consumerSecret','Consumer Secret','','pw'],['sandbox','Sandbox (Testsystem von ImmoScout24)','','sel:nein,ja']],
+ iw:[['name','Bezeichnung'],['anbieternr','Anbieternummer (OpenImmo)','vom Portal'],['host','FTP-Host','z. B. import.immowelt.de'],['port','Port','21'],['user','Benutzer'],['pass','Passwort','wird verschlüsselt gespeichert','pw'],['pfad','Ordner auf dem FTP','leer = Hauptordner'],['tlsmode','Verschlüsselung (FTPS)','','sel:aus,explizit']],
+ ka:[['name','Bezeichnung'],['user','E-Mail des Kleinanzeigen-Kontos'],['pass','Passwort oder Token des Kontos','','pw'],['partnerUser','Partner-Benutzer (API)','vom Portal','pw'],['partnerPass','Partner-Passwort (API)','','pw']]};
+const MOD=[['modus','Modus','test = nichts wird übertragen','sel:test,live']];
+function form(){const t=$('ty').value;$('ff').innerHTML=F[t].concat(MOD).map(f=>'<label>'+E(f[1])+(f[2]?' <span class="mu">– '+E(f[2])+'</span>':'')+'</label>'+(f[3]&&f[3].startsWith('sel:')?'<select id="f_'+f[0]+'">'+f[3].slice(4).split(',').map(o=>'<option>'+o+'</option>').join('')+'</select>':'<input id="f_'+f[0]+'" type="'+(f[3]=='pw'?'password':'text')+'" autocomplete="off">')).join('')}
+async function add(){const t=$('ty').value,j={portal:t};F[t].concat(MOD).forEach(f=>j[f[0]]=$('f_'+f[0]).value);if(j.sandbox!=null)j.sandbox=j.sandbox=='ja';try{await api('POST','/api/portale',j);$('ar').textContent='';form();load()}catch(e){$('ar').textContent=e.message}}
+function card(c){const q="'"+c.id+"'",st=c.portal=='is24'?(c.hasToken?'<span class="ok">freigegeben</span>':'<span class="w">noch nicht freigegeben</span>'):(c.hasSec?'<span class="ok">Zugangsdaten hinterlegt</span>':'<span class="w">Zugangsdaten fehlen</span>');
+ return '<div style="border:1px solid #e3e6ec;border-radius:10px;padding:14px 16px;margin:12px 0"><b>'+E(c.portalName)+'</b> – '+E(c.name)+' <span class="mu">('+(c.modus=='test'?'Testmodus':'Live')+(c.aktiv?'':', ausgeschaltet')+')</span><br>'+st+(c.last?' · zuletzt '+E(c.last.slice(0,16).replace('T',' ')):'')+(c.err?'<br><span class="w">Letzter Fehler: '+E(c.err)+'</span>':'')+
+ '<p><button onclick="pruef('+q+')">Verbindung prüfen</button> <button onclick="modus('+q+',\\''+(c.modus=='test'?'live':'test')+'\\')">'+(c.modus=='test'?'Auf Live schalten':'Auf Test schalten')+'</button> <button onclick="aktiv('+q+','+(c.aktiv?'false':'true')+')">'+(c.aktiv?'Ausschalten':'Einschalten')+'</button>'+(c.portal=='is24'?' <button onclick="is24a('+q+')">Freigabe starten</button> <input id="v_'+c.id+'" placeholder="Code von ImmoScout24" style="width:200px;display:inline-block"> <button onclick="is24b('+q+')">Freigabe abschließen</button>':'')+' <button onclick="del('+q+')">Löschen</button></p><p id="m_'+c.id+'" class="mu"></p></div>'}
+async function load(){try{const r=await api('GET','/api/portale');$('pl').innerHTML=(r.konten.length?r.konten.map(card).join(''):'<p>Noch kein Portalzugang angelegt.</p>')+(r.log.length?'<h3>Letzte Übertragungen</h3><table style="width:100%;border-collapse:collapse;font-size:14px"><tr><th align="left">Zeit</th><th align="left">Wer</th><th align="left">Exposé</th><th align="left">Portal</th><th align="left">Aktion</th><th align="left">Meldung</th></tr>'+r.log.slice(0,20).map(l=>'<tr><td>'+E(l.at.slice(0,16).replace('T',' '))+'</td><td>'+E(l.who)+'</td><td>'+E(l.titel||l.exid)+'</td><td>'+E(l.portal)+'</td><td>'+E(l.aktion)+(l.test?' (Test)':'')+'</td><td>'+(l.ok?E(l.msg):'<span class="w">'+E(l.msg)+'</span>')+'</td></tr>').join('')+'</table>':'')}catch(e){$('pl').textContent=e.message}}
+const say=(id,t)=>{$('m_'+id).textContent=t};
+async function pruef(id){say(id,'prüfe …');try{const r=await api('POST','/api/portale/'+id+'/pruefen');say(id,(r.ok?'✓ ':'✗ ')+r.msg)}catch(e){say(id,e.message)}}
+async function modus(id,m){try{await api('PATCH','/api/portale/'+id,{modus:m});load()}catch(e){say(id,e.message)}}
+async function aktiv(id,a){try{await api('PATCH','/api/portale/'+id,{aktiv:a});load()}catch(e){say(id,e.message)}}
+async function del(id){if(!confirm('Zugang löschen?'))return;try{await api('DELETE','/api/portale/'+id);load()}catch(e){say(id,e.message)}}
+async function is24a(id){try{const r=await api('POST','/api/portale/'+id+'/is24start');if(r.test){say(id,'Testmodus: Freigabe simuliert.');load();return}window.open(r.url,'_blank');say(id,'Bei ImmoScout24 anmelden, den Zugriff erlauben, den angezeigten Code hier eintragen und „Freigabe abschließen“ klicken.')}catch(e){say(id,e.message)}}
+async function is24b(id){try{await api('POST','/api/portale/'+id+'/is24finish',{verifier:$('v_'+id).value.trim()});say(id,'Freigegeben.');load()}catch(e){say(id,e.message)}}
 form();load();
 </script>`);
 }
@@ -1304,6 +1337,7 @@ async function handle(req, res) {
   if ((p === '/' || p === '/index.html') && M === 'GET') return serveApp(req, res, u);
   if (p === '/benutzer' && M === 'GET') return send(res, 200, usersPage(u), 'text/html; charset=utf-8');
   if (p === '/bank' && M === 'GET') return u.role === 'admin' ? send(res, 200, bankPage(), 'text/html; charset=utf-8') : send(res, 403, 'Nur für Admins.');
+  if (p === '/portale' && M === 'GET') return u.role === 'admin' ? send(res, 200, portalePage(), 'text/html; charset=utf-8') : send(res, 403, 'Nur für Admins.');
   const bbm = /^\/bank\/brief\/([a-f0-9]{12})$/.exec(p);
   if (bbm && M === 'GET') {
     if (u.role !== 'admin') return send(res, 403, 'Nur für Admins.');
@@ -1408,6 +1442,29 @@ async function handle(req, res) {
   if (!admin) return fail(res, 403, 'permission_denied', 'Nur für Admins.');
   if (p === '/api/pruefen' && M === 'POST') return json(res, 200, await nightlyCheck('manuell'));
   /* Bankzugänge */
+  /* Immobilienportale: Zugänge (nur Admin) und Veröffentlichen (alle, die schreiben dürfen) */
+  if (p.startsWith('/api/portale')) {
+    try {
+      if (p === '/api/portale' && M === 'GET') { const l = PORTALE.list(); return json(res, 200, admin ? l : { konten: l.konten, inserate: l.inserate, log: [] }); }
+      if (p === '/api/portale/publish' && M === 'POST') {
+        if (u.role === 'lesen') return fail(res, 403, 'forbidden', 'Nur mit Schreibrecht.');
+        const j = await bodyJson(req, 2 * 1048576);
+        const r = await PORTALE.publish(Object.assign({}, j, { who: u.name }));
+        const t = Object.keys(r.ergebnis).map(k => k + ': ' + (r.ergebnis[k].ok ? r.ergebnis[k].st : 'Fehler')).join(', ');
+        audit(u.name, 'portale ' + (j.aktion === 'offline' ? 'deaktiviert' : 'veröffentlicht'), String(j.exid || '') + ' ' + t);
+        return json(res, 200, r);
+      }
+      if (!admin) return fail(res, 403, 'forbidden', 'Nur für Admins.');
+      if (p === '/api/portale' && M === 'POST') { const r = PORTALE.add(await bodyJson(req, 16384)); audit(u.name, 'portalzugang angelegt', r.portalName + ' ' + r.name); return json(res, 200, r); }
+      const pm = /^\/api\/portale\/([a-f0-9]{12})(?:\/(pruefen|is24start|is24finish))?$/.exec(p);
+      if (pm && pm[2] === 'pruefen' && M === 'POST') return json(res, 200, await PORTALE.pruefen(pm[1]));
+      if (pm && pm[2] === 'is24start' && M === 'POST') return json(res, 200, await PORTALE.is24Start(pm[1]));
+      if (pm && pm[2] === 'is24finish' && M === 'POST') { const j = await bodyJson(req, 4096); const r = await PORTALE.is24Finish(pm[1], j.verifier); audit(u.name, 'portalzugang freigegeben', pm[1]); return json(res, 200, r); }
+      if (pm && !pm[2] && M === 'PATCH') { const r = PORTALE.update(pm[1], await bodyJson(req, 16384)); audit(u.name, 'portalzugang geändert', r.portalName + ' ' + r.name); return json(res, 200, r); }
+      if (pm && !pm[2] && M === 'DELETE') { PORTALE.remove(pm[1]); audit(u.name, 'portalzugang gelöscht', pm[1]); return json(res, 200, { ok: true }); }
+      return fail(res, 404, 'not_found');
+    } catch (e) { return fail(res, e.status || 400, 'portal_error', e.message); }
+  }
   if (p.startsWith('/api/bank')) {
     try {
       if (p === '/api/bank' && M === 'GET') return json(res, 200, { conns: BANK.list(), product: !!CFG.fintsProduct, every: CFG.bankEveryHours });

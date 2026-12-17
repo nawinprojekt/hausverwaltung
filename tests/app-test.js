@@ -531,6 +531,33 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ok(/Kellerschlüssel übergeben/.test(tx) && tx.indexOf('Vera Vormieterin') < tx.indexOf('Kellerschlüssel'), 'Textausgabe des Journals ist chronologisch, älteste zuerst', tx.slice(0, 120));
     ev('D.mv=L("mv").filter(m=>!/^mw(Akt|Alt)1$/.test(m.id));D.zugaenge=L("zugaenge").filter(z=>!/^z(Akt|Alt)1$/.test(z.id));D.uebergaben=L("uebergaben").filter(u=>u.id!="ugAlt1");D.einheiten=L("einheiten").filter(e=>e.id!="eW7");D.mwj=[]');
   }
+  /* 21. Portal-Schnittstelle über den Server: Ziele, Daten, Antwort übernehmen, überall deaktivieren, Ansicht */
+  {
+    ev(`L('expose').push({id:'exPt1',titel:'Portal-Test',typ:'Miete',oart:'Wohnung',str:'Weg',hnr:'1',plz:'10115',ort:'Berlin',flaeche:'70',zimmer:'3',preis:'800',nk:'150',ea_art:'nicht erforderlich'});const c=JSON.parse(JSON.stringify(ptCfg()));['is24','iw','ka','web'].forEach(k=>{c[k]=Object.assign({},c[k],{aktiv:true})});cfgSet('pt',c)`);
+    ok(ev('ptSrv()') === false && ev('JSON.stringify(ptZiele())') === '["web"]', 'Ohne Server ist nur die eigene Website Ziel', ev('JSON.stringify(ptZiele())'));
+    ok(/Übertragung mit einem Klick/.test(ev('ptView()')) && /eigenen Server/.test(ev('ptView()')), 'Portale-Seite erklärt ohne Server den Weg über den eigenen Server');
+    ev(`window.hvPortale={calls:[],list:async()=>({konten:[{id:'a1',portal:'is24',portalName:'ImmoScout24',name:'IS Test',modus:'test',aktiv:true},{id:'a2',portal:'ka',portalName:'Kleinanzeigen',name:'KA',modus:'live',aktiv:false}],inserate:{},log:[]}),publish:async b=>{window.hvPortale.calls.push(b);return {ergebnis:{is24:{ok:true,st:b.aktion=='offline'?'deaktiviert':'online',pid:'T1',url:'https://www.immobilienscout24.de/expose/T1',test:true}}}}}`);
+    await ev('ptSrvLoad(1)');
+    ok(ev('ptSrv()') === true && ev('JSON.stringify(ptZiele())') === '["is24","web"]', 'Mit Server: Ziele sind Portale mit aktivem Server-Zugang plus eigene Website (Kleinanzeigen ausgeschaltet)', ev('JSON.stringify(ptZiele())'));
+    const pd = ev('ptExData(L("expose").find(r=>r.id=="exPt1"))');
+    ok(pd.id === 'exPt1' && pd.plz === '10115' && pd.preis === '800' && pd.ea_art === 'nicht erforderlich' && !('obj' in pd), 'Exposé-Daten für den Server: nur gefüllte Felder', pd);
+    await ev('ptPublish("exPt1","online")');
+    const pt = ev('L("expose").find(r=>r.id=="exPt1").pt');
+    ok(pt.is24 && pt.is24.st === 'online' && pt.is24.pid === 'T1' && pt.is24.seit === today && pt.is24.test === true, 'Veröffentlichen: Status, Portal-Nr., Link und „seit“ aus der Serverantwort übernommen', pt.is24);
+    ok(pt.web && pt.web.st === 'online' && pt.web.seit === today, 'Veröffentlichen: eigene Website gleich mit online', pt.web);
+    const call = ev('window.hvPortale.calls[0]');
+    ok(call.exid === 'exPt1' && call.aktion === 'online' && JSON.stringify(call.portale) === '["is24"]' && call.ex.titel === 'Portal-Test', 'Server bekommt Exposé-Nr., Aktion, Portale und Daten', call);
+    ok(ev('bwListe().some(x=>x.id=="exPt1")') === true, 'Inserat erscheint auf der eigenen Website (/mieten)');
+    await ev('ptPublish("exPt1","offline")');
+    const pt2 = ev('L("expose").find(r=>r.id=="exPt1").pt');
+    ok(pt2.is24.st === 'deaktiviert' && pt2.web.st === 'deaktiviert' && ev('window.hvPortale.calls.length') === 2 && ev('window.hvPortale.calls[1].aktion') === 'offline', 'Deaktivieren: überall gleichzeitig, auch auf der eigenen Website', [pt2.is24.st, pt2.web.st]);
+    ok(ev('bwListe().some(x=>x.id=="exPt1")') === false, 'Inserat verschwindet von der eigenen Website');
+    const ap = ev(`ptApply(L("expose").find(r=>r.id=="exPt1"),{is24:{ok:false,err:'Anlegen: 412 Pflichtfeld fehlt'}},'online',['is24'])`);
+    ok(ap.ok === 0 && ap.bad.length === 1 && /412/.test(ap.bad[0]) && /412/.test(ev('L("expose").find(r=>r.id=="exPt1").pt.is24.err')), 'Ablehnung des Portals wird je Portal gemeldet und am Exposé gespeichert', ap);
+    const pv = ev('ptView()');
+    ok(pv.includes('IS Test') && /Überall veröffentlichen/.test(pv) && /412/.test(pv) && /Testmodus/.test(pv), 'Portale-Seite zeigt Server-Zugänge, Knöpfe, Testmodus-Hinweis und den Fehler', 0);
+    ev(`L('expose').splice(L('expose').findIndex(r=>r.id=='exPt1'),1);delete window.hvPortale;PTS.konten=null;PTS.at=0`);
+  }
   ok(errors.length === 0, 'Keine Fehler in der Konsole', errors.slice(0, 5));
   timers.forEach(h => clearTimeout(h));
   done();
