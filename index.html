@@ -174,7 +174,7 @@ if(t=='Tickets'&&s=='Kalender')return tcal();
 if(t=='Portal')return pv(s);
 if(t=='Tickets')return coll('tickets',[{k:'titel',l:'Titel'},{k:'typ',l:'Typ',t:'select',o:()=>['Vorgang','Auftrag','Angebot']},{k:'obj',l:'Objekt',t:'select',o:ob},{k:'firma',l:'Firma',t:'select',o:hw},{k:'st',l:'Status',t:'select',o:()=>['Offen','In Arbeit','Wartet','Erledigt']},{k:'wv',l:'Wiedervorlage',t:'date'},{k:'frist',l:'Fällig bis',t:'date'}],{a:[['Mailtext','tk']],note:'Automatische Zuordnung eingehender Antworten braucht ein Backend.'});
 if(t=='Auswertung'&&s=='Verträge & Honorare')return vlist();
-if(t=='Auswertung'){if(s=='Kosten & Erlöse')return `<div class="card"><table><tr><th>Abteilung</th><th>Erlös p.a. (Verträge)</th><th>Kosten</th><th>Saldo</th></tr>${AR.map(a=>{const e=VZ().filter(v=>v.art==a).reduce((x,v)=>x+12*(+v.hon||0),0),c=L('posten').filter(p=>p.abt==a).reduce((x,p)=>x+(+p.betrag||0),0);return `<tr><td>${a}</td><td>${e.toFixed(2)} €</td><td>${c.toFixed(2)} €</td><td class="${e<c?'w':''}">${(e-c).toFixed(2)} €</td></tr>`}).join('')}</table></div>`+coll('posten',[{k:'bez',l:'Kostenposition'},{k:'abt',l:'Abteilung',t:'select',o:()=>AR},{k:'betrag',l:'Betrag €',t:'number'},{k:'jahr',l:'Jahr',t:'number'}]);
+if(t=='Auswertung'){if(s=='Kosten & Erlöse')return `<div class="card"><table><tr><th>Abteilung</th><th>Erlös p.a. (Verträge)</th><th>Kosten</th><th>Saldo</th></tr>${AR.map(a=>{const e=VZ().filter(v=>v.art==a).reduce((x,v)=>x+12*(+v.hon||0),0),c=L('posten').filter(p=>p.abt==a).reduce((x,p)=>x+(+p.betrag||0),0);return `<tr><td>${a}</td><td>${eur(e)}</td><td>${eur(c)}</td><td class="${e<c?'w':''}">${eur(e-c)}</td></tr>`}).join('')}</table></div>`+coll('posten',[{k:'bez',l:'Kostenposition'},{k:'abt',l:'Abteilung',t:'select',o:()=>AR},{k:'betrag',l:'Betrag €',t:'number'},{k:'jahr',l:'Jahr',t:'number'}]);
 if(s=='Organigramm')return `<div class="card">${tree('')||'<span class="mu">Mitarbeiter unten anlegen.</span>'}</div>`+mac();
 const g={};L('ma').forEach(m=>(g[m.raum||'Ohne Raum']=g[m.raum||'Ohne Raum']||[]).push(m));return `<div class="f">${Object.entries(g).map(([r,l])=>`<div class="card"><h3>${esc(r)}</h3>${l.map(m=>`<div>${esc(m.platz||'–')}: ${esc(m.name)}</div>`).join('')}</div>`).join('')||'<span class="mu">Raum und Platz in der Mitarbeiterliste (Organigramm) eintragen.</span>'}</div>`}
 if(t=='Zeiterfassung'){const dur=r=>r.von&&r.bis?((m(r.bis)-m(r.von))-(+r.pause||0))/60:0,m=x=>+x.slice(0,2)*60+ +x.slice(3,5),tg=r=>r.von&&r.bis?Math.round((new Date(r.bis)-new Date(r.von))/864e5)+1:0;
@@ -274,7 +274,7 @@ S.unl={};S.bf='';
 const cob=()=>{const o=L('objekte').find(x=>x.id==S.o);return o?o.name:''};
 function sh(e,key,l){const f=VK[key];if(!f)return 1/l.length;const t=l.reduce((a,x)=>a+(+x[f]||0),0);return t?(+e[f]||0)/t:0}
 function kv(o,sm){const l=L('einheiten').filter(r=>r.obj==o.name);if(!l.length)return '';const ko=L('konten');return `<div class="card"><h3>Kostenverteilung je Einheit</h3><div class="tw"><table><tr><th>Einheit</th><th>Anteil</th></tr>${l.map(e=>`<tr><td>${esc(e.einh)}</td><td>${Object.entries(sm).reduce((a,[k,v])=>{const c=ko.find(x=>x.nr+' '+x.bez==k);return a+v*sh(e,(c&&c.vs)||'MEA',l)},0).toFixed(2)} €</td></tr>`).join('')}</table></div><p class="mu">Verteilt nach dem je Konto hinterlegten Schlüssel, sonst nach MEA.</p></div>`}
-function vsum(o){const l=L('einheiten').filter(r=>r.obj==o.name),s=f=>l.reduce((a,x)=>a+(+x[f]||0),0);return l.length?`<div class="card"><h3>Summen</h3><p>MEA: ${s('mea')} ‰ ${s('mea')==1000?'':'<span class="w">sollte 1000 ‰ ergeben</span>'} · Wohnfläche: ${s('flaeche')} m² · Personen: ${s('pers')} · Verbrauch: ${s('verb')} %</p></div>`:''}
+function vsum(o){const l=L('einheiten').filter(r=>r.obj==o.name),s=f=>Math.round(l.reduce((a,x)=>a+(+x[f]||0),0)*10000)/10000;return l.length?`<div class="card"><h3>Summen</h3><p>MEA: ${s('mea')} ‰ ${s('mea')==1000?'':'<span class="w">sollte 1000 ‰ ergeben</span>'} · Wohnfläche: ${s('flaeche')} m² · Personen: ${s('pers')} · Verbrauch: ${s('verb')} %</p></div>`:''}
 function bsamm(){return `<div class="f"><select onchange="S.bf=this.value;R()"><option value="">Alle Objekte</option>${ob().map(x=>`<option ${x==S.bf?'selected':''}>${esc(x)}</option>`).join('')}</select></div>`+coll('beschl',[{k:'obj',l:'Objekt',t:'select',o:ob},{k:'top',l:'Beschluss-Nr. / TOP'},{k:'datum',l:'Datum',t:'date'},{k:'text',l:'Beschlusstext'},{k:'erg',l:'Ergebnis',t:'select',o:()=>['angenommen','abgelehnt','vertagt']}],{flt:r=>!S.bf||r.obj==S.bf,nodel:1,note:'Gesamtübersicht aller Beschlüsse. Einträge sind nicht löschbar (Beschluss-Sammlung § 24 Abs. 7 WEG).'})}
 function lk(id){if(S.unl[id]){S.unl[id]=0;R()}else punl(id)}
 function punl(oid){mo('Eigentümer entsperren',`<p>Die Eigentümer sind festgeschrieben. Änderungen nur mit Begründung (z. B. Eigentumswechsel laut Grundbuch); sie werden protokolliert.</p><input id="ug" placeholder="Begründung" style="max-width:none;width:100%"><p><button class="btn p" onclick="pun2('${oid}')">Entsperren</button></p>`)}
@@ -294,7 +294,7 @@ let dr=null;const cv=rd.domElement;cv.onpointerdown=e=>{dr=[e.clientX,e.clientY]
 M3R={rd,raf:0};const loop=()=>{cam.position.set(0,0,dist);rd.render(sc,cam);M3R.raf=requestAnimationFrame(loop)};loop()}
 const VZ=()=>L('warteliste').filter(w=>w.st=='zustande gekommen').concat(L('vertraege')),enh=r=>L('einheiten').find(e=>e.obj==r.obj&&e.einh&&e.einh==r.einh);
 function wlz(id){const w=L('warteliste').find(x=>x.id==id);w.st='zustande gekommen';w.vd=td();sv();R()}
-function vlist(){const l=VZ(),s=l.reduce((a,v)=>a+12*(+v.hon||0),0);return `<div class="card"><div class="tw"><table><tr><th>Objekt</th><th>Art</th><th>Eigentümer</th><th>Laufzeit bis</th><th>Honorar/Monat</th><th>Erlös p.a.</th></tr>${l.map(v=>`<tr><td>${esc(v.obj)}</td><td>${esc(v.art)}</td><td>${esc(v.eig)}</td><td>${v.bis&&days(v.bis)<183?'<span class="w">'+dt(v.bis)+'</span>':dt(v.bis)}</td><td>${(+v.hon||0).toFixed(2)} €</td><td>${(12*(+v.hon||0)).toFixed(2)} €</td></tr>`).join('')}</table></div>${l.length?'':'<p class="mu">Noch keine zustande gekommenen Verträge.</p>'}<p><b>Gesamt p.a.: ${s.toFixed(2)} €</b></p><p class="mu">Verträge erscheinen hier erst, wenn sie auf der Warteliste (Verwaltungsvertrag) als „zustande gekommen“ markiert sind.</p></div>`}
+function vlist(){const l=VZ(),s=l.reduce((a,v)=>a+12*(+v.hon||0),0);return `<div class="card"><div class="tw"><table><tr><th>Objekt</th><th>Art</th><th>Eigentümer</th><th>Laufzeit bis</th><th>Honorar/Monat</th><th>Erlös p.a.</th></tr>${l.map(v=>`<tr><td>${esc(v.obj)}</td><td>${esc(v.art)}</td><td>${esc(v.eig)}</td><td>${v.bis&&days(v.bis)<183?'<span class="w">'+dt(v.bis)+'</span>':dt(v.bis)}</td><td>${eur(+v.hon||0)}</td><td>${eur(12*(+v.hon||0))}</td></tr>`).join('')}</table></div>${l.length?'':'<p class="mu">Noch keine zustande gekommenen Verträge.</p>'}<p><b>Gesamt p.a.: ${eur(s)}</b></p><p class="mu">Verträge erscheinen hier erst, wenn sie auf der Warteliste (Verwaltungsvertrag) als „zustande gekommen“ markiert sind.</p></div>`}
 function etvj(){const y=''+new Date().getFullYear();return `<div class="card"><h3>Ordentliche ETV ${y}</h3>${L('objekte').filter(o=>(o.art||'').startsWith('WEG')).map(o=>{const e=L('etv').filter(x=>x.obj==o.name&&x.typ!='außerordentlich'&&(x.datum||'').startsWith(y)),d=e.find(x=>x.st=='durchgeführt'),g=e.find(x=>x.st!='durchgeführt');return `<div style="padding:3px 0">${esc(o.name)}: ${d?'✅ durchgeführt '+dt(d.datum):g?'geplant '+dt(g.datum):'<span class="w">offen – noch nicht geplant</span>'}</div>`}).join('')||'<span class="mu">Keine WEG-Objekte.</span>'}</div>`}
 function inv(id){const e=L('etv').find(x=>x.id==id),ao=e.typ=='außerordentlich',sp=e.datum?ad(e.datum,ao?-7:-25):'',late=!e.datum||sp<td(),p=L('tops').filter(x=>x.etv==lab(e)&&x.inv),vl=e.einl||`Einladung zur ${ao?'außerordentlichen':'ordentlichen'} Eigentümerversammlung\n\nObjekt: ${e.obj}\nTermin: ${dt(e.datum)}, ${e.ort||''} (${e.form||'Präsenz'})\n\nTagesordnung:\n`+p.map((x,i)=>`TOP ${i+1}: ${x.text}`).join('\n')+'\n\nMit freundlichen Grüßen',m=L('zugaenge').filter(z=>z.obj==e.obj&&z.rolle=='Eigentümer'&&z.mail).map(z=>z.mail);
 mo('Einladung schreiben',`<p class="${late?'w':'mu'}">${late?'Frist nicht mehr einzuhalten':'Spätestens absenden bis '+dt(pd(sp))} (${ao?'außerordentlich: mindestens 7 Tage':'3 Wochen plus 4 Tage Postlaufzeit'})</p><textarea id="enl">${esc(vl)}</textarea><p><button class="btn p" ${late?'disabled':''} onclick="const x=L('etv').find(z=>z.id=='${id}');x.einl=$('enl').value;x.st='eingeladen';sv();$('mo').innerHTML='';R()">Speichern, als eingeladen markieren</button> <a class="btn" href="${esc('mailto:?bcc='+m.join(',')+'&subject='+encodeURIComponent('Einladung ETV '+e.obj)+'&body='+encodeURIComponent(vl))}">E-Mail öffnen</a></p>`)}
@@ -322,7 +322,7 @@ const fi=()=>D.firma||{};
 const wegN=()=>L('objekte').filter(isW).map(o=>o.name),mietN=()=>L('objekte').filter(o=>!isW(o)).map(o=>o.name);
 function xgo(t,s){S.t=t;S.set=false;S.o=null;if(s)S.s[t]=s;R()}
 function xout(title,text,opt){opt=opt||{};mo(esc(title),`<textarea id="xo" style="height:${opt.h||320}px">${esc(text)}</textarea><p><button class="btn p" onclick="xcp()">Kopieren</button>${opt.mail?` <a class="btn" href="${esc(opt.mail)}">E-Mail öffnen</a>`:''} ${opt.extra||''}</p><p class="mu">${opt.hint||''}</p>`)}
-function xcp(){const e=$('xo');e.select();try{document.execCommand('copy')}catch(x){}try{navigator.clipboard.writeText(e.value)}catch(x){}}
+function xcp(){const e=$('xo');e.select();try{document.execCommand('copy')}catch(x){}try{navigator.clipboard.writeText(e.value).catch(()=>{})}catch(x){}}
 function fillT(txt,v){return String(txt||'').replace(/\{\{(\w+)\}\}/g,(m,k)=>v[k]!=null&&v[k]!==''?v[k]:'['+k+']')}
 function bv(x){const f=fi();return Object.assign({Absender:f.name||'',Adresse:f.adr||'',Telefon:f.tel||'',Mail:f.mail||'',Datum:dt(td())},x||{})}
 function ed(k,r,f,t,op){const v=r[f]==null?'':r[f];if(t=='check')return `<input type="checkbox" ${v?'checked':''} onchange="upd('${k}','${r.id}','${f}',this.checked)">`;if(t=='select')return `<select onchange="upd('${k}','${r.id}','${f}',this.value)"><option></option>${op.map(x=>`<option ${x==v?'selected':''}>${esc(x)}</option>`).join('')}</select>`;return `<input type="${t||'text'}" value="${esc(v)}" style="max-width:130px" onchange="upd('${k}','${r.id}','${f}',this.value)">`}
@@ -402,7 +402,7 @@ function bkView(){const objs=mietN();return `<div class="card"><div class="f"><i
 function xbkj(){const j=$('bkj').value;if(!j)return;let n=0;mietN().forEach(o=>{if(!L('bkfr').some(b=>b.obj==o&&String(b.jahr)==j)){L('bkfr').push({id:uid(),obj:o,jahr:j,ende:j+'-12-31',st:'offen'});n++}});sv();R();mo('Betriebskosten',`<p>${n} Eintrag/Einträge angelegt.</p>`)}
 
 const KZ=m=>{const k=fnum(m.kaution),z=fnum(m.kzins)/100,st=m.kdat||m.beginn;if(!k||!st)return 0;return k*(Math.pow(1+z,Math.max(0,(pd(td())-pd(st))/(365.25*864e5)))-1)};
-function kaView(){const rows=L('mv').map(m=>{const k=fnum(m.kaution),w=[];if(k>3*fnum(m.miete)&&fnum(m.miete))w.push('über 3 Monatskaltmieten (§ 551 BGB)');if(k&&!m.kbank)w.push('Anlage nicht dokumentiert');if(m.ende&&k&&!m.krueck&&dl(m.ende)<=-90)w.push('Rückzahlung prüfen');return `<tr><td>${esc(m.mieter)} <span class="mu">${esc(m.einh)}</span></td><td>${esc(m.obj)}</td><td>${ed('mv',m,'kaution','number')}</td><td>${ed('mv',m,'kbank')}</td><td>${ed('mv',m,'kzins','number')}</td><td>${ed('mv',m,'kdat','date')}</td><td>${eur(KZ(m))}</td><td>${ed('mv',m,'ende','date')}</td><td>${ed('mv',m,'krueck','check')}</td><td>${w.map(x=>`<span class="w">${x}</span>`).join(' ')}</td></tr>`});
+function kaView(){const rows=L('mv').map(m=>{const k=fnum(m.kaution),w=[];if(Math.round(k*100)>Math.round(3*fnum(m.miete)*100)&&fnum(m.miete))w.push('über 3 Monatskaltmieten (§ 551 BGB)');if(k&&!m.kbank)w.push('Anlage nicht dokumentiert');if(m.ende&&k&&!m.krueck&&dl(m.ende)<=-90)w.push('Rückzahlung prüfen');return `<tr><td>${esc(m.mieter)} <span class="mu">${esc(m.einh)}</span></td><td>${esc(m.obj)}</td><td>${ed('mv',m,'kaution','number')}</td><td>${ed('mv',m,'kbank')}</td><td>${ed('mv',m,'kzins','number')}</td><td>${ed('mv',m,'kdat','date')}</td><td>${eur(KZ(m))}</td><td>${ed('mv',m,'ende','date')}</td><td>${ed('mv',m,'krueck','check')}</td><td>${w.map(x=>`<span class="w">${x}</span>`).join(' ')}</td></tr>`});
 const sum=L('mv').reduce((a,m)=>a+fnum(m.kaution),0);
 return `<div class="card">${tbl(['Mieter','Objekt','Kaution €','Anlage / Bank','Zins % p. a.','Anlagedatum','Zinsen (geschätzt)','Mietende','Zurückgezahlt','Hinweis'],rows)}${rows.length?'':'<p class="mu">Mietverträge zuerst anlegen.</p>'}<p><b>Kautionen gesamt: ${eur(sum)}</b></p><p class="mu">Die Kaution muss getrennt vom Vermögen des Vermieters angelegt werden (§ 551 Abs. 3 BGB), maximal drei Monatskaltmieten. Zinsen vereinfacht als Zinseszins ohne Steuer geschätzt. Nach Mietende erinnert die Fristen-Automatik nach drei Monaten an die Abrechnung.</p></div>`}
 
@@ -505,7 +505,7 @@ const bet=q(d,'PayableAmount')||q(d,'DuePayableAmount')||q(d,'GrandTotalAmount')
 if(!lief&&!bet)return mo('Fehler','Die Datei wurde nicht als E-Rechnung (XRechnung/ZUGFeRD) erkannt.');
 if(nr&&L('rechnungen').some(r=>r.lief==lief&&r.nr==nr))return mo('Dublette','<p>Diese Rechnung (Nr. '+esc(nr)+') ist bereits erfasst.</p>');
 const r={id:uid(),lief,nr,datum:dat,betrag:bet,fmt:'E-Rechnung',status:'Offen',iban,xml:txt},p=L('rechnungen').slice().reverse().find(x=>x.lief==lief&&x.konto);if(p){r.konto=p.konto;r.vs=1}
-const h=L('handwerker').find(x=>x.name==lief);if(h&&!h.iban&&iban)h.iban=iban;L('rechnungen').push(r);sv();R();mo('E-Rechnung übernommen',`<p>${esc(lief)} · Nr. ${esc(nr)} · ${esc(dat)} · ${esc(bet)} €${p?'<br>Konto-Vorschlag nach der letzten Rechnung dieses Lieferanten.':''}</p><p class="mu">Objekt und Konto bitte in der Liste prüfen.</p>`)};fr.readAsText(f)}
+const h=L('handwerker').find(x=>x.name==lief);if(h&&!h.iban&&iban)h.iban=iban;L('rechnungen').push(r);sv();R();mo('E-Rechnung übernommen',`<p>${esc(lief)} · Nr. ${esc(nr)} · ${dt(dat)} · ${eur(fnum(bet))}${p?'<br>Konto-Vorschlag nach der letzten Rechnung dieses Lieferanten.':''}</p><p class="mu">Objekt und Konto bitte in der Liste prüfen.</p>`)};fr.readAsText(f)}
 function rdup(){const g={};L('rechnungen').forEach(r=>{const k=r.nr?r.lief+'|'+r.nr:r.lief+'|'+r.betrag+'|'+r.datum;(g[k]=g[k]||[]).push(r)});const d=Object.values(g).filter(l=>l.length>1);return d.length?`<div class="card"><h3>⚠ Mögliche Doppelrechnungen</h3>${d.map(l=>`<div>${esc(l[0].lief)}: ${l.length}× ${esc(l[0].nr||eur(fnum(l[0].betrag)))}</div>`).join('')}</div>`:''}
 
 /* ---------- Vorlagen und Serienbriefe ---------- */
@@ -842,8 +842,8 @@ function zUi(){return `<div class="card"><h3>Zählerliste hochladen (Excel / CSV
 const latestZ=o=>{const g={};L('zaehler').filter(z=>z.obj==o).forEach((z,i)=>{const c=g[z.nr];if(!c||(z.datum||'')>=(c.datum||''))g[z.nr]=z});return Object.values(g)};
 function xabl(on){const st=($('ablst')&&$('ablst').value)||ad(td(),14),os=on?L('objekte').filter(o=>o.name==on):L('objekte').filter(o=>L('zaehler').some(z=>z.obj==o.name)),by={},noh=[];let n=0;os.forEach(o=>{if(!L('zaehler').some(z=>z.obj==o.name))return;if(L('ablrund').some(r=>r.obj==o.name&&r.st=='offen'))return;L('ablrund').push({id:uid(),obj:o.name,stichtag:st,hm:o.hm||'',datum:td(),st:'offen'});n++;if(o.hm){notify(o.hm,'Bitte Zähler ablesen: '+o.name+' bis '+dt(st),'Hausmeister');(by[o.hm]=by[o.hm]||[]).push(o.name)}else noh.push(o.name)});sv();R();
 mo('Ablesung angefordert',`<p>${n} Ablesung(en) angelegt. Die Hausmeister sehen sie in ihrer Ansicht und als rote Markierung.</p>${Object.entries(by).map(([h,l])=>{const t=`Bitte lesen Sie bis ${dt(st)} die Zähler in folgenden Objekten ab und tragen Sie die Werte in der Hausmeister-Ansicht ein:\n${l.join('\n')}`;return `<div>${esc(h)}: <a class="btn" href="${esc(mailto(mailOf(h),'Zählerablesung bis '+dt(st),t))}">E-Mail vorbereiten</a></div>`}).join('')}${noh.length?`<p class="w">Ohne Hausmeister (Objekt › Hausmeister zuweisen): ${noh.map(esc).join(', ')}</p>`:''}`)}
-function ablCard(){const rs=L('ablrund').slice().reverse();return `<div class="card"><h3>Ablesung anfordern</h3><div class="f"><input type="date" id="ablst" value="${ad(td(),14)}" title="Stichtag"><button class="btn p" onclick="xabl('')">Für alle Objekte mit Zählern anfordern</button></div><p class="mu">Je Objekt geht die Aufgabe an den dort eingetragenen Hausmeister (Objekt › Hausmeister). Er sieht sie in der Hausmeister-Ansicht und als rote Markierung, dazu gibt es einen vorbereiteten E-Mail-Text. Eine automatische Erinnerung per E-Mail oder Push braucht ein Backend.</p>${tbl(['Objekt','Hausmeister','Stichtag','Fortschritt','Status'],rs.map(r=>{const m=latestZ(r.obj),d=m.filter(z=>z.neu!==undefined&&z.neu!=='').length;return `<tr><td>${esc(r.obj)}</td><td>${esc(r.hm||'–')}</td><td class="${r.st=='offen'&&dl(r.stichtag)<0?'w':''}">${dt(r.stichtag)}</td><td>${r.st=='erledigt'?m.length+'/'+m.length:d+'/'+m.length}</td><td>${esc(r.st)}</td></tr>`}))}${rs.length?'':'<p class="mu">Noch keine Ablesungen angefordert.</p>'}</div>`}
-const zaView2=()=>zUi()+ablCard()+zaView();
+function ablAnfCard(){const rs=L('ablrund').slice().reverse();return `<div class="card"><h3>Ablesung anfordern</h3><div class="f"><input type="date" id="ablst" value="${ad(td(),14)}" title="Stichtag"><button class="btn p" onclick="xabl('')">Für alle Objekte mit Zählern anfordern</button></div><p class="mu">Je Objekt geht die Aufgabe an den dort eingetragenen Hausmeister (Objekt › Hausmeister). Er sieht sie in der Hausmeister-Ansicht und als rote Markierung, dazu gibt es einen vorbereiteten E-Mail-Text. Eine automatische Erinnerung per E-Mail oder Push braucht ein Backend.</p>${tbl(['Objekt','Hausmeister','Stichtag','Fortschritt','Status'],rs.map(r=>{const m=latestZ(r.obj),d=m.filter(z=>z.neu!==undefined&&z.neu!=='').length;return `<tr><td>${esc(r.obj)}</td><td>${esc(r.hm||'–')}</td><td class="${r.st=='offen'&&dl(r.stichtag)<0?'w':''}">${dt(r.stichtag)}</td><td>${r.st=='erledigt'?m.length+'/'+m.length:d+'/'+m.length}</td><td>${esc(r.st)}</td></tr>`}))}${rs.length?'':'<p class="mu">Noch keine Ablesungen angefordert.</p>'}</div>`}
+const zaView2=()=>zUi()+ablAnfCard()+zaView();
 
 /* ---------- Hausmeister: Verwaltung im Objekt ---------- */
 function hmAdm(o){const rg=L('rundgaenge').filter(r=>r.obj==o.name).slice().reverse().slice(0,8);return `<div class="card"><h3>Hausmeister</h3><div class="f"><label>Hausmeister <select onchange="upd('objekte','${o.id}','hm',this.value)"><option></option>${hmN().map(x=>`<option ${x==o.hm?'selected':''}>${esc(x)}</option>`).join('')}</select></label><label>Rundgang alle <input type="number" value="${esc(o.rgint||'')}" style="max-width:80px" onchange="upd('objekte','${o.id}','rgint',this.value)"> Tage</label></div><div class="f"><input type="date" id="ablst" value="${ad(td(),14)}" title="Stichtag"><button class="btn" onclick="xabl(${esc(JSON.stringify(o.name))})">Zählerablesung anfordern</button><button class="btn" onclick="xrgReq('${o.id}')">Rundgang jetzt anfordern</button></div><p class="mu">Der Hausmeister arbeitet in der Reiterseite „Hausmeister“ (am Handy mit <b>#hausmeister</b> am Ende der Adresse). Rundgänge und Ablesungen kommen zurück als Ticket bzw. Messwert. Im Prototyp liegen die Daten im Browser; echte Hausmeister-Zugänge brauchen das Login-Backend.</p></div><div class="card"><h3>Letzte Rundgänge</h3>${rg.map(r=>`<div>${dt(r.datum)} · ${esc(r.hm)} · ${r.items.filter(i=>i.st=='mangel').length} Mängel von ${r.items.length} Punkten</div>`).join('')||'<span class="mu">Noch keine Rundgänge.</span>'}</div>`}
@@ -1046,7 +1046,7 @@ coll('zaehler',[{k:'nr',l:'Zählernummer'},{k:'einh',l:'Einheit'},{k:'art',l:'Ar
 const _rs6=XO.Rundschreiben;
 XO.Rundschreiben=o=>{const ps=['Rundschreiben','Serienbrief aus Vorlage'].concat(isW(o)?[]:['Mieterhöhung']);let v=S.rsub=S.rsub||'Rundschreiben';if(!ps.includes(v))v=S.rsub='Rundschreiben';return `<div class="sub">${ps.map(x=>`<button class="${x==v?'on':''}" onclick="S.rsub='${x}';R()">${x}</button>`).join('')}</div>`+(v=='Mieterhöhung'?mhView(o.name):v=='Serienbrief aus Vorlage'?sbView():_rs6(o))};
 /* Einstellungen: Zählerimport nur Admin */
-const _st6=settings;settings=function(){return _st6()+`<h3 style="margin-top:18px">Zählerliste importieren (Admin)</h3>`+zUi()+ablCard()};
+const _st6=settings;settings=function(){return _st6()+`<h3 style="margin-top:18px">Zählerliste importieren (Admin)</h3>`+zUi()+ablAnfCard()};
 
 /* ===================== Mitarbeiter-Wirtschaftlichkeit, Lohn-Export ===================== */
 OF.forEach(f=>{if(['vw','bh','sb'].includes(f.k)){f.t='select';f.o=ma}});
@@ -2349,7 +2349,7 @@ function mqShow(){const q=S.mq,gm=gmOn(),send=cfg().mailM=='Senden';
 const mqGet=i=>({to:mailList($('mq_t'+i).value),cc:mailList($('mq_c'+i).value),bcc:$('mq_x'+i)?mailList($('mq_x'+i).value):[],subj:$('mq_s'+i).value,body:$('mq_b'+i).value});
 function mqKeep(){const q=S.mq;if(!q)return;q.msgs.forEach((m,i)=>{if($('mq_t'+i)){const g=mqGet(i);m.to=g.to.join(', ');m.cc=g.cc.join(', ');if($('mq_x'+i))m.bcc=g.bcc.join(', ');m.subj=g.subj;m.body=g.body}})}
 function mqUrl(i){const g=mqGet(i);return mailto(g.to.join(','),g.subj,g.body)+(g.cc.length?'&cc='+encodeURIComponent(g.cc.join(',')):'')+(g.bcc.length?'&bcc='+encodeURIComponent(g.bcc.join(',')):'')}
-function mqCopy(i){const g=mqGet(i),t=`An: ${g.to.join(', ')}${g.cc.length?'\nCC: '+g.cc.join(', '):''}${g.bcc.length?'\nBCC: '+g.bcc.join(', '):''}\nBetreff: ${g.subj}\n\n${g.body}`;try{navigator.clipboard.writeText(t)}catch(e){}const e=$('mq_b'+i);e.select();try{document.execCommand('copy')}catch(x){}mqSt(i,'✓ kopiert')}
+function mqCopy(i){const g=mqGet(i),t=`An: ${g.to.join(', ')}${g.cc.length?'\nCC: '+g.cc.join(', '):''}${g.bcc.length?'\nBCC: '+g.bcc.join(', '):''}\nBetreff: ${g.subj}\n\n${g.body}`;try{navigator.clipboard.writeText(t).catch(()=>{})}catch(e){}const e=$('mq_b'+i);e.select();try{document.execCommand('copy')}catch(x){}mqSt(i,'✓ kopiert')}
 function mqSt(i,t){mqKeep();S.mq.msgs[i].st=t;const e=$('mq_r'+i);if(e){e.textContent=t;e.className=t?(/^✓/.test(t)?'ok':'w'):''}}
 async function mqGo(i,how){const g=mqGet(i),m=S.mq.msgs[i];if(m.busy)return;if((!g.to.length&&!g.bcc.length)||!g.to.every(mailOK))return mqSt(i,'Bitte eine gültige E-Mail-Adresse eintragen.');if(how=='send'&&!g.to.length)return mqSt(i,'Zum Senden bitte unter „An“ eine Adresse eintragen, zum Beispiel die eigene.');if(g.cc.some(x=>!mailOK(x))||g.bcc.some(x=>!mailOK(x)))return mqSt(i,'CC- oder BCC-Adresse ungültig.');
  if(how=='send'&&/^✓ gesendet/.test(m.st))return;m.busy=1;mqSt(i,'… wird übertragen');
@@ -2401,7 +2401,7 @@ const kinhOf=o=>(o&&o.kinh)||agName(o);
 const bAl=b=>b.al&&b.al.length?b.al:(b.sid?[{s:b.sid,b:Math.abs(b.betrag)}]:[]);
 const bRest=b=>b.rid||b.rl||b.ign?0:r2(Math.abs(b.betrag)-bAl(b).reduce((a,x)=>a+x.b,0));
 function payIdx(){const P={},last={};L('bank').forEach(b=>bAl(b).forEach(a=>{P[a.s]=r2((P[a.s]||0)+a.b);if(!last[a.s]||b.datum>last[a.s])last[a.s]=b.datum}));return{P,last}}
-const sOpen=(s,pi)=>(s.man||(s.bez&&!s.ab&&pi.P[s.id]==null))?0:r2(Math.max(0,fnum(s.betrag)-(pi.P[s.id]||0)));
+const sOpen=(s,pi)=>{pi=pi||payIdx();return (s.man||(s.bez&&!s.ab&&pi.P[s.id]==null))?0:r2(Math.max(0,fnum(s.betrag)-(pi.P[s.id]||0)))};
 function solSync(){const pi=payIdx();L('soll').forEach(s=>{if(s.man)return;if(pi.P[s.id]!=null){s.ab=1;s.bez=fnum(s.betrag)-pi.P[s.id]<=.005?(pi.last[s.id]||td()):''}else if(s.ab){s.ab=0;s.bez=''}});return pi}
 const zOf=s=>L('zugaenge').find(z=>z.obj==s.obj&&(z.einh||'')==(s.einh||'')&&z.rolle==(s.art=='Hausgeld'?'Eigentümer':'Mieter'))||L('zugaenge').find(z=>z.obj==s.obj&&z.name==s.name);
 addSoll=function(s){if(L('soll').some(x=>x.obj==s.obj&&x.einh==s.einh&&x.monat==s.monat&&x.art==s.art))return 0;L('soll').push(Object.assign({id:uid(),faellig:wt3(s.monat),bez:'',stufe:0},s));return 1};
@@ -4794,7 +4794,7 @@ function bkaImp(id,src){const a=bkaG(id),o=a&&bkaObj(a);if(!o)return;const g={},
  const vsOf=k=>{const c=L('konten').find(x=>x.nr+' '+x.bez==k),v=c?(c.vs=='Einheiten (gleich)'?'Einheiten':c.vs):'';return v=='MEA'?(mea?'MEA':'Wohnfläche'):BKA_VS.includes(v)&&v!='Direkt'?v:'Wohnfläche'};
  if(src=='b')L('buchungen').filter(b=>b.obj==a.obj&&inP(b.datum)).forEach(b=>{const k=b.konto||'ohne Konto';(g[k]=g[k]||{s:0,vs:vsOf(k),lf:0,t:''}).s+=fnum(b.betrag)});
  else L('rechnungen').filter(r=>r.obj==a.obj&&inP(r.datum)).forEach(r=>{const h=L('handwerker').find(x=>x.name==r.lief),k=r.konto||r.lief||'ohne Lieferant';(g[k]=g[k]||{s:0,vs:r.konto?vsOf(r.konto):'Wohnfläche',lf:r.konto?0:1,t:(h&&h.gewerk)||''}).s+=fnum(r.betrag);if(!r.status||r.status=='Offen')offen++});
- const q=src=='b'?'Buchungen':'Rechnungen';let n=0,u=0;Object.keys(g).forEach(k=>{const bet=bkaR(g[k].s);if(bet<=0)return;const bez=k.replace(/^\d+\s+/,'').slice(0,120),old=(a.pos||[]).find(p=>p.q==q&&p.src==k);if(old){old.betrag=bkaR(Math.max(0,bet-fnum(old.vwb)));u++}else{bkaAddP(id,{ka:bkaGuess(g[k].lf?g[k].t:bez),bez,betrag:bet,vs:g[k].vs,q,src:k});n++}});
+ const q=src=='b'?'Buchungen':'Rechnungen';let n=0,u=0;Object.keys(g).forEach(k=>{const bet=bkaR(src=='b'?Math.abs(g[k].s):g[k].s);if(bet<=0)return;const bez=k.replace(/^\d+\s+/,'').slice(0,120),old=(a.pos||[]).find(p=>p.q==q&&p.src==k);if(old){old.betrag=bkaR(Math.max(0,bet-fnum(old.vwb)));u++}else{bkaAddP(id,{ka:bkaGuess(g[k].lf?g[k].t:bez),bez,betrag:bet,vs:g[k].vs,q,src:k});n++}});
  sv();R();mo('Kosten übernehmen',n||u?`<p>${n} Kostenposition(en) aus den ${q} des Zeitraums übernommen${u?`, ${u} aktualisiert`:''}.</p><p class="mu">Kostenart und Schlüssel sind Vorschläge nach dem Namen – bitte jede Zeile prüfen. Was sich nicht zuordnen ließ, steht auf „Noch nicht zugeordnet“ und wird bis dahin nicht umgelegt.${src=='b'?'':' Rechnungen, die auch im Buchungsjournal stehen, nicht doppelt ansetzen.'+(offen?` ${offen} Rechnung(en) im Zeitraum sind noch nicht freigegeben.`:'')}</p>`:`<p>Im Zeitraum ${esc(dD(a.von))} bis ${esc(dD(a.bis))} gibt es für dieses Objekt keine ${q} mit Kosten.</p>`)}
 function bkaDir(id,pid){const a=bkaG(id),p=a&&(a.pos||[]).find(x=>x.id==pid);if(!p)return;mo('Beträge je Nutzer: '+esc(p.bez||bkaKa(p.ka)),`<p class="mu">Position: ${bkaE(fnum(p.betrag)*(p.ant===''||p.ant==null?100:fnum(p.ant))/100)}. Trage ein, was auf jeden Nutzer entfällt (zum Beispiel nach Zählerständen).</p>`+tbl(['Einheit','Nutzer','Betrag €'],(a.nut||[]).map((n,i)=>`<tr><td>${esc(n.einh)}</td><td>${esc(n.mieter)}</td><td><input type="number" step="0.01" id="bkd_${i}" value="${esc((p.dir||{})[n.k]||'')}" style="width:120px"></td></tr>`))+`<p><button class="btn p" onclick="bkaDirOk(${esc(JSON.stringify(id))},${esc(JSON.stringify(pid))})">Übernehmen</button></p>`)}
 function bkaDirOk(id,pid){const a=bkaG(id),p=a&&(a.pos||[]).find(x=>x.id==pid);if(!p)return;p.dir={};(a.nut||[]).forEach((n,i)=>{const e=$('bkd_'+i);if(e&&e.value!=='')p.dir[n.k]=bkaR(fnum(e.value))});$('mo').innerHTML='';sv();R()}
@@ -5411,7 +5411,7 @@ function nvShow(){const U=nvUnits(),os=[...new Set(U.map(u=>u.obj))],eh=U.filter
  <p id="nv_msg" class="w"></p><p><button class="btn p" onclick="nvGo()">Kette starten</button></p>`)}
 function nvGo(){nvKeep();const msg=t=>{const e=$('nv_msg');if(e)e.textContent=t};if(!NVX.obj||!NVX.einh)return msg('Bitte Objekt und Einheit wählen.');if(!bkaOk(NVX.ab))return msg('Bitte das Datum eintragen, ab dem die Wohnung frei ist.');
  if(ktRun('neuvermietung').some(c=>c.obj==NVX.obj&&nm(c.einh)==nm(NVX.einh)))return msg('Für diese Einheit läuft schon eine Neuvermietung.');
- const m=nvMvAkt(NVX.obj,NVX.einh,NVX.ab);if(m)return msg('Am '+dD(NVX.ab)+' läuft noch der Mietvertrag mit '+m.mieter+'. Trage zuerst das Mietende ein (oder erfasse die Kündigung).');
+ const m=nvMvAkt(NVX.obj,NVX.einh,NVX.ab);if(m&&!(m.beginn&&m.beginn>=NVX.ab))return msg('Am '+dD(NVX.ab)+' läuft noch der Mietvertrag mit '+m.mieter+'. Trage zuerst das Mietende ein (oder erfasse die Kündigung).');
  const k=fnum(NVX.kaution),mi=fnum(NVX.miete);if(k&&mi&&k>3*mi+0.005)return msg('Die Kaution ist höher als drei Monatskaltmieten (§ 551 Abs. 1 BGB).');
  const c=nvStart({obj:NVX.obj,einh:NVX.einh,ab:NVX.ab,miete:mi,nk:fnum(NVX.nk),kaution:k,kd:NVX.kd});$('mo').innerHTML='';S.kt=c.id;S.t='Vermarktung';gP('Vermarktung','Neuvermietung')}
 function nvStart(o){const ab=o.ab,o0=L('objekte').find(x=>x.name==o.obj)||{},mess=o0.hkd&&o0.hkd!=HKKEIN,t=td();
@@ -5436,7 +5436,7 @@ KT_ACT.neuvermietung=(c,s,done)=>{const id=KQ8(c.id),k=KQ8(s.k);
  if(s.act=='ueb')return c.mv?`<button class="btn" onclick="nvAct(${id},${k})">${s.ref?'Protokoll öffnen':'Übergabe anlegen'}</button>`:'<span class="mu">erst Mietvertrag</span>';return ''};
 function nvAct(id,k){const c=ktG(id),s=c&&c.steps.find(x=>x.k==k);if(!s)return;
  if(s.act=='ins'){if(!s.ref||!L('inserate').some(x=>x.id==s.ref)){const r={id:uid(),einh:c.einh,obj:c.obj,portal:'',miete:c.miete||'',st:'Leerstand'};L('inserate').push(r);s.ref=r.id;s.done=td();s.dvon=me()||'';ktSync(c);sv()}S.t='Vermarktung';gP('Vermarktung','Inserate');return}
- if(s.act=='mv'){if(!c.mieter)return;let m=c.mv&&L('mv').find(x=>x.id==c.mv);if(!m){m={id:uid(),obj:c.obj,einh:c.einh,mieter:c.mieter,beginn:c.ab,miete:String(c.miete||''),nk:String(c.nk||''),kaution:String(c.kaution||''),mietart:'Normal'};L('mv').push(m);c.mv=m.id;
+ if(s.act=='mv'){if(!c.mieter)return;let m=c.mv&&L('mv').find(x=>x.id==c.mv);if(!m){m=L('mv').find(x=>x.obj==c.obj&&nm(x.einh)==nm(c.einh)&&nm(x.mieter)==nm(c.mieter)&&(!x.beginn||x.beginn==c.ab))||null;if(!m){m={id:uid(),obj:c.obj,einh:c.einh,mieter:c.mieter,beginn:c.ab,miete:String(c.miete||''),nk:String(c.nk||''),kaution:String(c.kaution||''),mietart:'Normal'};L('mv').push(m)}c.mv=m.id;
    let z=ktZ(c.obj,c.einh,c.mieter);if(!z){z={id:uid(),name:c.mieter,rolle:'Mieter',obj:c.obj,einh:c.einh,mail:c.mail||'',tel:c.tel||''};L('zugaenge').push(z)}c.zi=z.id;
    const ins=c.steps.find(x=>x.k=='ins'),r=ins&&ins.ref&&L('inserate').find(x=>x.id==ins.ref);if(r)r.st='Vermietet';ktSync(c);sv();R()}
   xmvv(m.id);return}
@@ -5828,6 +5828,9 @@ function wpGenerate(){
  var planGesamt=Math.round((gesamt*1.03+rl)*100)/100;
  var id=uid();
  L('wp').push({id:id,obj:obj,jahr:j,basis:vj,gesamt:m2(planGesamt),rl:m2(rl),kosten:JSON.stringify(istKosten),datum:td(),st:'Entwurf'});
+ /* Planansätze je Konto: daraus rechnet die Sollstellung das Hausgeld (xhg) */
+ var planK=Object.assign({},istKosten);Object.keys(planK).forEach(function(k){planK[k]=Math.round(planK[k]*1.03*100)/100});if(rl>0)planK['4700 Erhaltungsrücklage']=(planK['4700 Erhaltungsrücklage']||0)+rl;
+ Object.keys(planK).forEach(function(k){if(!L('wp').some(function(w){return w.obj==obj&&String(w.jahr)==j&&w.konto==k}))L('wp').push({id:uid(),obj:obj,jahr:j,konto:k,soll:planK[k],plan:id})});
  var einzelplaene=es.map(function(e){
   var anteil=fnum(e.mea)/totalMea;
   var hg=Math.round(planGesamt*anteil/12*100)/100;
@@ -5860,7 +5863,7 @@ function rlCalc(obj){
  var sum=0;
  bt.forEach(function(x){
   if(!x.aktiv){x.jrl=0;return}
-  var rest=Math.max(1,x.lz-Math.min(alter,x.lz-1));
+  var rest=Math.max(1,x.lz-(alter%x.lz));
   var ek=fnum(x.kosten)*fl;
   x.ek=ek;
   x.jrl=Math.round(ek/rest*100)/100;
@@ -5915,7 +5918,7 @@ XV.NkAbrV=function(){return nkAbrView()};
 {var _wpOld=XO.Wirtschaftsplan||null;
 XO.Wirtschaftsplan=function(o){
  return '<div class="card"><h3>Wirtschaftsplan generieren</h3><div class="f"><button class="btn p" onclick="wpGenerate()">Wirtschaftsplan '+String(new Date().getFullYear())+' erzeugen</button></div><p class="mu">Erstellt den Gesamt- und Einzelwirtschaftsplan auf Basis der Vorjahreskosten + 3 % Steigerung + Erhaltungsrücklage. Beschluss in der ETV nötig.</p></div>'+
- coll('wp',[{k:'jahr',l:'Jahr'},{k:'gesamt',l:'Gesamt €',t:'number'},{k:'rl',l:'Rücklage €',t:'number'},{k:'st',l:'Status',t:'select',o:function(){return ['Entwurf','beschlossen']}}],{flt:function(r){return r.obj==o.name},def:function(){return {obj:o.name,jahr:String(new Date().getFullYear()),st:'Entwurf'}}})}}
+ coll('wp',[{k:'jahr',l:'Jahr'},{k:'konto',l:'Konto (Planansatz)'},{k:'soll',l:'Soll €/Jahr',t:'number'},{k:'gesamt',l:'Gesamt €',t:'number'},{k:'rl',l:'Rücklage €',t:'number'},{k:'st',l:'Status',t:'select',o:function(){return ['Entwurf','beschlossen']}}],{flt:function(r){return r.obj==o.name},def:function(){return {obj:o.name,jahr:String(new Date().getFullYear()),st:'Entwurf'}}})}}
 
 /* Einbau: Rücklagenberechnung als Sub-Tab unter Abrechnung */
 if(!GR.Abrechnung.some(function(e){return e[0]=='Rücklagenberechnung'}))GR.Abrechnung.push(['Rücklagenberechnung','RlView',null]);
@@ -6987,8 +6990,8 @@ function mietprognoseView(){
   var es=L('einheiten').filter(function(e){return e.obj==o.name});
   var mvs=L('mv').filter(function(m){return m.obj==o.name&&(!m.ende||m.ende>=td())});
   var mi=mvs.reduce(function(a,m){return a+fnum(m.miete)},0);
-  var l=es.length-mvs.length;total+=mi;leer+=l;
-  return '<tr><td>'+esc(o.name)+'</td><td>'+es.length+'</td><td>'+mvs.length+'</td><td>'+l+'</td><td>'+eur(mi)+'</td><td>'+eur(mi*12)+'</td></tr>'});
+  var w=isW(o),l=w?0:es.length-mvs.length;total+=mi;leer+=l;
+  return '<tr><td>'+esc(o.name)+'</td><td>'+es.length+'</td><td>'+(w?'–':mvs.length)+'</td><td>'+(w?'– (WEG)':l)+'</td><td>'+eur(mi)+'</td><td>'+eur(mi*12)+'</td></tr>'});
  return '<div class="card"><h3>Mieteinnahmen-Prognose</h3>'+
   tbl(['Objekt','Einheiten','Vermietet','Leer','Miete/Mon.','Prognose/Jahr'],rows)+
   '<table><tr><td><b>Gesamt/Monat</b></td><td><b>'+eur(total)+'</b></td></tr><tr><td><b>Prognose/Jahr</b></td><td><b>'+eur(total*12)+'</b></td></tr><tr><td>Leerstand</td><td>'+leer+' Einheiten</td></tr></table></div>'}
@@ -7031,9 +7034,9 @@ function datenloeschView(){
  var mvEnde=L('mv').filter(function(m){return m.ende&&m.ende<td()});
  return '<div class="card"><h3>Datenlöschkonzept (Art. 17 DSGVO)</h3>'+
   tbl(['Mieter','Objekt','Mietende','Aufbewahren bis','Löschbar?'],mvEnde.map(function(m){
-   var e=new Date(m.ende);var fr=new Date(e.getFullYear()+10,11,31);
-   var lb=new Date(td())>fr;
-   return '<tr class="'+(lb?'w':'')+'"><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td>'+dt(m.ende)+'</td><td>'+dt(fr.toISOString().slice(0,10))+'</td><td>'+(lb?'<b>JA</b>':'nein')+'</td></tr>'}))+
+   var fr=String(+m.ende.slice(0,4)+10)+'-12-31';
+   var lb=td()>fr;
+   return '<tr class="'+(lb?'w':'')+'"><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td>'+dt(m.ende)+'</td><td>'+dt(fr)+'</td><td>'+(lb?'<b>JA</b>':'nein')+'</td></tr>'}))+
   '<p class="mu">Art. 17 DSGVO / §35 BDSG: Daten löschen wenn Zweck entfällt + keine Aufbewahrungspflicht mehr. Praxis: 10 Jahre nach Vertragsende prüfen, dann löschen oder anonymisieren.</p></div>'}
 
 /* === 63. RUNDSCHREIBEN === */
@@ -7085,16 +7088,16 @@ function avNeu3(){D.angebotsvergleiche=D.angebotsvergleiche||[];var ma=prompt('M
 
 /* === 67. PORTFOLIO-DASHBOARD === */
 function portfolioView(){
- var tM=0,tL=0,tE=0;
+ var tM=0,tL=0,tE=0,tEm=0;
  var rows=L('objekte').map(function(o){
   var es=L('einheiten').filter(function(e){return e.obj==o.name});
   var mvs=L('mv').filter(function(m){return m.obj==o.name&&(!m.ende||m.ende>=td())});
   var fl=es.reduce(function(a,e){return a+fnum(e.flaeche)},0);
   var mi=mvs.reduce(function(a,m){return a+fnum(m.miete)},0);
-  var l=es.length-mvs.length;tE+=es.length;tM+=mi;tL+=l;
+  var w=isW(o),l=w?0:es.length-mvs.length;tE+=es.length;if(!w)tEm+=es.length;tM+=mi;tL+=l;
   var re=fl>0&&fnum(o.kaufpreis)>0?Math.round(mi*12/fnum(o.kaufpreis)*10000)/100:0;
-  return '<tr><td>'+esc(o.name)+'</td><td>'+esc(o.art||'')+'</td><td>'+es.length+'</td><td>'+mvs.length+'</td><td>'+l+'</td><td>'+String(Math.round(fl))+'</td><td>'+eur(mi)+'</td><td>'+(re?String(re).replace('.',',')+' %':'–')+'</td></tr>'});
- var lq=tE>0?Math.round(tL/tE*10000)/100:0;
+  return '<tr><td>'+esc(o.name)+'</td><td>'+esc(o.art||'')+'</td><td>'+es.length+'</td><td>'+(w?'–':mvs.length)+'</td><td>'+(w?'– (WEG)':l)+'</td><td>'+String(Math.round(fl))+'</td><td>'+eur(mi)+'</td><td>'+(re?String(re).replace('.',',')+' %':'–')+'</td></tr>'});
+ var lq=tEm>0?Math.round(tL/tEm*10000)/100:0;
  return '<div class="card"><h3>Portfolio-Dashboard</h3>'+
   tbl(['Objekt','Art','Einheiten','Vermietet','Leer','m²','Miete/Mon.','Rendite'],rows)+
   '<h4>Kennzahlen</h4><table>'+
@@ -7602,7 +7605,7 @@ async function pdfXml(buf){var u=new Uint8Array(buf),s='';for(var i=0;i<u.length
   if(/CrossIndustryInvoice|<(\w+:)?Invoice[\s>]/.test(txt))return txt.slice(txt.indexOf('<'),txt.lastIndexOf('>')+1);rx.lastIndex=e+9}return ''}
 xrei=function(f){if(!f)return;(async function(){var txt='';if(/\.pdf$/i.test(f.name||'')||f.type=='application/pdf'){txt=await pdfXml(await f.arrayBuffer());if(!txt)return mo('Keine E-Rechnung','<p>In diesem PDF steckt kein ZUGFeRD-/Factur-X-Datensatz. Bitte die Rechnung von Hand erfassen oder beim Lieferanten die E-Rechnung anfordern.</p>')}else txt=await f.text();
  var x=xreParse(txt);if(x.err)return mo(x.dup?'Dublette':'Fehler','<p>'+esc(x.err)+'</p>');L('rechnungen').push(x.r);var a=auAuto(x.r);sv();R();
- mo('E-Rechnung übernommen','<p>'+esc(x.r.lief)+' · Nr. '+esc(x.r.nr)+' · '+esc(x.r.datum)+' · '+esc(x.r.betrag)+' €'+(x.vor?'<br>Konto-Vorschlag nach der letzten Rechnung dieses Lieferanten.':'')+(a?'<br>Dem Auftrag '+esc(a.nr)+' zugeordnet'+(a.abw?' – <b class="w">weicht '+a.abw+' % vom Auftrag ab</b>':'')+'.':'')+'</p><p class="mu">Objekt und Konto bitte in der Liste prüfen.</p>')})()};
+ mo('E-Rechnung übernommen','<p>'+esc(x.r.lief)+' · Nr. '+esc(x.r.nr)+' · '+dt(x.r.datum)+' · '+eur(fnum(x.r.betrag))+(x.vor?'<br>Konto-Vorschlag nach der letzten Rechnung dieses Lieferanten.':'')+(a?'<br>Dem Auftrag '+esc(a.nr)+' zugeordnet'+(a.abw?' – <b class="w">weicht '+a.abw+' % vom Auftrag ab</b>':'')+'.':'')+'</p><p class="mu">Objekt und Konto bitte in der Liste prüfen.</p>')})()};
 rimport=function(){return '<div class="card"><h3>E-Rechnung einlesen (XRechnung oder ZUGFeRD)</h3><div class="f"><input type="file" accept=".xml,.pdf" onchange="xrei(this.files[0]);this.value=\'\'"></div><p class="mu">Liest Lieferant, Rechnungsnummer, Datum, Betrag und IBAN direkt aus der E-Rechnung – als XML-Datei oder als ZUGFeRD-/Factur-X-PDF mit eingebettetem Datensatz. Passt die Rechnung zu genau einem offenen Auftrag dieses Handwerkers, wird sie ihm zugeordnet und der Betrag verglichen. Seit 2025 müssen Unternehmen E-Rechnungen empfangen können. Das Original wird mitgespeichert (Aufbewahrung 8 Jahre).</p></div>'};
 
 /* ---------- 15. Handwerker: Nachfassen, Abnahme und Rechnung automatisch im Blick ---------- */
@@ -7730,7 +7733,7 @@ async function hmMailRun(){if(!gmOn())return 0;let n=0;const f=fi();
   try{await PL.mcp.callTool('Gmail','send_message',{to:[adr],subject:'Rundgang fällig: '+o.name,body:'Bitte führen Sie einen Rundgang in '+o.name+' durch und tragen Sie das Ergebnis in der Hausmeister-Ansicht ein'+(window.HV_SERVER?' ('+location.origin+'/#hausmeister)':'')+'.\n\nMit freundlichen Grüßen\n'+(f.name||'')});o.rgmail=k;n++}catch(e){}}
  if(n)sv();return n}
 {const _fm=fmSend;fmSend=async function(){try{await hmMailRun()}catch(e){}return _fm.apply(this,arguments)}}
-{const _ab=ablCard;ablCard=function(){return _ab.apply(this,arguments).replace('Eine automatische Erinnerung per E-Mail oder Push braucht ein Backend.','Mit eigenem Server geht die E-Mail automatisch an den Hausmeister, drei Tage vor dem Stichtag noch einmal als Erinnerung.')}}
+{const _ab=ablAnfCard;ablAnfCard=function(){return _ab.apply(this,arguments).replace('Eine automatische Erinnerung per E-Mail oder Push braucht ein Backend.','Mit eigenem Server geht die E-Mail automatisch an den Hausmeister, drei Tage vor dem Stichtag noch einmal als Erinnerung.')}}
 
 /* ---------- A10 Rechnungsfreigabe nachhalten, Skonto nicht verpassen ---------- */
 function rgRun(){let n=0;const t=td();L('rechnungen').forEach(r=>{if(!r||!r.id)return;const d=r.datum||'';
@@ -7772,7 +7775,7 @@ function chDiff(){if(!D||typeof PL=='undefined')return 0;if(PL.mode=='db'){if(!P
  const u=me()||'',t=td()+' '+new Date().toTimeString().slice(0,5);let n=0;
  CH_COLS.forEach(k=>{const arr=D[k];if(!Array.isArray(arr)&&!CH[k])return;const old=CH[k]||{},cur={},seen={};
   (arr||[]).forEach(r=>{if(!r||!r.id)return;const j=JSON.stringify(r);cur[r.id]=j;seen[r.id]=1;if(!old[r.id]){L('chlog').push({id:uid(),t,u,k,rid:r.id,a:CH.note||'neu',n:chLbl(r)});n++}
-   else if(old[r.id]!==j){let o={};try{o=JSON.parse(old[r.id])}catch(e){}const f=[];Object.keys(Object.assign({},o,r)).forEach(key=>{if(CH_HIDE.test(key)||f.length>=4)return;const a=JSON.stringify(o[key]),b=JSON.stringify(r[key]);if(a!==b)f.push(key+': '+String(o[key]==null||o[key]===''?'–':o[key]).slice(0,40)+' → '+String(r[key]==null||r[key]===''?'–':r[key]).slice(0,40))});if(f.length){L('chlog').push({id:uid(),t,u,k,rid:r.id,a:'geändert',n:chLbl(r),f});n++}}});
+   else if(old[r.id]!==j){let o={};try{o=JSON.parse(old[r.id])}catch(e){}const f=[];Object.keys(Object.assign({},o,r)).forEach(key=>{if(CH_HIDE.test(key)||f.length>=4)return;const a=JSON.stringify(o[key]),b=JSON.stringify(r[key]);if(a!==b){const _cv=v=>v==null||v===''?'–':(typeof v=='object'?JSON.stringify(v):String(v));f.push(key+': '+_cv(o[key]).slice(0,40)+' → '+_cv(r[key]).slice(0,40))}});if(f.length){L('chlog').push({id:uid(),t,u,k,rid:r.id,a:'geändert',n:chLbl(r),f});n++}}});
   Object.keys(old).forEach(id=>{if(seen[id])return;let o=null;try{o=JSON.parse(old[id])}catch(e){}L('chlog').push({id:uid(),t,u,k,rid:id,a:'gelöscht',n:o?chLbl(o):id});if(o&&k!='tickets'){L('trash').push({id:uid(),t,u,k,rec:o});if(L('trash').length>300)D.trash=L('trash').slice(-300)}n++});CH[k]=cur});
  CH.note='';if(L('chlog').length>3000)D.chlog=L('chlog').slice(-3000);return n}
 {const _ps=plSv;plSv=function(){let n=0;try{n=chDiff()}catch(e){}if(n&&PL.mode!='db'){try{localStorage.setItem('hv2',JSON.stringify(D))}catch(e){}}return _ps.apply(this,arguments)}}
@@ -7842,12 +7845,12 @@ const abEig=obj=>L('zugaenge').filter(z=>z.obj==obj&&z.rolle=='Eigentümer');
 const abMea=(obj,z)=>{const e=L('einheiten').find(x=>x.obj==obj&&nm(x.einh||'')==nm(z.einh||''));return e?fnum(e.mea):0};
 function abErg(a){const eig=abEig(a.obj),st=a.stimmen||{};let ja=0,nein=0,enth=0,mja=0,mnein=0,mall=0;eig.forEach(z=>{const m=abMea(a.obj,z);mall+=m;const s=st[z.id];if(!s)return;if(s.v=='ja'){ja++;mja+=m}else if(s.v=='nein'){nein++;mnein+=m}else enth++});
  const abg=ja+nein+enth,alle=eig.length;let erg='';if(a.art=='Umlaufbeschluss')erg=ja==alle&&alle>0?'angenommen (alle Eigentümer haben zugestimmt)':nein>0?'abgelehnt (Allstimmigkeit nicht erreicht)':'offen – noch nicht alle haben zugestimmt';
- else erg=abg==0?'noch keine Stimme':ja>nein?'Mehrheit dafür':ja<nein?'Mehrheit dagegen':'Patt';return{ja,nein,enth,abg,alle,mja,mnein,mall,erg,ok:a.art=='Umlaufbeschluss'?ja==alle&&alle>0:ja>nein}}
+ else erg=abg==0?'noch keine Stimme':ja>nein?'Mehrheit dafür':ja<nein?'Mehrheit dagegen':'Patt';const r4=x=>Math.round(x*10000)/10000;mja=r4(mja);mnein=r4(mnein);mall=r4(mall);return{ja,nein,enth,abg,alle,mja,mnein,mall,erg,ok:a.art=='Umlaufbeschluss'?ja==alle&&alle>0:ja>nein}}
 function abStimme(it){const a=L('abstimm').find(x=>x.id==it.aid),z=L('zugaenge').find(x=>x.id==it.zid);if(!a||!z||a.st!='offen'||(a.bis&&a.bis<td())||!['ja','nein','enth'].includes(it.v))return;a.stimmen=a.stimmen||{};a.stimmen[z.id]={v:it.v,t:td(),name:z.name,via:'Portal'};
  L('posteingang').push({id:it.id||uid(),quelle:'portal',datum:td(),von:z.mail||'',name:z.name,betr:'Stimme: '+a.titel+' – '+({ja:'Ja',nein:'Nein',enth:'Enthaltung'})[it.v],text:'',att:[],zu:['Stimme gezählt'],erl:td()})}
 function abNeu(){const obj=$('ab_o').value,titel=($('ab_t').value||'').trim(),text=($('ab_x').value||'').trim(),art=$('ab_a').value,bis=$('ab_b').value;if(!obj||!titel)return plToast('Objekt und Titel eintragen.');if(!abEig(obj).length)return plToast('Für dieses Objekt sind keine Eigentümer mit Zugang angelegt (Objekt › Eigentümer).');
  L('abstimm').push({id:uid(),obj,titel,text,art,von:td(),bis:bis||ad(td(),21),st:'offen',stimmen:{},am:td(),vonName:me()||''});sv();R();plToast('Abstimmung angelegt. Eigentümer sehen sie im Portal.')}
-function abHand(id){const a=L('abstimm').find(x=>x.id==id);if(!a)return;const zid=$('abh_z_'+id).value,v=$('abh_v_'+id).value;if(!zid)return;const z=L('zugaenge').find(x=>x.id==zid);a.stimmen=a.stimmen||{};a.stimmen[zid]={v,t:td(),name:z?z.name:'',via:'Brief / E-Mail'};sv();R()}
+function abHand(id){const a=L('abstimm').find(x=>x.id==id);if(!a)return;const zid=$('abh_z_'+id).value,v=$('abh_v_'+id).value;if(!zid||!v)return;const z=L('zugaenge').find(x=>x.id==zid);a.stimmen=a.stimmen||{};a.stimmen[zid]={v,t:td(),name:z?z.name:'',via:'Brief / E-Mail'};sv();R()}
 function abEnde(id){const a=L('abstimm').find(x=>x.id==id);if(!a)return;const r=abErg(a);ask('Abstimmung beenden',`<p>Ergebnis: <b>${esc(r.erg)}</b> (${r.ja} Ja, ${r.nein} Nein, ${r.enth} Enthaltungen von ${r.alle}).</p><p>Der Beschluss wird in die Beschluss-Sammlung eingetragen (§ 24 Abs. 7 WEG).</p>`,()=>{a.st='beendet';a.ende=td();a.erg=r.ok?'angenommen':'abgelehnt';L('beschl').push({id:uid(),obj:a.obj,top:a.art+' vom '+dt(a.von),datum:td(),text:a.titel+(a.text?': '+a.text:'')+' – '+r.ja+' Ja / '+r.nein+' Nein / '+r.enth+' Enthaltungen'+(r.mall?' (MEA '+r.mja+' : '+r.mnein+')':''),erg:a.erg});sv();R()},'Beenden und eintragen')}
 function abView(){const objs=L('objekte').filter(isW).map(o=>o.name),l=L('abstimm').slice().reverse();
  return `<div class="card"><h3>Abstimmung anlegen</h3><p class="mu" style="white-space:normal"><b>Umlaufbeschluss</b> (§ 23 Abs. 3 WEG): gültig nur, wenn <b>alle</b> Eigentümer zustimmen – es sei denn, die Versammlung hat vorher beschlossen, dass dieser Gegenstand mit Mehrheit in Textform entschieden werden darf; dann „Mehrheit in Textform“ wählen. <b>Online-Abstimmung</b> zur Versammlung setzt einen Beschluss über die Online-Teilnahme voraus (§ 23 Abs. 1 WEG). Eigentümer stimmen im Portal ab; wer kein Portal nutzt, dessen Stimme trägst du von Hand ein.</p><div class="f"><select id="ab_o">${objs.map(o=>`<option ${o==(cob()||'')?'selected':''}>${esc(o)}</option>`).join('')}</select><select id="ab_a"><option>Umlaufbeschluss</option><option>Mehrheit in Textform (§ 23 Abs. 3 S. 2 WEG)</option><option>Online-Abstimmung zur Versammlung</option></select><input id="ab_t" placeholder="Beschlussgegenstand (kurz)" style="min-width:260px"><input type="date" id="ab_b" value="${ad(td(),21)}" title="Abstimmung bis"></div><div class="f"><textarea id="ab_x" placeholder="Beschlusstext im Wortlaut" style="width:100%;height:70px"></textarea></div><button class="btn p" onclick="abNeu()">Anlegen</button></div>`+
@@ -8863,7 +8866,7 @@ if(window.HV_SERVER)(function(){var S=window.HV_SERVER,ml=S.mail||'E-Mail-Server
   if(n.nodeType===1&&!/^(SCRIPT|STYLE|TEXTAREA|INPUT)$/.test(n.tagName))for(var c=n.firstChild;c;c=c.nextSibling)fix(c)}
  new MutationObserver(function(ms){ms.forEach(function(m){m.addedNodes.forEach(fix)})}).observe(document.body,{childList:true,subtree:true});fix(document.body);
  var kurl=location.origin+S.kal;
- window.hvKalCopy=function(){try{navigator.clipboard.writeText(kurl)}catch(e){}var e=document.getElementById('hvkal');if(e){e.select();try{document.execCommand('copy')}catch(x){}}plToast('Kalender-Adresse kopiert.')};
+ window.hvKalCopy=function(){try{navigator.clipboard.writeText(kurl).catch(function(){})}catch(e){}var e=document.getElementById('hvkal');if(e){e.select();try{document.execCommand('copy')}catch(x){}}plToast('Kalender-Adresse kopiert.')};
  var _km=kmView;kmView=function(){return _km()+'<div class="card"><h3>Kalender abonnieren (Outlook, Apple, Google, Thunderbird)</h3><p>Diese Adresse im Kalenderprogramm als <b>Internetkalender abonnieren</b>. Sie enthält alle offenen Fristen, Wiedervorlagen, Termine und Eigentümerversammlungen und aktualisiert sich selbst.</p><div class="f"><input id="hvkal" readonly value="'+esc(kurl)+'" style="width:520px;max-width:100%"><button class="btn" onclick="hvKalCopy()">Kopieren</button></div><p class="mu">Wer diese Adresse kennt, sieht die Termine. Nicht weitergeben.</p></div>'};
  var _pi=plInfo;plInfo=function(){_pi();moAppend('<p>Angemeldet am Server als <b>'+esc(S.user.name)+'</b> ('+esc(S.user.role)+'). <a class="btn" href="/benutzer">Benutzer und Server</a> <a class="btn" href="/logout">Abmelden</a></p>')};
 })();

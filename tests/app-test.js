@@ -451,6 +451,57 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ok(n === 1 && ev('L("anfragen").some(a=>a.bwid=="bwT1")') && !ev('L("selbst").some(a=>a.bwid=="bwT1")') && ev('L("vergaben").slice(-1)[0].n') === 1 && !/Anna/.test(JSON.stringify(ev('L("vergaben").slice(-1)[0]'))), 'Vergabe abschließen: löscht die übrigen Bewerbungen, behält die Zusage, Vermerk ohne Namen', [n, ev('L("vergaben").slice(-1)[0]')]);
     ev('D.anfragen=L("anfragen").filter(a=>!a.bwid);D.selbst=L("selbst").filter(a=>!a.bwid);D.suchprofile=L("suchprofile").filter(a=>!a.bwid);D.vergaben=[];D.mv=L("mv").filter(m=>m.id!="mvB");D.tickets=L("tickets").filter(t=>t.auto!="bwdel|mvB");delete D.ak["bwdel|mvB"];D.expose=L("expose").filter(x=>!/^exB/.test(x.id));D.einheiten=L("einheiten").filter(x=>!/^eB/.test(x.id));D.objekte=L("objekte").filter(x=>x.id!="oB");sv()');
   }
+  /* ---- Prüfliste 17.12.2026: Regressionen aus dem Rundgang durch alle Ansichten und Abläufe ---- */
+  {
+    ev('L("objekte").push({id:"vsT",name:"WEG V",art:"WEG"});L("einheiten").push({id:"vsT1",obj:"WEG V",einh:"T1",mea:0.08},{id:"vsT2",obj:"WEG V",einh:"T2",mea:514.94},{id:"vsT3",obj:"WEG V",einh:"T3",mea:484.98})');
+    const vs = ev('vsum(L("objekte").find(o=>o.id=="vsT"))');
+    ok(/MEA: 1000 ‰/.test(vs) && !/sollte 1000/.test(vs), 'Verteilerschlüssel: MEA-Summe wird gerundet (kein 1000.0000000000001)', vs.slice(0, 120));
+    ev('L("einheiten").find(e=>e.id=="e3").mea=0.08;L("einheiten").find(e=>e.id=="e4").mea=514.94;L("einheiten").push({id:"vsT4",obj:"WEG B",einh:"E3",mea:484.98})');
+    const mall = ev('abErg(L("abstimm")[0]).mall');
+    ok(Number.isInteger(mall * 10000), 'Abstimmung: MEA-Summe im Ergebnis gerundet', mall);
+    ev('L("einheiten").find(e=>e.id=="e3").mea=600;L("einheiten").find(e=>e.id=="e4").mea=400;D.einheiten=L("einheiten").filter(e=>!/^vsT/.test(e.id));D.objekte=L("objekte").filter(o=>o.id!="vsT")');
+    const so = ev('(()=>{try{return "ok:"+sOpen({id:"soT",betrag:"100"})}catch(e){return e.message}})()');
+    ok(so === 'ok:100', 'Offener Soll-Betrag auch ohne übergebenen Zahlungsindex berechenbar', so);
+    ev('chSnap("objekte");L("objekte")[0].chT={a:1};chDiff()');
+    const ce = ev('JSON.stringify(L("chlog").filter(c=>c.k=="objekte"&&c.a=="geändert").slice(-1)[0]||{})');
+    ok(/chT: – → \{\\?"a\\?":1\}/.test(ce) && !/object Object/.test(ce), 'Änderungsprotokoll zeigt Objektwerte als JSON statt [object Object]', ce.slice(0, 200));
+    ev('delete L("objekte")[0].chT;chSnap("objekte")');
+    ev('L("mv").push({id:"kaT",obj:"Haus A",einh:"W1",mieter:"Kaution Test",miete:"518.4",kaution:"1555.2"})');
+    const kr = (ev('kaView()').split('<tr').find(r => /Kaution Test/.test(r)) || '');
+    ok(kr && !/über 3 Monatskaltmieten/.test(kr), 'Kautionen: genau drei Kaltmieten (518,40 × 3) gelten nicht als zu hoch', kr.slice(0, 200));
+    ev('D.mv=L("mv").filter(m=>m.id!="kaT")');
+    const yE = +ev('L("mv").find(m=>m.id=="m3").ende.slice(0,4)') + 10;
+    ok(new RegExp('Alt Mieter[\\s\\S]{0,200}31\\.12\\.' + yE).test(ev('datenloeschView()')), 'Datenlöschkonzept: Aufbewahren bis 31.12. zehn Jahre nach Mietende', ev('datenloeschView()').slice(0, 300));
+    ev('L("objekte").push({id:"rlT",name:"Altbau T",art:"WEG",baujahr:' + (Y - 40) + '})');
+    const rl = JSON.parse(ev('JSON.stringify(rlCalc("Altbau T"))'));
+    ok(rl && rl.sum > 0 && isFinite(rl.sum) && rl.bt.every(x => !x.aktiv || (isFinite(x.jrl) && x.jrl >= 0)), 'Rücklagenberechnung (Peters): keine Division durch null bei abgelaufener Lebensdauer', rl && rl.sum);
+    ev('D.objekte=L("objekte").filter(o=>o.id!="rlT")');
+    const mp = ev('mietprognoseView()'), pf = ev('portfolioView()');
+    ok(/WEG B<\/td><td>\d+<\/td><td>–<\/td><td>– \(WEG\)/.test(mp), 'Mietprognose: WEG-Einheiten zählen nicht als Leerstand', mp.slice(0, 300));
+    ok(/Leerstandsquote<\/td><td[^>]*><b>0 %/.test(pf), 'Portfolio: Leerstandsquote nur über Mietobjekte', (pf.match(/Leerstandsquote.{0,80}/) || [''])[0]);
+    ev('L("bka").push({id:"bkaT",obj:"Haus A",jahr:' + (Y - 1) + ',von:"' + (Y - 1) + '-01-01",bis:"' + (Y - 1) + '-12-31",pos:[],nut:[]});L("buchungen").push({id:"buT1",obj:"Haus A",datum:"' + (Y - 1) + '-03-01",konto:"4100 Heizkosten",betrag:-500,text:"Gas"});bkaImp("bkaT","b")');
+    const pos = ev('(bkaG("bkaT").pos||[]).map(p=>+p.betrag)');
+    ok(pos.length === 1 && pos[0] === 500, 'Betriebskosten: negativ gebuchte Ausgaben kommen als positive Kostenpositionen an', pos);
+    ev('D.bka=L("bka").filter(b=>b.id!="bkaT");D.buchungen=L("buchungen").filter(b=>b.id!="buT1")');
+    ev('L("buchungen").push({id:"buW1",obj:"WEG B",datum:"' + (Y - 1) + '-05-01",konto:"4200 Versicherung",betrag:-1200});S.o="o2";wpGenerate()');
+    const wpK = ev('L("wp").filter(w=>w.obj=="WEG B"&&w.konto).map(w=>w.konto+":"+w.soll)');
+    ok(wpK.length === 1 && wpK[0] === '4200 Versicherung:1236', 'Wirtschaftsplan legt Planansätze je Konto an (Basis +3 %), daraus rechnet die Sollstellung', wpK);
+    ev('D.wp=L("wp").filter(w=>w.obj!="WEG B");D.buchungen=L("buchungen").filter(b=>b.id!="buW1");S.o=null');
+    ev('L("mv").push({id:"nvDraft",obj:"Haus A",einh:"W2",mieter:"Neue Mieterin",beginn:"' + plus(61) + '",miete:"550",nk:"120",kaution:"1650"});Object.assign(NVX,{obj:"Haus A",einh:"W2",ab:"' + plus(61) + '",miete:"550",nk:"120",kaution:"1650",kd:""})');
+    const nvErr = ev('globalThis._nvK=nvKeep;nvKeep=function(){};(()=>{try{nvGo();return ""}catch(e){return e.message}finally{nvKeep=globalThis._nvK}})()');
+    const nvC = ev('ktRun("neuvermietung").find(c=>c.obj=="Haus A"&&c.einh=="W2")||null');
+    ok(nvErr === '' && nvC, 'Neuvermietung startet, obwohl der künftige Mietvertrag schon als Entwurf angelegt ist', [nvErr, ev('JSON.stringify(nvMvAkt("Haus A","W2","' + plus(61) + '")||null)'), ev('bkaOk("' + plus(61) + '")'), ev('typeof $("nv_msg")')]);
+    if (nvC) {
+      const n0 = ev('L("mv").length'), stepK = ev('(ktG("' + nvC.id + '").steps.find(s=>s.act=="mv")||{}).k');
+      ev('ktG("' + nvC.id + '").mieter="Neue Mieterin";nvAct("' + nvC.id + '","' + stepK + '")');
+      ok(ev('L("mv").length') === n0 && ev('ktG("' + nvC.id + '").mv') === 'nvDraft', 'Neuvermietung übernimmt den vorhandenen Vertragsentwurf statt einen zweiten anzulegen', [n0, ev('L("mv").length'), ev('ktG("' + nvC.id + '").mv')]);
+      ev('D.ketten=L("ketten").filter(c=>c.id!="' + nvC.id + '")');
+    }
+    ev('D.mv=L("mv").filter(m=>m.id!="nvDraft");D.ketten=L("ketten").filter(c=>typeof c.obj=="string")');
+    const za = ev('XV.Vermietung("Zähler")'), st = ev('settings()');
+    ok(/Ablesung anfordern/.test(za) && /drei Tage vor dem Stichtag/.test(za) && !/Ablage-Ordner und automatische Sicherung/.test(za), 'Zähler-Ansicht zeigt „Ablesung anfordern“ (Namenskollision ablCard behoben)', za.slice(0, 200));
+    ok((st.match(/<h3>Ablage-Ordner und automatische Sicherung/g) || []).length === 1, 'Einstellungen zeigen die Ablage-Karte genau einmal', (st.match(/<h3>Ablage-Ordner und automatische Sicherung/g) || []).length);
+  }
   ok(errors.length === 0, 'Keine Fehler in der Konsole', errors.slice(0, 5));
   timers.forEach(h => clearTimeout(h));
   done();

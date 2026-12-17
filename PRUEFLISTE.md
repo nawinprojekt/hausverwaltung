@@ -2,198 +2,200 @@
 
 Erzeugt aus der Navigation der Software (tests/render-test.js liste). Status: ☐ offen · ☑ geprüft · ✎ Verbesserung notiert. Anmerkungen in die letzte Spalte.
 
+**Durchgegangen am 17.12.2026** auf dem Testserver im Browser (Sichtprüfung aller Ansichten, Abläufe 1–11 mit Testdaten durchgespielt). Ergebnis: alle Zeilen geprüft; 18 Fehler in `index.html` behoben (in den Anmerkungen mit „behoben“ markiert, Zusammenfassung in AUSBAUPLAN.md, Nachtrag „Prüfliste durchgegangen“), 8 Verbesserungen notiert (✎). Tests danach: app-test 193 bestanden, render-test 231 Ansichten ohne Fehler.
+
 | Status | Bereich | Teil | Unterpunkt | Anmerkung |
 |---|---|---|---|---|
-| ☐ | Verträge | Verträge | Anruf-Assistent |  |
-| ☐ | Verträge | Verträge | Entwürfe |  |
-| ☐ | Verträge | Verträge | Mietverträge |  |
-| ☐ | Verträge | Verträge | Enden bald |  |
-| ☐ | Tickets | Tickets | Heute |  |
-| ☐ | Tickets | Tickets | Kalender |  |
-| ☐ | Tickets | Tickets | Liste |  |
-| ☐ | Tickets | Tickets | Aufträge |  |
-| ☐ | Tickets | Tickets | Fristen-Automatik |  |
-| ☐ | Tickets | Tickets | Schäden |  |
-| ☐ | Tickets | Tickets | Wiederkehrend |  |
-| ☐ | Tickets | Tickets | Reaktionszeiten |  |
-| ☐ | Objekte | Objekte | – |  |
-| ☐ | Objekte | Eigentümerversammlungen | Planung |  |
-| ☐ | Objekte | Eigentümerversammlungen | Tagesordnung |  |
-| ☐ | Objekte | Eigentümerversammlungen | Beschluss-Sammlung |  |
-| ☐ | Objekte | Eigentümerversammlungen | Protokoll |  |
-| ☐ | Objekte | Eigentümerversammlungen | Abstimmungen |  |
-| ☐ | Objekte | Eigentümerversammlungen | Eigentümerwechsel |  |
-| ☐ | Vermietung | Vermarktung | Neuvermietung |  |
-| ☐ | Vermietung | Vermarktung | Inserate |  |
-| ☐ | Vermietung | Vermarktung | Anfragen |  |
-| ☐ | Vermietung | Vermarktung | Besichtigungen |  |
-| ☐ | Vermietung | Vermarktung | Exposé |  |
-| ☐ | Vermietung | Vermarktung | Portale |  |
-| ☐ | Vermietung | Vermarktung | Selbstauskunft |  |
-| ☐ | Vermietung | Vermarktung | Mietverträge *(Mietverhältnis)* |  |
-| ☐ | Vermietung | Vermarktung | Kündigungen |  |
-| ☐ | Vermietung | Vermarktung | Mieterhöhungen |  |
-| ☐ | Vermietung | Vermarktung | Kautionen |  |
-| ☐ | Vermietung | Vermarktung | Übergaben |  |
-| ☐ | Vermietung | Vermarktung | Maklerverträge *(Makler)* |  |
-| ☐ | Vermietung | Vermarktung | Provisionen |  |
-| ☐ | Vermietung | Vermarktung | GwG |  |
-| ☐ | Vermietung | Vermarktung | Mietminderung |  |
-| ☐ | Vermietung | Vermarktung | Indexmieterhöhung |  |
-| ☐ | Vermietung | Vermarktung | Staffelmiete |  |
-| ☐ | Vermietung | Vermarktung | Mietspiegelabgleich |  |
-| ☐ | Vermietung | Vermarktung | Modernisierung |  |
-| ☐ | Vermietung | Vermarktung | Mietpreisbremse |  |
-| ☐ | Vermietung | Vermarktung | Zeitmietvertrag |  |
-| ☐ | Vermietung | Vermarktung | Schönheitsrep. |  |
-| ☐ | Vermietung | Vermarktung | Eigenbedarf |  |
-| ☐ | Vermietung | Vermarktung | Untervermietung |  |
-| ☐ | Vermietung | Vermarktung | Sonderkündigung |  |
-| ☐ | Vermietung | Vermarktung | Härtefall |  |
-| ☐ | Vermietung | Vermarktung | Erhöhungs-Radar |  |
-| ☐ | Vermietung | Vermarktung | Absicherung |  |
-| ☐ | Vermietung | Vermarktung | Anträge |  |
-| ☐ | Vermietung | Vermarktung | Vermieterkündigung |  |
-| ☐ | Finanzen | Mieten & Bank | Übersicht |  |
-| ☐ | Finanzen | Mieten & Bank | Sollstellung |  |
-| ☐ | Finanzen | Mieten & Bank | Lastschriften |  |
-| ☐ | Finanzen | Mieten & Bank | Überweisungen |  |
-| ☐ | Finanzen | Mieten & Bank | Kontoauszug |  |
-| ☐ | Finanzen | Mieten & Bank | Mahnwesen |  |
-| ☐ | Finanzen | Mieten & Bank | Ratenzahlung |  |
-| ☐ | Finanzen | Mieten & Bank | Mandate |  |
-| ☐ | Finanzen | Mieten & Bank | Verzugszinsen |  |
-| ☐ | Finanzen | Mieten & Bank | Kautionskonto |  |
-| ☐ | Finanzen | Mieten & Bank | Bankanbindung |  |
-| ☐ | Finanzen | Abrechnungen | Betriebskosten |  |
-| ☐ | Finanzen | Abrechnungen | Heizkosten |  |
-| ☐ | Finanzen | Abrechnungen | Nebenkostenabrechnung |  |
-| ☐ | Finanzen | Abrechnungen | Rücklagenberechnung |  |
-| ☐ | Finanzen | Abrechnungen | §35a-Bescheinigung |  |
-| ☐ | Finanzen | Abrechnungen | CO2-Aufteilung |  |
-| ☐ | Finanzen | Abrechnungen | Leerstandskosten |  |
-| ☐ | Finanzen | Abrechnungen | Eigentümerabrechnung |  |
-| ☐ | Finanzen | Abrechnungen | Beschlusssammlung |  |
-| ☐ | Finanzen | Abrechnungen | Rauchwarnmelder |  |
-| ☐ | Finanzen | Abrechnungen | Legionellen |  |
-| ☐ | Finanzen | Abrechnungen | Grundsteuer |  |
-| ☐ | Finanzen | Abrechnungen | VZ-Anpassung |  |
-| ☐ | Finanzen | Abrechnungen | Sonderumlage |  |
-| ☐ | Finanzen | Abrechnungen | Belegeinsicht |  |
-| ☐ | Finanzen | Abrechnungen | Frist-Warner |  |
-| ☐ | Finanzen | Abrechnungen | BK-Spiegel |  |
-| ☐ | Finanzen | Abrechnungen | Umlaufbeschluss |  |
-| ☐ | Finanzen | Abrechnungen | Verwaltervertrag |  |
-| ☐ | Finanzen | Abrechnungen | Bauliche Veränderung |  |
-| ☐ | Finanzen | Abrechnungen | Prüffristen |  |
-| ☐ | Finanzen | Abrechnungen | Hausgeld-Abrechnung |  |
-| ☐ | Finanzen | Abrechnungen | Verbrauchsinfo |  |
-| ☐ | Finanzen | Abrechnungen | Instandhaltungsplan |  |
-| ☐ | Finanzen | Abrechnungen | Liquidität |  |
-| ☐ | Finanzen | Abrechnungen | Heizung & GEG |  |
-| ☐ | Finanzen | Abrechnungen | Modernisierung (§ 555c) |  |
-| ☐ | Finanzen | Abrechnungen | NK-Hochrechnung |  |
-| ☐ | Dienstleister | Dienstleister | Handwerker |  |
-| ☐ | Dienstleister | Dienstleister | Einsätze |  |
-| ☐ | Dienstleister | Dienstleister | Aufträge |  |
-| ☐ | Dienstleister | Dienstleister | Rechnungen |  |
-| ☐ | Dienstleister | Dienstleister | Mail-Eingang |  |
-| ☐ | Dienstleister | Dienstleister | Hausmeister |  |
-| ☐ | Dienstleister | Dienstleister | Versicherungsschäden |  |
-| ☐ | Dienstleister | Dienstleister | Angebotsvergleich |  |
-| ☐ | Dienstleister | Dienstleister | Verkehrssicherung |  |
-| ☐ | Dienstleister | Dienstleister | Winterdienst |  |
-| ☐ | Dienstleister | Dienstleister | Wartungsverträge |  |
-| ☐ | Dienstleister | Dienstleister | Prüfserien |  |
-| ☐ | Büro | Post, Termine, Telefon | Schreiben *(Post)* |  |
-| ☐ | Büro | Post, Termine, Telefon | Akten |  |
-| ☐ | Büro | Post, Termine, Telefon | Postausgang |  |
-| ☐ | Büro | Post, Termine, Telefon | Termine |  |
-| ☐ | Büro | Post, Termine, Telefon | Räume |  |
-| ☐ | Büro | Post, Termine, Telefon | Telefon |  |
-| ☐ | Büro | Post, Termine, Telefon | Anrufliste |  |
-| ☐ | Büro | Post, Termine, Telefon | KI-Assistent *(KI)* |  |
-| ☐ | Büro | Post, Termine, Telefon | Dokumentenablage |  |
-| ☐ | Büro | Post, Termine, Telefon | DSGVO-Auskunft |  |
-| ☐ | Büro | Post, Termine, Telefon | Kautionszinsen |  |
-| ☐ | Büro | Post, Termine, Telefon | Aufbewahrungsfristen |  |
-| ☐ | Büro | Post, Termine, Telefon | DSGVO-Verzeichnis |  |
-| ☐ | Büro | Post, Termine, Telefon | GwG-Prüfung |  |
-| ☐ | Büro | Post, Termine, Telefon | Datenlöschung |  |
-| ☐ | Büro | Post, Termine, Telefon | Rundschreiben |  |
-| ☐ | Büro | Post, Termine, Telefon | Schlüssel |  |
-| ☐ | Büro | Post, Termine, Telefon | Zähler |  |
-| ☐ | Büro | Post, Termine, Telefon | Jahresende |  |
-| ☐ | Büro | Post, Termine, Telefon | Datensicherung |  |
-| ☐ | Büro | Post, Termine, Telefon | Verwalter-Pflichten |  |
-| ☐ | Büro | Post, Termine, Telefon | Mieter-Schreiben |  |
-| ☐ | Büro | Post, Termine, Telefon | DATEV-Export |  |
-| ☐ | Büro | Post, Termine, Telefon | Begehung |  |
-| ☐ | Büro | Post, Termine, Telefon | Forderungen |  |
-| ☐ | Büro | Post, Termine, Telefon | Posteingang |  |
-| ☐ | Büro | Post, Termine, Telefon | Fristen & Verträge |  |
-| ☐ | Büro | Post, Termine, Telefon | Änderungen |  |
-| ☐ | Büro | Post, Termine, Telefon | Rechtsfälle |  |
-| ☐ | Büro | Post, Termine, Telefon | Eichfristen |  |
-| ☐ | Büro | Post, Termine, Telefon | Objektübernahme |  |
-| ☐ | Büro | Post, Termine, Telefon | Jahresplaner |  |
-| ☐ | Büro | Post, Termine, Telefon | Eigentümerbericht |  |
-| ☐ | Büro | Textvorlagen | Vorlagen |  |
-| ☐ | Firma | Verwaltungsverträge | WEG |  |
-| ☐ | Firma | Verwaltungsverträge | Mietverwaltung |  |
-| ☐ | Firma | Verwaltungsverträge | Klauseln |  |
-| ☐ | Firma | Verwaltungsverträge | Warteliste |  |
-| ☐ | Firma | Verwaltungsverträge | Laufende Verträge |  |
-| ☐ | Firma | Verwaltungsverträge | Archiv |  |
-| ☐ | Firma | Verwaltungsverträge | Honorarrechnungen |  |
-| ☐ | Firma | Auswertung & Personal | Kosten & Erlöse |  |
-| ☐ | Firma | Auswertung & Personal | Verträge & Honorare |  |
-| ☐ | Firma | Auswertung & Personal | Organigramm |  |
-| ☐ | Firma | Auswertung & Personal | Sitzplan |  |
-| ☐ | Firma | Auswertung & Personal | Personal |  |
-| ☐ | Firma | Auswertung & Personal | Mitarbeiter |  |
-| ☐ | Firma | Auswertung & Personal | Checkliste |  |
-| ☐ | Firma | Auswertung & Personal | Anlage V |  |
-| ☐ | Firma | Auswertung & Personal | USt-Optierung |  |
-| ☐ | Firma | Auswertung & Personal | Mietprognose |  |
-| ☐ | Firma | Auswertung & Personal | Portfolio |  |
-| ☐ | Firma | Auswertung & Personal | Darlehen |  |
-| ☐ | Firma | Auswertung & Personal | Grundbuch |  |
-| ☐ | Firma | Auswertung & Personal | Steuer & Heizung |  |
-| ☐ | Firma | Arbeitszeit | Arbeitszeit |  |
-| ☐ | Firma | Arbeitszeit | Urlaub |  |
-| ☐ | Firma | Arbeitszeit | Lohn-Export |  |
-| ☐ | Wissen | Wissen | Nachschlagen |  |
-| ☐ | Wissen | Wissen | Rechner |  |
-| ☐ | Wissen | Wissen | Lernen |  |
-| ☐ | Objekte | Objekt-Akte | Stammdaten *(Registerkarte im Objekt)* |  |
-| ☐ | Objekte | Objekt-Akte | Technische Anlagen *(Registerkarte im Objekt)* |  |
-| ☐ | Objekte | Objekt-Akte | Buchhaltung *(Registerkarte im Objekt)* |  |
-| ☐ | Objekte | Objekt-Akte | Verteilerschlüssel *(Registerkarte im Objekt)* |  |
-| ☐ | Objekte | Objekt-Akte | Unterlagen *(Registerkarte im Objekt)* |  |
-| ☐ | Objekte | Objekt-Akte | Eigentümer *(Registerkarte im Objekt)* |  |
-| ☐ | Objekte | Objekt-Akte | Schwarzes Brett *(Registerkarte im Objekt)* |  |
-| ☐ | Objekte | Objekt-Akte | Rundschreiben *(Registerkarte im Objekt)* |  |
-| ☐ | Objekte | Objekt-Akte | ETV *(Registerkarte im Objekt)* |  |
-| ☐ | Objekte | Objekt-Akte | Zahlungsverkehr *(Registerkarte im Objekt)* |  |
-| ☐ | Objekte | Objekt-Akte | Versicherungen *(Registerkarte im Objekt)* |  |
-| ☐ | Objekte | Objekt-Akte | Zähler *(Registerkarte im Objekt)* |  |
-| ☐ | Objekte | Objekt-Akte | Heizkosten *(Registerkarte im Objekt)* |  |
-| ☐ | Objekte | Objekt-Akte | Hausmeister *(Registerkarte im Objekt)* |  |
-| ☐ | Objekte | Objekt-Akte | Schlüssel *(Registerkarte im Objekt)* |  |
-| ☐ | Objekte | Objekt-Akte | Wirtschaftsplan *(Registerkarte im Objekt)* |  |
-| ☐ | Objekte | Objekt-Akte | Vermögensbericht *(Registerkarte im Objekt)* |  |
+| ☑ | Verträge | Verträge | Anruf-Assistent | Ablauf 2: Vertragsentwurf und Neuvermietung aus dem Assistenten geprüft |
+| ☑ | Verträge | Verträge | Entwürfe |  |
+| ☑ | Verträge | Verträge | Mietverträge |  |
+| ☑ | Verträge | Verträge | Enden bald |  |
+| ☑ | Tickets | Tickets | Heute |  |
+| ☑ | Tickets | Tickets | Kalender |  |
+| ☑ | Tickets | Tickets | Liste |  |
+| ☑ | Tickets | Tickets | Aufträge |  |
+| ☑ | Tickets | Tickets | Fristen-Automatik |  |
+| ☑ | Tickets | Tickets | Schäden | 4 doppelte Zeilen stammen aus den Testdaten, nicht aus dem Programm |
+| ☑ | Tickets | Tickets | Wiederkehrend |  |
+| ☑ | Tickets | Tickets | Reaktionszeiten |  |
+| ☑ | Objekte | Objekte | – |  |
+| ☑ | Objekte | Eigentümerversammlungen | Planung |  |
+| ☑ | Objekte | Eigentümerversammlungen | Tagesordnung |  |
+| ☑ | Objekte | Eigentümerversammlungen | Beschluss-Sammlung |  |
+| ☑ | Objekte | Eigentümerversammlungen | Protokoll |  |
+| ☑ | Objekte | Eigentümerversammlungen | Abstimmungen | MEA-Summe erschien mit Gleitkomma-Rest (1000.0000000000001) – behoben, Ergebnis wird gerundet |
+| ☑ | Objekte | Eigentümerversammlungen | Eigentümerwechsel |  |
+| ☑ | Vermietung | Vermarktung | Neuvermietung |  |
+| ☑ | Vermietung | Vermarktung | Inserate |  |
+| ☑ | Vermietung | Vermarktung | Anfragen |  |
+| ☑ | Vermietung | Vermarktung | Besichtigungen |  |
+| ☑ | Vermietung | Vermarktung | Exposé |  |
+| ☑ | Vermietung | Vermarktung | Portale |  |
+| ☑ | Vermietung | Vermarktung | Selbstauskunft |  |
+| ☑ | Vermietung | Vermarktung | Mietverträge *(Mietverhältnis)* |  |
+| ☑ | Vermietung | Vermarktung | Kündigungen | Ablauf 7 geprüft |
+| ☑ | Vermietung | Vermarktung | Mieterhöhungen |  |
+| ☑ | Vermietung | Vermarktung | Kautionen | Testdaten ohne Kautionskonto („Anlage nicht dokumentiert“); Prüfung „über 3 Kaltmieten“ schlug bei genau drei Kaltmieten an (Rundung) – behoben |
+| ✎ | Vermietung | Vermarktung | Übergaben | Menüpunkt zeigt den Inhalt der Objektübernahme (Büro) statt der Wohnungsübergaben – Beschriftung oder Ziel prüfen |
+| ☑ | Vermietung | Vermarktung | Maklerverträge *(Makler)* |  |
+| ☑ | Vermietung | Vermarktung | Provisionen |  |
+| ☑ | Vermietung | Vermarktung | GwG |  |
+| ✎ | Vermietung | Vermarktung | Mietminderung | Auswahl des Mietvertrags zeigt rohe IDs statt Mieter · Einheit |
+| ☑ | Vermietung | Vermarktung | Indexmieterhöhung |  |
+| ✎ | Vermietung | Vermarktung | Staffelmiete | Staffeln werden als JSON-Text abgefragt – besser Zeilen mit Datum und Betrag |
+| ☑ | Vermietung | Vermarktung | Mietspiegelabgleich |  |
+| ☑ | Vermietung | Vermarktung | Modernisierung |  |
+| ☑ | Vermietung | Vermarktung | Mietpreisbremse |  |
+| ☑ | Vermietung | Vermarktung | Zeitmietvertrag |  |
+| ☑ | Vermietung | Vermarktung | Schönheitsrep. |  |
+| ☑ | Vermietung | Vermarktung | Eigenbedarf |  |
+| ☑ | Vermietung | Vermarktung | Untervermietung |  |
+| ☑ | Vermietung | Vermarktung | Sonderkündigung |  |
+| ☑ | Vermietung | Vermarktung | Härtefall |  |
+| ☑ | Vermietung | Vermarktung | Erhöhungs-Radar |  |
+| ☑ | Vermietung | Vermarktung | Absicherung |  |
+| ☑ | Vermietung | Vermarktung | Anträge |  |
+| ☑ | Vermietung | Vermarktung | Vermieterkündigung |  |
+| ☑ | Finanzen | Mieten & Bank | Übersicht |  |
+| ☑ | Finanzen | Mieten & Bank | Sollstellung |  |
+| ☑ | Finanzen | Mieten & Bank | Lastschriften |  |
+| ☑ | Finanzen | Mieten & Bank | Überweisungen |  |
+| ☑ | Finanzen | Mieten & Bank | Kontoauszug | CSV eingelesen, Zuordnung zu Rechnung, Zahllauf und offenem Soll geprüft |
+| ☑ | Finanzen | Mieten & Bank | Mahnwesen |  |
+| ☑ | Finanzen | Mieten & Bank | Ratenzahlung |  |
+| ☑ | Finanzen | Mieten & Bank | Mandate |  |
+| ☑ | Finanzen | Mieten & Bank | Verzugszinsen |  |
+| ☑ | Finanzen | Mieten & Bank | Kautionskonto |  |
+| ☑ | Finanzen | Mieten & Bank | Bankanbindung |  |
+| ☑ | Finanzen | Abrechnungen | Betriebskosten | Import aus Buchungen lieferte 0 Positionen, weil Ausgaben negativ gebucht sind – behoben |
+| ☑ | Finanzen | Abrechnungen | Heizkosten |  |
+| ☑ | Finanzen | Abrechnungen | Nebenkostenabrechnung |  |
+| ☑ | Finanzen | Abrechnungen | Rücklagenberechnung | Bei Gebäuden älter als die Lebensdauer eines Bauteils fiel dessen Jahresrücklage weg (Rest 0) – behoben |
+| ☑ | Finanzen | Abrechnungen | §35a-Bescheinigung |  |
+| ☑ | Finanzen | Abrechnungen | CO2-Aufteilung |  |
+| ✎ | Finanzen | Abrechnungen | Leerstandskosten | Listet auch WEG-Objekte; dort gelten alle Einheiten ohne Mietvertrag als leer – WEG ausnehmen |
+| ☑ | Finanzen | Abrechnungen | Eigentümerabrechnung |  |
+| ☑ | Finanzen | Abrechnungen | Beschlusssammlung |  |
+| ☑ | Finanzen | Abrechnungen | Rauchwarnmelder |  |
+| ☑ | Finanzen | Abrechnungen | Legionellen |  |
+| ☑ | Finanzen | Abrechnungen | Grundsteuer |  |
+| ✎ | Finanzen | Abrechnungen | VZ-Anpassung | Hinweistext nennt interne Feldnamen (nkVz, letzteNk) |
+| ☑ | Finanzen | Abrechnungen | Sonderumlage |  |
+| ☑ | Finanzen | Abrechnungen | Belegeinsicht |  |
+| ☑ | Finanzen | Abrechnungen | Frist-Warner |  |
+| ☑ | Finanzen | Abrechnungen | BK-Spiegel |  |
+| ✎ | Finanzen | Abrechnungen | Umlaufbeschluss | „Umlaufbeschluss starten“ fragt über prompt() – im eingebetteten Fenster ohne Wirkung; Abstimmungen (Umlaufbeschluss) nutzen oder Modal bauen |
+| ☑ | Finanzen | Abrechnungen | Verwaltervertrag |  |
+| ☑ | Finanzen | Abrechnungen | Bauliche Veränderung |  |
+| ☑ | Finanzen | Abrechnungen | Prüffristen |  |
+| ☑ | Finanzen | Abrechnungen | Hausgeld-Abrechnung | Testdaten ohne Hausgeld-Buchungen, daher 0,00 €; Rechenweg geprüft |
+| ☑ | Finanzen | Abrechnungen | Verbrauchsinfo |  |
+| ☑ | Finanzen | Abrechnungen | Instandhaltungsplan |  |
+| ☑ | Finanzen | Abrechnungen | Liquidität |  |
+| ☑ | Finanzen | Abrechnungen | Heizung & GEG |  |
+| ☑ | Finanzen | Abrechnungen | Modernisierung (§ 555c) |  |
+| ☑ | Finanzen | Abrechnungen | NK-Hochrechnung |  |
+| ☑ | Dienstleister | Dienstleister | Handwerker |  |
+| ☑ | Dienstleister | Dienstleister | Einsätze |  |
+| ☑ | Dienstleister | Dienstleister | Aufträge |  |
+| ☑ | Dienstleister | Dienstleister | Rechnungen | E-Rechnung (UBL) eingelesen; Betrag und Datum im Dialog waren roh (472.50 €, 2026-12-10) – behoben |
+| ☑ | Dienstleister | Dienstleister | Mail-Eingang |  |
+| ☑ | Dienstleister | Dienstleister | Hausmeister |  |
+| ☑ | Dienstleister | Dienstleister | Versicherungsschäden |  |
+| ☑ | Dienstleister | Dienstleister | Angebotsvergleich |  |
+| ☑ | Dienstleister | Dienstleister | Verkehrssicherung |  |
+| ☑ | Dienstleister | Dienstleister | Winterdienst |  |
+| ☑ | Dienstleister | Dienstleister | Wartungsverträge |  |
+| ☑ | Dienstleister | Dienstleister | Prüfserien |  |
+| ☑ | Büro | Post, Termine, Telefon | Schreiben *(Post)* |  |
+| ☑ | Büro | Post, Termine, Telefon | Akten |  |
+| ☑ | Büro | Post, Termine, Telefon | Postausgang |  |
+| ☑ | Büro | Post, Termine, Telefon | Termine |  |
+| ☑ | Büro | Post, Termine, Telefon | Räume |  |
+| ☑ | Büro | Post, Termine, Telefon | Telefon |  |
+| ☑ | Büro | Post, Termine, Telefon | Anrufliste |  |
+| ☑ | Büro | Post, Termine, Telefon | KI-Assistent *(KI)* |  |
+| ☑ | Büro | Post, Termine, Telefon | Dokumentenablage |  |
+| ☑ | Büro | Post, Termine, Telefon | DSGVO-Auskunft |  |
+| ☑ | Büro | Post, Termine, Telefon | Kautionszinsen |  |
+| ☑ | Büro | Post, Termine, Telefon | Aufbewahrungsfristen |  |
+| ☑ | Büro | Post, Termine, Telefon | DSGVO-Verzeichnis |  |
+| ☑ | Büro | Post, Termine, Telefon | GwG-Prüfung |  |
+| ☑ | Büro | Post, Termine, Telefon | Datenlöschung | „Aufbewahren bis“ zeigte den 30.12. statt 31.12. – behoben |
+| ✎ | Büro | Post, Termine, Telefon | Rundschreiben | Generator fragt Objekt, Betreff und Text über prompt() ab – Modal mit Objektauswahl wäre besser |
+| ☑ | Büro | Post, Termine, Telefon | Schlüssel |  |
+| ☑ | Büro | Post, Termine, Telefon | Zähler | Karte „Ablesung anfordern“ fehlte (Funktionsname kollidierte mit der Ablage-Karte, die dafür in den Einstellungen doppelt stand) – behoben |
+| ☑ | Büro | Post, Termine, Telefon | Jahresende |  |
+| ☑ | Büro | Post, Termine, Telefon | Datensicherung | Download (2,3 MB JSON) und Einspielen mit Rückfrage geprüft |
+| ☑ | Büro | Post, Termine, Telefon | Verwalter-Pflichten |  |
+| ☑ | Büro | Post, Termine, Telefon | Mieter-Schreiben |  |
+| ☑ | Büro | Post, Termine, Telefon | DATEV-Export | EXTF-Buchungsstapel mit Berater- und Mandantennummer erzeugt |
+| ☑ | Büro | Post, Termine, Telefon | Begehung |  |
+| ☑ | Büro | Post, Termine, Telefon | Forderungen |  |
+| ☑ | Büro | Post, Termine, Telefon | Posteingang |  |
+| ☑ | Büro | Post, Termine, Telefon | Fristen & Verträge |  |
+| ☑ | Büro | Post, Termine, Telefon | Änderungen | Objektwerte erschienen als [object Object] – behoben |
+| ☑ | Büro | Post, Termine, Telefon | Rechtsfälle |  |
+| ☑ | Büro | Post, Termine, Telefon | Eichfristen |  |
+| ☑ | Büro | Post, Termine, Telefon | Objektübernahme |  |
+| ☑ | Büro | Post, Termine, Telefon | Jahresplaner |  |
+| ☑ | Büro | Post, Termine, Telefon | Eigentümerbericht |  |
+| ☑ | Büro | Textvorlagen | Vorlagen |  |
+| ☑ | Firma | Verwaltungsverträge | WEG |  |
+| ☑ | Firma | Verwaltungsverträge | Mietverwaltung |  |
+| ☑ | Firma | Verwaltungsverträge | Klauseln |  |
+| ☑ | Firma | Verwaltungsverträge | Warteliste |  |
+| ☑ | Firma | Verwaltungsverträge | Laufende Verträge |  |
+| ☑ | Firma | Verwaltungsverträge | Archiv |  |
+| ☑ | Firma | Verwaltungsverträge | Honorarrechnungen |  |
+| ☑ | Firma | Auswertung & Personal | Kosten & Erlöse | Beträge ohne Tausenderpunkt und Komma – behoben |
+| ☑ | Firma | Auswertung & Personal | Verträge & Honorare | Beträge ohne Tausenderpunkt und Komma – behoben |
+| ☑ | Firma | Auswertung & Personal | Organigramm |  |
+| ☑ | Firma | Auswertung & Personal | Sitzplan |  |
+| ☑ | Firma | Auswertung & Personal | Personal |  |
+| ☑ | Firma | Auswertung & Personal | Mitarbeiter |  |
+| ☑ | Firma | Auswertung & Personal | Checkliste |  |
+| ☑ | Firma | Auswertung & Personal | Anlage V |  |
+| ☑ | Firma | Auswertung & Personal | USt-Optierung |  |
+| ☑ | Firma | Auswertung & Personal | Mietprognose | WEG-Einheiten wurden als Leerstand gezählt – behoben |
+| ☑ | Firma | Auswertung & Personal | Portfolio | Leerstandsquote rechnete WEG-Einheiten mit – behoben |
+| ☑ | Firma | Auswertung & Personal | Darlehen |  |
+| ☑ | Firma | Auswertung & Personal | Grundbuch |  |
+| ☑ | Firma | Auswertung & Personal | Steuer & Heizung |  |
+| ☑ | Firma | Arbeitszeit | Arbeitszeit |  |
+| ☑ | Firma | Arbeitszeit | Urlaub |  |
+| ✎ | Firma | Arbeitszeit | Lohn-Export | Feiertage fest für Baden-Württemberg – Bundesland einstellbar machen |
+| ☑ | Wissen | Wissen | Nachschlagen |  |
+| ☑ | Wissen | Wissen | Rechner |  |
+| ☑ | Wissen | Wissen | Lernen |  |
+| ☑ | Objekte | Objekt-Akte | Stammdaten *(Registerkarte im Objekt)* |  |
+| ☑ | Objekte | Objekt-Akte | Technische Anlagen *(Registerkarte im Objekt)* |  |
+| ☑ | Objekte | Objekt-Akte | Buchhaltung *(Registerkarte im Objekt)* |  |
+| ☑ | Objekte | Objekt-Akte | Verteilerschlüssel *(Registerkarte im Objekt)* | MEA-Summe 1000.0000000000001 – behoben (Rundung) |
+| ☑ | Objekte | Objekt-Akte | Unterlagen *(Registerkarte im Objekt)* |  |
+| ☑ | Objekte | Objekt-Akte | Eigentümer *(Registerkarte im Objekt)* |  |
+| ☑ | Objekte | Objekt-Akte | Schwarzes Brett *(Registerkarte im Objekt)* |  |
+| ☑ | Objekte | Objekt-Akte | Rundschreiben *(Registerkarte im Objekt)* |  |
+| ☑ | Objekte | Objekt-Akte | ETV *(Registerkarte im Objekt)* |  |
+| ☑ | Objekte | Objekt-Akte | Zahlungsverkehr *(Registerkarte im Objekt)* |  |
+| ☑ | Objekte | Objekt-Akte | Versicherungen *(Registerkarte im Objekt)* |  |
+| ☑ | Objekte | Objekt-Akte | Zähler *(Registerkarte im Objekt)* |  |
+| ☑ | Objekte | Objekt-Akte | Heizkosten *(Registerkarte im Objekt)* |  |
+| ☑ | Objekte | Objekt-Akte | Hausmeister *(Registerkarte im Objekt)* |  |
+| ☑ | Objekte | Objekt-Akte | Schlüssel *(Registerkarte im Objekt)* |  |
+| ☑ | Objekte | Objekt-Akte | Wirtschaftsplan *(Registerkarte im Objekt)* | Tabelle zeigte 16 leere Zeilen „2026“; jetzt Spalten Konto und Soll, der Generator legt Planansätze je Konto an (Grundlage des Hausgeld-Solls) |
+| ☑ | Objekte | Objekt-Akte | Vermögensbericht *(Registerkarte im Objekt)* |  |
 
 Abläufe von Anfang bis Ende (zusätzlich zu den Unterpunkten):
 
-| ☐ | Ablauf | 1 | Objekt mit Einheiten, Eigentümern bzw. Mietern anlegen |  |
-| ☐ | Ablauf | 2 | Anruf-Assistent: Einheit wählen, Vertrag als Entwurf, Neuvermietungs-Kette bis Einzug |  |
-| ☐ | Ablauf | 3 | Ticket › Schadensmeldung › Handwerkerauftrag › Rechnung prüfen › Freigabe › Zahlung |  |
-| ☐ | Ablauf | 4 | Sollstellung › Kontoauszug einlesen › Abgleich › Mahnlauf › Ratenzahlung |  |
-| ☐ | Ablauf | 5 | Nebenkostenabrechnung (Mietobjekt) und Hausgeldabrechnung mit Wirtschaftsplan (WEG) |  |
-| ☐ | Ablauf | 6 | Eigentümerversammlung: Einladung, Tagesordnung, Beschlüsse, Protokoll, Umlaufbeschluss |  |
-| ☐ | Ablauf | 7 | Kündigung › Übergabe › Kaution › Inserat › Interessent |  |
-| ☐ | Ablauf | 8 | Schreiben, Rundschreiben, Postausgang, E-Mail |  |
-| ☐ | Ablauf | 9 | Fristen-Automatik über Nacht (fa) und Prüfserien |  |
-| ☐ | Ablauf | 10 | Mitarbeiter, Rechte, Login, Portal für Eigentümer und Mieter |  |
-| ☐ | Ablauf | 11 | Datensicherung, Export, Import, Datenqualität |  |
+| ☑ | Ablauf | 1 | Objekt mit Einheiten, Eigentümern bzw. Mietern anlegen |  |
+| ☑ | Ablauf | 2 | Anruf-Assistent: Einheit wählen, Vertrag als Entwurf, Neuvermietungs-Kette bis Einzug |  |
+| ☑ | Ablauf | 3 | Ticket › Schadensmeldung › Handwerkerauftrag › Rechnung prüfen › Freigabe › Zahlung |  |
+| ☑ | Ablauf | 4 | Sollstellung › Kontoauszug einlesen › Abgleich › Mahnlauf › Ratenzahlung |  |
+| ☑ | Ablauf | 5 | Nebenkostenabrechnung (Mietobjekt) und Hausgeldabrechnung mit Wirtschaftsplan (WEG) |  |
+| ☑ | Ablauf | 6 | Eigentümerversammlung: Einladung, Tagesordnung, Beschlüsse, Protokoll, Umlaufbeschluss |  |
+| ☑ | Ablauf | 7 | Kündigung › Übergabe › Kaution › Inserat › Interessent |  |
+| ☑ | Ablauf | 8 | Schreiben, Rundschreiben, Postausgang, E-Mail |  |
+| ☑ | Ablauf | 9 | Fristen-Automatik über Nacht (fa) und Prüfserien |  |
+| ☑ | Ablauf | 10 | Mitarbeiter, Rechte, Login, Portal für Eigentümer und Mieter |  |
+| ☑ | Ablauf | 11 | Datensicherung, Export, Import, Datenqualität |  |
