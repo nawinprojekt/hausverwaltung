@@ -36,6 +36,7 @@ Erzeugt aus der Navigation der Software (tests/render-test.js liste). Status: �
 | ☑ | Vermietung | Vermarktung | Kündigungen | Ablauf 7 geprüft |
 | ☑ | Vermietung | Vermarktung | Mieterwechsel | Neu am 17.12.2026: Stand je Einheit (vermietet, gekündigt, Leerstand, Neuvermietung), Journal je Wohnung mit eigenen Notizen und Textausgabe, Häkchen „ehemalige Mieter anzeigen“ (gilt auch für Objekt › Mieter und das Mietverträge-Archiv); App-Test Abschnitt 20, Render-Test, im Browser geprüft |
 | ☑ | Vermietung | Vermarktung | Portale: Überall veröffentlichen / deaktivieren | Neu am 17.12.2026: Server-Anbindung mit Testmodus (ImmoScout24, Immowelt, Kleinanzeigen) und eigene Website; Status und Ablehnung je Portal am Exposé; Admin-Seite /portale; App-Test Abschnitt 21, Render-Test; Live-Wege ohne Portalvertrag ungeprüft |
+| ☑ | Firma | Auswertung / Zeiterfassung | Kennzahlen, Überstunden, Zeit je Ticket | Neu am 18.12.2026: Umsatz je Stunde aus Grundhonorar + Sonderhonoraren ÷ Stunden, Bonusbudget mit Regel und Schreiben, Überstundenkonto (Vortrag, Monate, Auszahlung), Minuten je Ticket; nur Admin bzw. eigenes Konto; App-Test Abschnitt 22, Render-Test |
 | ☑ | Vermietung | Vermarktung | Mieterhöhungen |  |
 | ☑ | Vermietung | Vermarktung | Kautionen | Testdaten ohne Kautionskonto („Anlage nicht dokumentiert“); Prüfung „über 3 Kaltmieten“ schlug bei genau drei Kaltmieten an (Rundung) – behoben |
 | ✎ | Vermietung | Vermarktung | Übergaben | Menüpunkt zeigt den Inhalt der Objektübernahme (Büro) statt der Wohnungsübergaben – Beschriftung oder Ziel prüfen |

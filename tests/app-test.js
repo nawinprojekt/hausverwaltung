@@ -558,6 +558,44 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ok(pv.includes('IS Test') && /Überall veröffentlichen/.test(pv) && /412/.test(pv) && /Testmodus/.test(pv), 'Portale-Seite zeigt Server-Zugänge, Knöpfe, Testmodus-Hinweis und den Fehler', 0);
     ev(`L('expose').splice(L('expose').findIndex(r=>r.id=='exPt1'),1);delete window.hvPortale;PTS.konten=null;PTS.at=0`);
   }
+  /* 22. Personal: Zeit je Ticket, Überstundenkonto, Kennzahl Umsatz je Stunde, Bonusbudget, Rollen */
+  {
+    const prevM = ev('addM(td().slice(0,7)+"-01",-1).slice(0,7)'), curM = today.slice(0, 7);
+    ev(`L('ma').push({id:'maPk1',name:'Anna Test',r:{},sollw:40,ueVortrag:10,ueSeit:'${prevM}'},{id:'maPk2',name:'Ben Test',r:{},sollw:20});L('objekte').find(o=>o.id=='o1').vw='Anna Test';L('vertraege').push({id:'vtPk',obj:'Haus A',art:'MV',hon:500});L('zeit').push({id:'ztPk1',ma:'Anna Test',datum:'${today}',von:'08:00',bis:'16:30',pause:30},{id:'ztPk2',ma:'Ben Test',datum:'${today}',von:'09:00',bis:'13:00',pause:0});L('sonderhon').push({id:'shPk1',datum:'${today}',ma:'Ben Test',text:'Mieterwechsel',betrag:150},{id:'shPk2',datum:'${today}',obj:'Haus A',text:'Außerordentliche ETV',betrag:100});L('tickets').push({id:'tkPk1',titel:'Kennzahl-Ticket',typ:'Vorgang',st:'Offen'});L('tzeit').push({id:'tzPk1',tid:'tkPk1',ma:'Anna Test',datum:'${today}',min:90});L('uebst').push({id:'ubPk1',ma:'Anna Test',datum:'${today}',art:'ausgezahlt',std:4});S.pkv='${today}';S.pkb='${today}';S.pkBud='';S.pkArt='Umsatz je Stunde'`);
+    const team = ev('pkTeam("Haus A")');
+    ok(team.includes('Anna Test'), 'Objektteam von Haus A enthält den Verwalter', team);
+    const rows = ev(`pkData('${today}','${today}')`), A = rows.find(r => r.n === 'Anna Test'), B = rows.find(r => r.n === 'Ben Test');
+    ok(A && Math.abs(A.hon - 500 / team.length) < 0.01 && Math.abs(A.sonder - 100 / team.length) < 0.01 && A.std === 8 && A.tmin === 90, 'Kennzahl: Grundhonorar und Objekt-Sonderhonorar anteilig im Team, 8 Stunden gebucht, 90 Minuten auf Tickets', A);
+    ok(B && B.hon === 0 && B.sonder === 150 && B.std === 4 && Math.abs(B.kz - 37.5) < 0.01, 'Kennzahl: Sonderhonorar mit Mitarbeiter direkt; 150 € ÷ 4 h = 37,50 €/h', B);
+    ok(Math.abs(A.kz - A.umsatz / 8) < 0.01, 'Kennzahl = Umsatz ÷ gebuchte Stunden', [A.kz, A.umsatz]);
+    const bo = ev(`pkBonus(1000,'Umsatz je Stunde',pkData('${today}','${today}'))`), bA = bo.find(b => b.ma === 'Anna Test'), bB = bo.find(b => b.ma === 'Ben Test'), kzSum = bo.reduce((a, b) => a + (b.kz || 0), 0);
+    ok(Math.abs(bB.anteil - 37.5 / kzSum) < 0.0001 && Math.abs(bo.reduce((a, b) => a + b.betrag, 0) - 1000) < 0.05 && bA.betrag > bB.betrag === (A.kz > 37.5), 'Bonus: Anteil = eigene Kennzahl ÷ Summe der Kennzahlen, Budget vollständig verteilt', bo);
+    const boU = ev(`pkBonus(1000,'Umsatz',pkData('${today}','${today}'))`), uSum = boU.reduce((a, b) => a + b.umsatz, 0);
+    ok(Math.abs(boU.find(b => b.ma === 'Ben Test').anteil - 150 / uSum) < 0.0001, 'Bonus nach Umsatz: Anteil = eigener Umsatz ÷ Gesamtumsatz');
+    ev("S.pkBud='1000';pkBonusSave()");
+    const bn = ev('L("bonus")[L("bonus").length-1]');
+    ok(bn && bn.budget === 1000 && bn.art === 'Umsatz je Stunde' && bn.rows.length >= 2 && bn.von === today, 'Bonus festhalten speichert Zeitraum, Budget, Regel und Verteilung', bn && [bn.budget, bn.art, bn.rows.length]);
+    ev(`pkBonusText('${bn.id}')`);
+    const ue = ev('ukKonto("Anna Test")'), sollPrev = ev(`loData('${prevM}').find(r=>r.r.name=='Anna Test').soll`), sollCur = ev(`loData('${curM}').find(r=>r.r.name=='Anna Test').soll`);
+    ok(ue.rows.length === 1 && ue.rows[0].m === prevM && Math.abs(ue.ue + sollPrev) < 0.01 && ue.aus === 4 && Math.abs(ue.saldo - (10 - sollPrev - 4)) < 0.01, 'Überstundenkonto: Vortrag + Minderstunden des Vormonats − Auszahlung', [ue.saldo, sollPrev]);
+    ok(Math.abs(ue.lauf - (8 - sollCur)) < 0.01, 'Überstundenkonto: laufender Monat getrennt ausgewiesen', [ue.lauf, sollCur]);
+    const ueB = ev('ukKonto("Ben Test")');
+    ok(ueB.rows.length === 0 && ueB.saldo === 0, 'Überstundenkonto ohne „zählt seit“ beginnt im laufenden Monat mit 0');
+    ok(ev('tkZeitSum("tkPk1")') === 90, 'Zeit je Ticket: Minuten werden je Vorgang summiert');
+    ev('tko("tkPk1")');
+    ev("D.me='Anna Test';tkZeit('tkPk1')");
+    ok(ev('L("tzeit").length') === 1, 'Zeit buchen ohne Minuten legt nichts an');
+    ev("D.me='Admin'");
+    ok(ev('GR.Auswertung.some(e=>e[0]=="Kennzahlen")') && ev('GR.Zeiterfassung.some(e=>e[0]=="Überstunden")'), 'Reiter Kennzahlen (Auswertung) und Überstunden (Zeiterfassung) sind eingehängt');
+    let pv = ev('pkView()'), uv = ev('ukView()');
+    ok(/Anna Test/.test(pv) && /Ben Test/.test(pv) && /Bonusbudget/.test(pv) && /37,50/.test(pv), 'Kennzahlen-Seite (Admin) zeigt beide Mitarbeiter, Bonus und die Kennzahl', 0);
+    ok(/Anna Test/.test(uv) && /Ben Test/.test(uv) && /Überstundenkonto/.test(uv) && /type="month"/.test(uv), 'Überstunden-Seite (Admin) zeigt alle Konten mit Vortrag und „zählt seit“ bearbeitbar', 0);
+    ev("D.me='Anna Test'");
+    pv = ev('pkView()'); uv = ev('ukView()');
+    ok(/Nur für den Admin/.test(pv) && !/Ben Test/.test(pv), 'Kennzahlen sind für Mitarbeiter gesperrt', 0);
+    ok(/Anna Test/.test(uv) && !/Ben Test/.test(uv) && /Verwendung/.test(uv) && !/type="month"/.test(uv), 'Mitarbeiter sehen nur das eigene Überstundenkonto, ohne Bearbeitung', 0);
+    ev(`D.me='';D.ma=L('ma').filter(m=>!/^maPk/.test(m.id));delete L('objekte').find(o=>o.id=='o1').vw;D.vertraege=L('vertraege').filter(v=>v.id!='vtPk');D.zeit=L('zeit').filter(z=>!/^ztPk/.test(z.id));D.sonderhon=[];D.tickets=L('tickets').filter(t=>t.id!='tkPk1');D.tzeit=[];D.uebst=[];D.bonus=[];S.pkv=S.pkb=null`);
+  }
   ok(errors.length === 0, 'Keine Fehler in der Konsole', errors.slice(0, 5));
   timers.forEach(h => clearTimeout(h));
   done();
