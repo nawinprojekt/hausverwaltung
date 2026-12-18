@@ -17,6 +17,8 @@ Der Server braucht nur **Node.js ab Version 20**. Weitere Pakete sind nicht nöt
 
 ## 1. Server mieten
 
+**Server vor Ort (Windows):** Für Verwaltungen mit eigenem Windows-Server gibt es das Setup unter `vertrieb/setup` (Dienst, Firewall, nächtliches signiertes Update) und davor die Prüfdatei unter `vertrieb/pruefung`. Dieser Abschnitt beschreibt den gemieteten Linux-Server.
+
 Ein kleiner Server reicht für den Anfang:
 
 - Hetzner Cloud CX22 (Standort Deutschland), ca. 4–5 € im Monat

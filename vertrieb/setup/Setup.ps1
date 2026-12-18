@@ -1,0 +1,160 @@
+﻿<#
+  Hausverwaltung mit Wissen – Setup
+  Richtet die Software als Windows-Dienst ein: Dateien, Laufzeit, Konfiguration, Dienst, Firewall,
+  Dauerbetrieb, nächtliches Update. Alle Daten bleiben auf diesem Rechner.
+
+  Aufruf: Doppelklick auf Setup.cmd (fragt nach Adminrechten)
+  Schalter: -Ziel C:\Hausverwaltung  -Port 8080  -Quelle <Update-Adresse>  -Stumm (keine Rückfragen)
+            -Node <node.exe> (statt paket\runtime\node.exe)  -NurDateien (ohne Dienst, Firewall, Aufgabe – zum Testen)
+            -Entfernen (Dienst, Aufgabe und Firewall-Regel entfernen; Daten bleiben)
+#>
+param([string]$Ziel = 'C:\Hausverwaltung', [int]$Port = 8080, [string]$Quelle = '', [string]$Node = '', [switch]$Stumm, [switch]$NurDateien, [switch]$Entfernen)
+
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$DienstName = 'HausverwaltungMitWissen'
+$Anzeige = 'Hausverwaltung mit Wissen'
+$Aufgabe = 'Hausverwaltung mit Wissen - Update'
+$Hier = Split-Path -Parent $MyInvocation.MyCommand.Path
+$Paket = Join-Path $Hier 'paket'
+$Admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+function Sag($t, $f = 'White') { Write-Host $t -ForegroundColor $f }
+function Schritt($t) { Write-Host ''; Write-Host ('== ' + $t) -ForegroundColor Cyan }
+function Ende($code) { if (-not $Stumm) { Write-Host ''; Read-Host 'Eingabetaste schließt das Fenster' | Out-Null }; exit $code }
+function SchreibJson($pfad, $text) { [IO.File]::WriteAllText($pfad, $text, (New-Object Text.UTF8Encoding $false)) }
+
+Sag "Hausverwaltung mit Wissen – Setup" Cyan
+if (-not $Admin -and -not $NurDateien) { Sag "Bitte als Administrator starten (Setup.cmd fragt danach)." Red; Ende 1 }
+
+# ---------------- Entfernen ----------------
+if ($Entfernen) {
+  Schritt "Dienst und Aufgabe entfernen"
+  $d = Get-Service -Name $DienstName -ErrorAction SilentlyContinue
+  if ($d) { if ($d.Status -ne 'Stopped') { Stop-Service $DienstName -Force; Sag "Dienst gestoppt." }; & sc.exe delete $DienstName | Out-Null; Sag "Dienst entfernt." } else { Sag "Kein Dienst vorhanden." }
+  Unregister-ScheduledTask -TaskName $Aufgabe -Confirm:$false -ErrorAction SilentlyContinue
+  & netsh advfirewall firewall delete rule name="$Anzeige" | Out-Null
+  Sag "Aufgabe und Firewall-Regel entfernt. Die Daten unter $Ziel\daten bleiben erhalten." Green
+  Ende 0
+}
+
+# ---------------- Prüfen ----------------
+Schritt "Paket prüfen"
+if (-not (Test-Path (Join-Path $Paket 'app\server\server.js'))) { Sag "Im Ordner paket\app fehlt die Software (server\server.js). Setup bitte aus dem entpackten Setup-Paket starten." Red; Ende 1 }
+$NodeQuelle = if ($Node) { $Node } else { Join-Path $Paket 'runtime\node.exe' }
+if (-not (Test-Path $NodeQuelle)) { Sag "Laufzeit fehlt: $NodeQuelle. Das Setup-Paket braucht paket\runtime\node.exe (Release.ps1 mit -Node)." Red; Ende 1 }
+$NeuVersion = ''
+try { $NeuVersion = (Get-Content (Join-Path $Paket 'app\version.json') -Raw | ConvertFrom-Json).version } catch {}
+Sag ("Version im Paket: " + $(if ($NeuVersion) { $NeuVersion } else { 'unbekannt' }))
+$Vorhanden = Test-Path (Join-Path $Ziel 'app\server\server.js')
+if ($Vorhanden) { Sag "Unter $Ziel ist die Software schon eingerichtet – sie wird auf die Paketversion gebracht, Daten und Konfiguration bleiben." Yellow }
+
+# ---------------- Dateien ----------------
+Schritt "Dateien anlegen unter $Ziel"
+foreach ($o in 'app', 'runtime', 'daten', 'dienst', 'protokoll', 'sicherung', 'werkzeug') { New-Item -ItemType Directory -Force (Join-Path $Ziel $o) | Out-Null }
+$dienst = Get-Service -Name $DienstName -ErrorAction SilentlyContinue
+if ($dienst -and $dienst.Status -ne 'Stopped') { Stop-Service $DienstName -Force; Sag "Dienst für die Übernahme gestoppt." }
+if ($Vorhanden) {
+  $alt = ''; try { $alt = (Get-Content (Join-Path $Ziel 'app\version.json') -Raw | ConvertFrom-Json).version } catch {}
+  $sich = Join-Path $Ziel ('sicherung\app-' + $(if ($alt) { $alt } else { Get-Date -Format 'yyyyMMdd-HHmm' }))
+  if (Test-Path $sich) { Remove-Item $sich -Recurse -Force }
+  Copy-Item (Join-Path $Ziel 'app') $sich -Recurse -Force
+  Remove-Item (Join-Path $Ziel 'app\*') -Recurse -Force
+  Sag "Bisherige Version gesichert nach $sich"
+}
+Copy-Item (Join-Path $Paket 'app\*') (Join-Path $Ziel 'app') -Recurse -Force
+if (-not $Node) { Copy-Item $NodeQuelle (Join-Path $Ziel 'runtime\node.exe') -Force }
+foreach ($f in 'Update.ps1', 'Setup.ps1', 'Setup.cmd', 'HvDienst.cs', 'LIESMICH.md', 'oeffentlich.xml') { if (Test-Path (Join-Path $Hier $f)) { Copy-Item (Join-Path $Hier $f) (Join-Path $Ziel 'werkzeug') -Force } }
+Sag "Software kopiert."
+
+# ---------------- Konfiguration ----------------
+Schritt "Konfiguration"
+$cfgPfad = Join-Path $Ziel 'daten\config.json'
+if (-not (Test-Path $cfgPfad)) {
+  $netze = @()
+  try {
+    Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } | ForEach-Object {
+      $b = ([IPAddress]$_.IPAddress).GetAddressBytes(); [Array]::Reverse($b); $ip = [BitConverter]::ToUInt32($b, 0)
+      $m = [uint32]0; if ($_.PrefixLength -gt 0) { $m = [uint32]((([uint64]4294967295) -shl (32 - $_.PrefixLength)) -band ([uint64]4294967295)) }
+      $n = $ip -band $m; $netze += ((($n -shr 24) -band 255), (($n -shr 16) -band 255), (($n -shr 8) -band 255), ($n -band 255) -join '.') + '/' + $_.PrefixLength
+    }
+  } catch {}
+  $netze = @($netze | Select-Object -Unique)
+  $cfg = [ordered]@{
+    name = 'Hausverwaltung'; port = $Port; host = '0.0.0.0'; dataDir = (Join-Path $Ziel 'daten'); appFile = '../index.html'
+    publicUrl = ''; trustProxy = $false; totpAussen = $true; innenNetze = $netze
+    nightly = '03:00'; backupsKeep = 30
+    update = [ordered]@{ quelle = $Quelle; kanal = 'stabil' }
+    mail = @{ type = 'aus' }; inbox = @{ type = 'aus' }; calendar = @{ graph = $false }
+  }
+  SchreibJson $cfgPfad ($cfg | ConvertTo-Json -Depth 5)
+  Sag "config.json angelegt (Port $Port, Netze innen: $($netze -join ', '))."
+} else {
+  Sag "config.json vorhanden, bleibt unverändert."
+  if ($Quelle) { try { $c = Get-Content $cfgPfad -Raw | ConvertFrom-Json; if (-not $c.update) { $c | Add-Member -NotePropertyName update -NotePropertyValue ([pscustomobject]@{ quelle = ''; kanal = 'stabil' }) }; $c.update.quelle = $Quelle; SchreibJson $cfgPfad ($c | ConvertTo-Json -Depth 6); Sag "Update-Adresse eingetragen." } catch { Sag "Update-Adresse konnte nicht eingetragen werden: $_" Yellow } }
+  try { $Port = [int](Get-Content $cfgPfad -Raw | ConvertFrom-Json).port } catch {}
+}
+
+# ---------------- Dienst-Wächter übersetzen ----------------
+Schritt "Dienst-Wächter übersetzen"
+$exe = Join-Path $Ziel 'dienst\HvDienst.exe'
+$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+if (-not (Test-Path $csc)) { $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
+$quelle = Join-Path $Hier 'HvDienst.cs'
+$ErrorActionPreference = 'Continue'
+& $csc /nologo /target:exe /codepage:65001 /optimize+ /out:"$exe" /reference:System.ServiceProcess.dll "$quelle" 2>&1 | ForEach-Object { if ("$_" -match 'error') { Sag "$_" Red } }
+$ErrorActionPreference = 'Stop'
+if (-not (Test-Path $exe)) { Sag "HvDienst.exe konnte nicht übersetzt werden." Red; Ende 1 }
+Sag "HvDienst.exe steht bereit."
+
+if ($NurDateien) { Sag "Nur Dateien angelegt (ohne Dienst). Zum Ausprobieren: `"$exe`" `"$Ziel`" --konsole" Green; Ende 0 }
+
+# ---------------- Rechte, Dienst, Firewall, Dauerbetrieb ----------------
+Schritt "Dienst einrichten"
+& icacls "$Ziel" /grant "NT AUTHORITY\LocalService:(OI)(CI)M" /T /Q | Out-Null
+$bin = '"' + $exe + '" "' + $Ziel + '"'
+if (Get-Service -Name $DienstName -ErrorAction SilentlyContinue) {
+  & sc.exe config $DienstName binPath= "$bin" start= auto obj= "NT AUTHORITY\LocalService" | Out-Null
+} else {
+  & sc.exe create $DienstName binPath= "$bin" start= auto obj= "NT AUTHORITY\LocalService" DisplayName= "$Anzeige" | Out-Null
+}
+& sc.exe description $DienstName "Hausverwaltung mit Wissen – Server unter $Ziel. Protokoll in protokoll\dienst.log." | Out-Null
+& sc.exe failure $DienstName reset= 86400 actions= restart/5000/restart/30000/restart/60000 | Out-Null
+& sc.exe failureflag $DienstName 1 | Out-Null
+Sag "Dienst '$Anzeige' eingetragen (Konto LocalService, Start automatisch, Neustart bei Absturz)."
+
+& netsh advfirewall firewall delete rule name="$Anzeige" | Out-Null
+& netsh advfirewall firewall add rule name="$Anzeige" dir=in action=allow protocol=TCP localport=$Port profile=private,domain | Out-Null
+Sag "Firewall: Port $Port im privaten Netz und in der Domäne freigegeben."
+
+& powercfg /change standby-timeout-ac 0 | Out-Null
+& powercfg /change hibernate-timeout-ac 0 | Out-Null
+Sag "Energie: kein Ruhezustand im Netzbetrieb."
+try { Add-MpPreference -ExclusionPath $Ziel -ErrorAction Stop; Sag "Virenschutz: $Ziel als Ausnahme eingetragen (Windows Defender)." } catch { Sag "Virenschutz: Ausnahme für $Ziel bitte im eingesetzten Programm eintragen." Yellow }
+
+# ---------------- Nächtliches Update ----------------
+Schritt "Nächtliches Update"
+$akt = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $Ziel 'werkzeug\Update.ps1') + '"')
+$zeit = '03:{0:00}' -f (30 + (Get-Random -Maximum 30))
+$trg = New-ScheduledTaskTrigger -Daily -At $zeit
+$set = New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 2)
+Register-ScheduledTask -TaskName $Aufgabe -Action $akt -Trigger $trg -Settings $set -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+Sag ("Aufgabe '" + $Aufgabe + "' täglich um " + $zeit + " Uhr" + $(if ($Quelle) { " von $Quelle" } else { ' (Adresse fehlt noch: in config.json unter update.quelle eintragen)' }) + '.')
+
+# ---------------- Start ----------------
+Schritt "Start"
+Start-Service $DienstName
+$ok = $false
+for ($i = 0; $i -lt 30; $i++) { Start-Sleep 1; try { $r = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/health" -UseBasicParsing -TimeoutSec 3; if ($r.StatusCode -eq 200) { $ok = $true; break } } catch {} }
+$ip = ''; try { $ip = (Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway } | Select-Object -First 1).IPv4Address.IPAddress } catch {}
+[ordered]@{ version = $NeuVersion; datum = (Get-Date -Format 'yyyy-MM-dd HH:mm'); port = $Port; ziel = $Ziel; dienst = $DienstName } | ConvertTo-Json | Out-File (Join-Path $Ziel 'installation.json') -Encoding utf8
+if ($ok) {
+  Sag ""; Sag "Fertig. Die Hausverwaltung läuft:" Green
+  Sag "  an diesem Rechner:  http://localhost:$Port/" Green
+  if ($ip) { Sag "  im Netz:            http://${ip}:$Port/" Green }
+  $code = ''; try { $code = ((Get-Content (Join-Path $Ziel 'protokoll\dienst.log') | Select-String 'Einrichtungscode: (\S+)' | Select-Object -Last 1).Matches[0].Groups[1].Value) } catch {}
+  if ($code) { Sag "Ersteinrichtung: http://localhost:$Port/setup mit dem Einrichtungscode $code (legt den ersten Admin an)." Yellow; if (-not $Stumm) { Start-Process "http://localhost:$Port/setup" } }
+  elseif (-not $Stumm) { Start-Process "http://localhost:$Port/" }
+} else {
+  Sag "Der Dienst läuft, antwortet aber noch nicht auf Port $Port. Bitte protokoll\dienst.log ansehen." Yellow
+}
+Ende 0
