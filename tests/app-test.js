@@ -631,6 +631,40 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ev(`D.esalden=[];esApply();const o=L('objekte').find(o=>o.name=='Haus A');o.saldo=${JSON.stringify(saldoAlt)};delete o.saldoDatum;delete o.esDatum;cfgSet('esStichtag','');IM.tgt='objekte';IM.src=SRC[0];IM.head=[];IM.rows=[];IM.map={};IM.vorlDone=''`);
     ok(ev('L("soll").filter(s=>s.esid).length') === 0, 'Aufräumen: keine Vorträge mehr');
   }
+  /* 24. GoBD: Festschreibung, Storno statt Löschen, Prüfsumme, Verfahrensdokumentation */
+  {
+    ev(`D.me='Admin';L('buchungen').push({id:'gbB1',obj:'Haus A',text:'Gartenpflege',datum:'2026-10-05',konto:'4200 Gartenpflege',betrag:'100'},{id:'gbB2',obj:'Haus A',text:'Später',datum:'2026-12-01',konto:'4200 Gartenpflege',betrag:'50'});L('rechnungen').push({id:'gbR1',obj:'Haus A',lief:'Gärtner',datum:'2026-10-01',betrag:100,status:'Offen'})`);
+    ok(ev('festBis("Haus A")') === '' && ev('festIst("buchungen",L("buchungen").find(b=>b.id=="gbB1"))') === false, 'Ohne Festschreibung ist nichts gesperrt');
+    const f1 = ev(`festRun('Haus A','2026-10-31','Monatsabschluss 10/2026')`);
+    ok(f1 && f1.n >= 2 && f1.ids.includes('gbB1') && f1.ids.includes('gbR1') && !f1.ids.includes('gbB2') && /^[0-9a-f]{64}$/.test(f1.sha), 'Festschreibung erfasst Buchung und Rechnung bis zum Stichtag mit SHA-256, nicht die spätere Buchung', f1 && [f1.n, f1.sha.length]);
+    ok(ev('festBis("Haus A")') === '2026-10-31' && ev('festBis("WEG B")') === '' && ev('festIst("buchungen",L("buchungen").find(b=>b.id=="gbB1"))') === true && ev('festIst("buchungen",L("buchungen").find(b=>b.id=="gbB2"))') === false, 'Sperre gilt je Objekt und nur bis zum Stichtag');
+    ev('upd("buchungen","gbB1","betrag","5")');
+    ok(ev('L("buchungen").find(b=>b.id=="gbB1").betrag') === '100', 'Festgeschriebene Buchung lässt sich nicht ändern');
+    ev('del("rechnungen","gbR1")');
+    ok(ev('L("rechnungen").some(r=>r.id=="gbR1")') === true, 'Festgeschriebene Rechnung lässt sich nicht löschen');
+    ev('del("buchungen","gbB2")');
+    ok(ev('L("buchungen").some(b=>b.id=="gbB2")') === false, 'Nicht festgeschriebene Buchung lässt sich löschen');
+    const st = ev('festStorno2("gbB1")');
+    ok(st && st.betrag === '-100' && st.storno === 'gbB1' && ev('L("buchungen").find(b=>b.id=="gbB1").storniert') === st.id && ev('festStorno2("gbB1")') === null, 'Storno erzeugt Gegenbuchung mit Verweis; Original bleibt und ist nur einmal stornierbar', st);
+    let p = ev(`festPruef('${f1.id}')`);
+    ok(p && p.ok === true && p.fehlt === 0, 'Prüfung nach Storno: Datensätze unverändert (Storno-Vermerk zählt nicht als Änderung)', p);
+    ev('L("buchungen").find(b=>b.id=="gbB1").betrag="101"'); p = ev(`festPruef('${f1.id}')`);
+    ok(p && p.ok === false, 'Prüfung erkennt eine nachträgliche Änderung', p);
+    ev('L("buchungen").find(b=>b.id=="gbB1").betrag="100"');
+    ev(`festRun('','2026-09-30','Alle Objekte')`);
+    ok(ev('festBis("WEG B")') === '2026-09-30' && ev('festBis("Haus A")') === '2026-10-31', 'Festschreibung für alle Objekte gilt überall; je Objekt zählt der spätere Stichtag');
+    const vt = ev('vdText()');
+    ok(/Verfahrensdokumentation nach GoBD/.test(vt) && /Test-Verwaltung GmbH/.test(vt) && /Monatsabschluss 10\/2026/.test(vt) && /5\. Internes Kontrollsystem/.test(vt) && /erste Fassung/.test(vt), 'Verfahrensdokumentation enthält Firma, Festschreibungen und alle sechs Abschnitte', vt.slice(0, 120));
+    const v = ev('vdMake()');
+    ok(v && /^[0-9a-f]{64}$/.test(v.sha) && ev('L("vdok").length') === 1 && /Fassungen dieser Dokumentation/.test(ev('vdText()')) && ev('vdText()').indexOf('erste Fassung') < 0, 'Fassung wird mit Prüfsumme gespeichert und in der nächsten Fassung aufgeführt');
+    ev(`S.gobdChk={['${f1.id}']:festPruef('${f1.id}')}`);
+    const gv = ev('gobdView()');
+    ok(/Festschreibung \(GoBD\)/.test(gv) && /Monatsabschluss 10\/2026/.test(gv) && /unverändert/.test(gv) && /Verfahrensdokumentation/.test(gv) && ev('GR["Büro"].some(e=>e[0]=="GoBD")'), 'GoBD-Seite zeigt Festschreibungen mit Prüfergebnis, Fassungen und ist unter Büro eingehängt', 0);
+    ev("D.me='Anna'");
+    ok(/Nur für den Admin/.test(ev('gobdView()')) && ev("festRun('Haus A','2026-11-30','x')") === undefined && ev('L("fest").length') === 2, 'Nur der Admin sieht die Seite und schreibt fest');
+    ev(`D.me='';D.fest=[];D.vdok=[];S.gobdChk=null;D.buchungen=L('buchungen').filter(b=>!/^gbB/.test(b.id)&&b.storno!='gbB1');D.rechnungen=L('rechnungen').filter(r=>r.id!='gbR1')`);
+    ok(ev('L("buchungen").some(b=>b.storno=="gbB1")') === false && ev('festBis("Haus A")') === '', 'Aufräumen');
+  }
   ok(errors.length === 0, 'Keine Fehler in der Konsole', errors.slice(0, 5));
   timers.forEach(h => clearTimeout(h));
   done();
