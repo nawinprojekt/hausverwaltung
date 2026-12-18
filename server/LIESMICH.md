@@ -219,6 +219,10 @@ Zugänge sperren: unter `…/benutzer`.
 
 Unter `…/benutzer` › Zwei-Faktor-Anmeldung lässt sich eine Authenticator-App einrichten, zum Beispiel Microsoft Authenticator, Google Authenticator oder 2FAS. Danach fragt die Anmeldung zusätzlich nach dem 6-stelligen Code. Mit `"totpAdmin": true` in `config.json` ist das für Admins Pflicht: Sie können die Software erst nutzen, wenn die App eingerichtet ist. Verliert ein Admin sein Handy, schaltet ein anderer Admin oder der Befehl `node server.js 2fa-aus <login>` die Abfrage ab.
 
+**Zweite Stufe von außen (Pflicht für alle Mitarbeiter):** Kommt die Anmeldung nicht aus dem Büronetz, verlangt der Server von jedem Mitarbeiter – nicht nur von Admins – eine zweite Stufe. Wer die Authenticator-App eingerichtet hat, gibt ihren Code ein. Wer keine App hat, bekommt einen 6-stelligen Code per E-Mail (gültig 10 Minuten), sofern E-Mail eingerichtet ist und eine Adresse hinterlegt ist; sonst ist die Anmeldung von außen nicht möglich. Eine im Büro begonnene Sitzung läuft von außen nicht weiter: Der Server verlangt eine neue Anmeldung mit Code. Für Mieter und Eigentümer im Portal gilt die Regel nicht.
+
+Als Büronetz gelten Privat- und Loopback-Adressen (10.x, 172.16–31.x, 192.168.x, fc00::/7, 127.0.0.1) und alles, was in `config.json` unter `"innenNetze"` steht – als einzelne Adresse, Präfix (`"203.0.113."`) oder CIDR (`"203.0.113.0/24"`), zum Beispiel die feste öffentliche Adresse des Büros. Ausschalten mit `"totpAussen": false`. Steht ein Proxy oder Tunnel vor dem Server, muss er die Absenderadresse im Kopf `X-Forwarded-For` weitergeben und `"trustProxy": true` gesetzt sein, sonst sieht der Server jede Verbindung als innen. Unter `…/benutzer` zeigt die Seite, ob die eigene Verbindung als innen oder außen gilt. Im Protokoll `audit.log` steht bei jeder Anmeldung die Adresse und ob sie von außen kam.
+
 ## 9. Sicherung
 
 - `server/data/docs` enthält alle Daten, als tägliche Kopie in `server/data/backups`.

@@ -30,7 +30,7 @@ const CFG_FILE = process.env.HV_CONFIG || path.join(DIR, 'config.json');
 const DEF = {
   port: 8080, host: '127.0.0.1', dataDir: './data', appFile: '../index.html', name: 'Hausverwaltung',
   publicUrl: '', maxUploadMB: 500, nightly: '03:00', backupsKeep: 30, trustProxy: true, sessionDays: 14,
-  mail: { type: 'aus' }, calendar: { graph: false }, inbox: { type: 'aus' }, totpAdmin: false, filesBackupDir: '', bankDir: '', fintsProduct: '', bankEveryHours: 6,
+  mail: { type: 'aus' }, calendar: { graph: false }, inbox: { type: 'aus' }, totpAdmin: false, totpAussen: true, innenNetze: [], filesBackupDir: '', bankDir: '', fintsProduct: '', bankEveryHours: 6,
   push: { subject: '' }, vpi: { user: '', pass: '' }, themeColor: '#1f5fbf'
 };
 let CFG = Object.assign({}, DEF);
@@ -149,9 +149,9 @@ const RESETS = new Map(); // Links zum Zurücksetzen des Passworts
 const SESS = new Map(Object.entries(readJson(P.sessions, {})));
 let sessT = null;
 const saveSess = () => { clearTimeout(sessT); sessT = setTimeout(() => writeJson(P.sessions, Object.fromEntries(SESS)), 500); };
-function newSession(u) {
+function newSession(u, tf) {
   const tok = rnd(32);
-  SESS.set(sha(tok), { uid: u.id, exp: Date.now() + CFG.sessionDays * 864e5 });
+  SESS.set(sha(tok), { uid: u.id, exp: Date.now() + CFG.sessionDays * 864e5, tf: tf ? 1 : 0 });
   saveSess();
   return tok;
 }
@@ -167,6 +167,7 @@ function userOf(req) {
   const u = USERS.find(x => x.id === s.uid && !x.disabled);
   if (!u) return null;
   if (s.exp - Date.now() < (CFG.sessionDays - 1) * 864e5) { s.exp = Date.now() + CFG.sessionDays * 864e5; saveSess(); }
+  req.hvSess = s;
   return u;
 }
 const isHttps = req => !!req.socket.encrypted || (CFG.trustProxy && /https/i.test(req.headers['x-forwarded-proto'] || ''));
@@ -174,6 +175,20 @@ function setCookie(req, res, v, maxAge) {
   res.setHeader('Set-Cookie', 'hv_s=' + encodeURIComponent(v) + '; Path=/; HttpOnly; SameSite=Strict' + (isHttps(req) ? '; Secure' : '') + '; Max-Age=' + maxAge);
 }
 const ipOf = req => (CFG.trustProxy && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress || '';
+/* Innen oder außen? Privat- und Loopback-Adressen gelten als Büronetz, dazu die Netze aus innenNetze (IP, Präfix "203.0.113." oder CIDR "203.0.113.0/24").
+   Von außen braucht jeder Mitarbeiter die zweite Anmeldestufe (totpAussen): Code aus der Authenticator-App oder, ohne App, Code per E-Mail. */
+const ip4 = s => { const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(s); return m && m.slice(1).every(x => +x < 256) ? (((+m[1]) << 24) | ((+m[2]) << 16) | ((+m[3]) << 8) | (+m[4])) >>> 0 : null; };
+function isInnen(ip) {
+  ip = String(ip || '').replace(/^::ffff:/i, '').toLowerCase(); if (!ip || ip === '::1' || ip === '127.0.0.1') return true;
+  const n = ip4(ip);
+  if (n != null) { if (/^(127|10)\./.test(ip) || /^192\.168\./.test(ip) || /^169\.254\./.test(ip) || (n >>> 20) === (ip4('172.16.0.0') >>> 20)) return true; }
+  else if (/^(fc|fd|fe[89ab])/.test(ip)) return true;
+  return (CFG.innenNetze || []).some(r => { r = String(r || '').trim().toLowerCase(); if (!r) return false; const c = /^(.+)\/(\d+)$/.exec(r);
+    if (c) { const b = ip4(c[1]), l = +c[2]; if (b == null || n == null || l < 0 || l > 32) return false; const m = l === 0 ? 0 : (~0 << (32 - l)) >>> 0; return (n & m) === (b & m); }
+    return ip === r || ((r.endsWith('.') || r.endsWith(':')) && ip.startsWith(r)); });
+}
+const aussenTf = (u, ip) => !!(CFG.totpAussen && u && u.role !== 'portal' && !isInnen(ip));
+const mailCodeOk = () => CFG.mail && (CFG.mail.type === 'smtp' || CFG.mail.type === 'graph');
 const TRIES = new Map();
 function tooMany(ip) {
   const t = TRIES.get(ip); if (!t) return false;
@@ -223,7 +238,7 @@ const loginPage = (msg, l) => page('Anmelden – ' + CFG.name, `<h1>${esc(CFG.na
 <label>Anmeldename oder E-Mail-Adresse<input name="login" autocomplete="username" value="${esc(l || '')}" autofocus></label><label>Passwort<input name="pw" type="password" autocomplete="current-password"></label>
 ${msg ? `<p class="w">${esc(msg)}</p>` : ''}<button>Anmelden</button></form>
 <p class="mu" style="margin-top:22px"><a href="/passwort-vergessen">Passwort vergessen?</a> · Mieter und Eigentümer: <a href="/portal/registrieren">Mit Zugangscode registrieren</a></p>`);
-const codePage = (pt, msg) => page('Bestätigung – ' + CFG.name, `<h1>Bestätigungscode</h1><p>Bitte den 6-stelligen Code aus deiner Authenticator-App eingeben.</p><form method="post" action="/login"><input type="hidden" name="pt" value="${esc(pt)}">
+const codePage = (pt, msg, art) => page('Bestätigung – ' + CFG.name, `<h1>Bestätigungscode</h1><p>${art === 'mail' ? 'Du meldest dich von außerhalb des Büronetzes an. Ein 6-stelliger Code ist an deine E-Mail-Adresse unterwegs (gültig 10 Minuten) – bitte hier eingeben. Dauerhaft bequemer: unter Benutzer die Authenticator-App einrichten.' : 'Bitte den 6-stelligen Code aus deiner Authenticator-App eingeben.'}</p><form method="post" action="/login"><input type="hidden" name="pt" value="${esc(pt)}">
 <label>Code<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" autofocus></label>${msg ? `<p class="w">${esc(msg)}</p>` : ''}<button>Bestätigen</button></form>`);
 const regPage = (msg, v) => { v = v || {}; return page('Portal – Registrieren', `<h1>Zugang zum Portal</h1><p>Den Zugangscode hast du von deiner Hausverwaltung per E-Mail oder Brief erhalten.</p><form method="post" action="/portal/registrieren">
 <label>Zugangscode<input name="code" value="${esc(v.code || '')}" autocomplete="off" style="text-transform:uppercase"></label><label>E-Mail-Adresse (dein Anmeldename)<input name="mail" type="email" value="${esc(v.mail || '')}" autocomplete="email"></label>
@@ -254,7 +269,7 @@ const H={'Content-Type':'application/json','X-HV':'1'};const $=i=>document.getEl
 if(!/^https?:/.test($('ics')?$('ics').textContent:'x'))$('ics')&&($('ics').textContent=location.origin+$('ics').textContent);
 async function api(m,u,b){const r=await fetch(u,{method:m,headers:H,body:b?JSON.stringify(b):undefined});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error((j.error&&j.error.message)||r.status);return j}
 async function pw(){try{await api('POST','/api/password',{old:$('o').value,pw:$('n').value});$('pr').textContent='✓ geändert';$('o').value=$('n').value=''}catch(e){$('pr').textContent=e.message}}
-async function tf(){const m=await api('GET','/api/me');$('tf').innerHTML=m.totpOn?'<p class="ok">Eingeschaltet. Bei jeder Anmeldung wird der Code aus der App abgefragt.</p><label>Passwort zum Ausschalten<input id="tfp" type="password"></label><button onclick="tfOff()">Ausschalten</button>':'<p>Bei der Anmeldung wird zusätzlich ein 6-stelliger Code aus einer Authenticator-App abgefragt (zum Beispiel Microsoft Authenticator, Google Authenticator oder 2FAS). Dringend empfohlen für Admins.</p><button onclick="tfStart()">Einrichten</button>'}
+async function tf(){const m=await api('GET','/api/me');$('tf').innerHTML='<p class="mu">Diese Verbindung gilt als <b>'+(m.innen?'Büronetz (innen)':'außen')+'</b>. '+(m.aussenTf?'Von außen ist für alle Mitarbeiter die zweite Stufe Pflicht: Code aus der Authenticator-App'+(m.mailCode?' oder, solange keine App eingerichtet ist, ein Code per E-Mail.':'. Ohne App'+(m.totpOn?'':' und ohne E-Mail-Versand')+' ist die Anmeldung von außen nicht möglich.'):'Die zweite Stufe von außen ist auf diesem Server ausgeschaltet (totpAussen).')+'</p>'+(m.totpOn?'<p class="ok">Eingeschaltet. Bei jeder Anmeldung wird der Code aus der App abgefragt.</p><label>Passwort zum Ausschalten<input id="tfp" type="password"></label><button onclick="tfOff()">Ausschalten</button>':'<p>Bei der Anmeldung wird zusätzlich ein 6-stelliger Code aus einer Authenticator-App abgefragt (zum Beispiel Microsoft Authenticator, Google Authenticator oder 2FAS). Dringend empfohlen für Admins.</p><button onclick="tfStart()">Einrichten</button>')}
 async function tfStart(){const r=await api('POST','/api/totp/start');$('tf').innerHTML='<p>1. In der Authenticator-App „Konto hinzufügen“ und „Schlüssel manuell eingeben“ wählen, dann diesen Schlüssel eintragen:</p><p><code style="font-size:16px">'+E(r.secret.replace(/(.{4})/g,'$1 '))+'</code></p><p class="mu">Am Handy geht es auch direkt: <a href="'+E(r.uri)+'">in der App öffnen</a></p><label>2. Den angezeigten 6-stelligen Code eingeben<input id="tfc" inputmode="numeric"></label><button onclick="tfOk()">Bestätigen</button> <span id="tfr" class="w"></span>'}
 async function tfOk(){try{await api('POST','/api/totp/confirm',{code:$('tfc').value});tf()}catch(e){$('tfr').textContent=e.message}}
 async function tfOff(){try{await api('POST','/api/totp/off',{pw:$('tfp').value});tf()}catch(e){alert(e.message)}}
@@ -1152,7 +1167,7 @@ async function handle(req, res) {
   }
   if (p === '/login') {
     if (!USERS.length) return send(res, 302, '', 'text/plain', { Location: '/setup' });
-    if (M === 'GET') return send(res, 200, loginPage(), 'text/html; charset=utf-8');
+    if (M === 'GET') return send(res, 200, loginPage(/[?&]aussen=1/.test(req.url) ? 'Zugriff von außerhalb des Büronetzes: Bitte neu anmelden, dann wird die zweite Stufe abgefragt.' : ''), 'text/html; charset=utf-8');
     if (M === 'POST') {
       if (!sameOrigin(req)) return send(res, 403, 'Herkunft ungültig');
       const ip = ipOf(req);
@@ -1161,15 +1176,26 @@ async function handle(req, res) {
       if (f.pt) {
         const pe = PEND.get(f.pt), u2 = pe && pe.exp > Date.now() && USERS.find(x => x.id === pe.uid && !x.disabled);
         if (!u2) { PEND.delete(f.pt); return send(res, 401, loginPage('Die Anmeldung ist abgelaufen. Bitte erneut anmelden.'), H8); }
-        if (!totpCheck(u2, f.code)) { failTry(ip); if (++pe.n >= 5) PEND.delete(f.pt); return send(res, 401, pe.n >= 5 ? loginPage('Zu viele falsche Codes. Bitte erneut anmelden.') : codePage(f.pt, 'Der Code stimmt nicht. Bitte den aktuellen Code eingeben.'), H8); }
-        PEND.delete(f.pt); TRIES.delete(ip); audit(u2.name, 'anmeldung (2FA)', ip);
-        setCookie(req, res, newSession(u2), CFG.sessionDays * 86400);
+        const okc = pe.mc ? String(f.code || '').replace(/\s/g, '') === pe.mc : totpCheck(u2, f.code);
+        if (!okc) { failTry(ip); if (++pe.n >= 5) PEND.delete(f.pt); return send(res, 401, pe.n >= 5 ? loginPage('Zu viele falsche Codes. Bitte erneut anmelden.') : codePage(f.pt, 'Der Code stimmt nicht. Bitte den aktuellen Code eingeben.', pe.mc ? 'mail' : ''), H8); }
+        PEND.delete(f.pt); TRIES.delete(ip); audit(u2.name, pe.mc ? 'anmeldung (E-Mail-Code, außen)' : 'anmeldung (2FA' + (isInnen(ip) ? '' : ', außen') + ')', ip);
+        setCookie(req, res, newSession(u2, true), CFG.sessionDays * 86400);
         return send(res, 302, '', 'text/plain', { Location: u2.role === 'portal' ? '/portal' : '/' });
       }
       const l0 = String(f.login || '').trim().toLowerCase(), u = USERS.find(x => (x.login === l0 || (x.mail && x.mail === l0)) && !x.disabled);
       if (!u || !checkPw(u, f.pw || '')) { failTry(ip); audit(l0.slice(0, 60), 'anmeldung fehlgeschlagen', ip); return send(res, 401, loginPage('Anmeldename oder Passwort falsch.', f.login), H8); }
       if (u.totpOn) { const pt = rnd(24); PEND.set(pt, { uid: u.id, exp: Date.now() + 5 * 60e3, n: 0 }); return send(res, 200, codePage(pt), H8); }
-      TRIES.delete(ip); audit(u.name, 'anmeldung', ip);
+      if (aussenTf(u, ip)) {
+        /* Von außen ohne Authenticator-App: Code per E-Mail – oder gar nicht */
+        const to = u.mail || (addrOk(u.login) ? u.login : '');
+        if (!to || !mailCodeOk()) { audit(u.name, 'anmeldung von außen abgelehnt (keine zweite Stufe)', ip); return send(res, 401, loginPage('Von außerhalb des Büronetzes ist die Anmeldung nur mit zweiter Stufe möglich. Bitte im Büro unter „Benutzer“ die Authenticator-App einrichten' + (to ? '.' : ' oder vom Admin eine E-Mail-Adresse hinterlegen lassen.'), f.login), H8); }
+        const pt = rnd(24), mc = String(crypto.randomInt(0, 1000000)).padStart(6, '0'); PEND.set(pt, { uid: u.id, exp: Date.now() + 10 * 60e3, n: 0, mc });
+        try { await mcpCall('Gmail', 'send_message', { to: [to], subject: 'Anmeldecode ' + mc + ' – ' + CFG.name, body: 'Guten Tag,\n\nIhr Code für die Anmeldung von außerhalb des Büronetzes lautet: ' + mc + '\nEr gilt 10 Minuten. Wenn Sie sich nicht gerade anmelden, melden Sie das bitte Ihrem Admin.\n\n' + CFG.name }); }
+        catch (e) { log('Anmeldecode-Mail: ' + e.message); PEND.delete(pt); return send(res, 401, loginPage('Der Anmeldecode konnte nicht per E-Mail gesendet werden. Bitte im Büro anmelden oder den Admin fragen.', f.login), H8); }
+        audit(u.name, 'anmeldecode per e-mail', ip);
+        return send(res, 200, codePage(pt, '', 'mail'), H8);
+      }
+      TRIES.delete(ip); audit(u.name, 'anmeldung' + (isInnen(ip) ? '' : ' (außen, totpAussen aus)'), ip);
       setCookie(req, res, newSession(u), CFG.sessionDays * 86400);
       return send(res, 302, '', 'text/plain', { Location: u.role === 'portal' ? '/portal' : '/' });
     }
@@ -1270,6 +1296,11 @@ async function handle(req, res) {
     return send(res, 302, '', 'text/plain', { Location: USERS.length ? '/login' : '/setup' });
   }
   if (M !== 'GET' && M !== 'HEAD' && p.startsWith('/api/') && !apiOk(req)) return fail(res, 403, 'csrf', 'Anfrage ohne Kennung abgelehnt.');
+  /* Sitzung ohne zweite Stufe (im Büro angemeldet) darf von außen nicht weiterarbeiten: neu anmelden, dann wird der Code abgefragt */
+  if (aussenTf(u, ipOf(req)) && !(req.hvSess && req.hvSess.tf)) {
+    if (p.startsWith('/api/')) return fail(res, 401, 'unauthenticated', 'Zugriff von außerhalb des Büronetzes: Bitte neu anmelden, dann wird die zweite Stufe abgefragt.');
+    return send(res, 302, '', 'text/plain', { Location: '/login?aussen=1' });
+  }
 
   /* Mieter und Eigentümer: nur das Portal, nie die Verwaltungsdaten */
   if (u.role === 'portal') {
@@ -1365,7 +1396,7 @@ async function handle(req, res) {
   /* ab hier: Programmschnittstelle */
   const admin = u.role === 'admin';
 
-  if (p === '/api/me') return json(res, 200, { id: u.id, name: u.name, role: u.role, isOwner: admin, canEdit: admin, canWrite: u.role !== 'lesen', totpOn: !!u.totpOn });
+  if (p === '/api/me') return json(res, 200, { id: u.id, name: u.name, role: u.role, isOwner: admin, canEdit: admin, canWrite: u.role !== 'lesen', totpOn: !!u.totpOn, innen: isInnen(ipOf(req)), aussenTf: !!CFG.totpAussen, mailCode: mailCodeOk() && !!(u.mail || addrOk(u.login)) });
   /* Web Push: Schlüssel holen, Gerät anmelden oder abmelden */
   if (p === '/api/push/key') return json(res, 200, { key: SECRET.vapid ? SECRET.vapid.pub : '', n: PUSH.filter(s => s.uid === u.id).length });
   if (p === '/api/push/subscribe' && M === 'POST') {

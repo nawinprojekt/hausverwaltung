@@ -47,6 +47,8 @@
   "inbox_beispiel_outlook_microsoft365": { "type": "graph", "mailbox": "eingang@example.de", "everyMin": 5 },
 
   "totpAdmin": true,
+  "totpAussen": true,
+  "innenNetze": ["203.0.113.0/24"],
   "filesBackupDir": "/mnt/storagebox/hausverwaltung",
   "bankDir": "",
   "fintsProduct": "",
