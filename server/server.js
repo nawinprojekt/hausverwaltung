@@ -940,6 +940,7 @@ async function load(){const d=await api('GET','/api/portal/daten');$('t').textCo
  h+='<p class="mu">Ihre Hausverwaltung: '+E(d.verwaltung.name)+(d.verwaltung.mail?' · <a href="mailto:'+E(d.verwaltung.mail)+'">'+E(d.verwaltung.mail)+'</a>':'')+(d.verwaltung.tel?' · '+E(d.verwaltung.tel):'')+'</p>';
  h+='<h3>Meine Anliegen</h3>'+(d.anliegen.length?'<table>'+d.anliegen.map(a=>'<tr><td>'+E(dd(a.datum))+'</td><td>'+E(a.titel)+'</td><td><b>'+E(a.st=='Offen'?'eingegangen':a.st=='In Arbeit'?'in Bearbeitung':a.st=='Erledigt'?'erledigt':a.st)+'</b></td></tr>').join('')+'</table>':'<p class="mu">Keine Anliegen.</p>');
  if(d.verbrauch.length){const l=d.verbrauch.slice().reverse(),mx=Math.max(1,...l.map(v=>+v.heiz||0));h+='<h3>Mein Verbrauch</h3><table><tr><th>Monat</th><th>Heizung (kWh)</th><th></th><th>Warmwasser (m³)</th><th>Kaltwasser (m³)</th></tr>'+l.map(v=>'<tr><td>'+E(mn(v.monat))+'</td><td>'+nf(v.heiz)+'</td><td style="width:30%"><div style="background:#2f5bd3;height:8px;border-radius:4px;width:'+Math.round((+v.heiz||0)/mx*100)+'%"></div></td><td>'+nf(v.ww)+'</td><td>'+nf(v.kw)+'</td></tr>').join('')+'</table>'}
+ if(d.versammlungen&&d.versammlungen.length){h+='<h3>Eigentümerversammlung</h3>'+d.versammlungen.map(v=>'<div style="border:1px solid #eceff3;border-radius:8px;padding:8px 12px;margin:6px 0"><b>'+E(dd(v.datum))+(v.zeit?', '+E(v.zeit)+' Uhr':'')+'</b> <span class="mu">'+E(v.form=='Online'?'virtuelle Versammlung':'hybride Versammlung – vor Ort: '+(v.ort||'siehe Einladung'))+'</span>'+(v.tops.length?'<br><span class="mu">Tagesordnung:</span><ol style="margin:4px 0 4px 20px">'+v.tops.map(t=>'<li>'+E(t)+'</li>').join('')+'</ol>':'')+(v.link?'<a class="s" href="'+E(v.link)+'" target="_blank" rel="noopener">Zur Videokonferenz</a> ':'<span class="mu">Der Zugangslink folgt mit der Einladung. </span>')+(v.hin?'<span class="mu">'+E(v.hin)+'</span>':'')+'<br>'+(v.meine?'<span class="ok">Ihre Rückmeldung: '+(v.meine=='ja'?'Ich nehme online teil':'Ich nehme nicht online teil')+'</span><br>':'')+'<button class="s" onclick="teil(\\''+E(v.id)+'\\',\\'ja\\')">Ich nehme online teil</button><button class="s" onclick="teil(\\''+E(v.id)+'\\',\\'nein\\')">Nicht online</button> <span id="tr_'+E(v.id)+'"></span><br><span class="mu">Abstimmungen während der Versammlung erscheinen unten unter „Abstimmungen“ – Seite neu laden.</span></div>').join('')}
  if(d.abstimmungen&&d.abstimmungen.length){h+='<h3>Abstimmungen</h3>'+d.abstimmungen.map(a=>'<div style="border:1px solid #eceff3;border-radius:8px;padding:8px 12px;margin:6px 0"><b>'+E(a.titel)+'</b> <span class="mu">'+E(a.art)+' · bis '+E(dd(a.bis))+'</span>'+(a.text?'<br>'+E(a.text).replace(/\\n/g,'<br>'):'')+'<br>'+(a.meine?'<span class="ok">Ihre Stimme: '+E({ja:'Ja',nein:'Nein',enth:'Enthaltung'}[a.meine]||a.meine)+'</span> <span class="mu">(bis zum Ende änderbar)</span><br>':'')+'<button class="s" onclick="vote(\\''+E(a.id)+'\\',\\'ja\\')">Ja</button><button class="s" onclick="vote(\\''+E(a.id)+'\\',\\'nein\\')">Nein</button><button class="s" onclick="vote(\\''+E(a.id)+'\\',\\'enth\\')">Enthaltung</button> <span id="vr_'+E(a.id)+'"></span></div>').join('')}
  if(d.zaehler&&d.zaehler.length){h+='<h3>Zählerstand melden</h3><p class="mu">Bitte den aktuellen Stand ohne Nachkommastellen eingeben, gern mit Foto. Die Verwaltung prüft den Wert.</p><table><tr><th>Zähler</th><th>letzter Stand</th><th>neuer Stand</th><th></th></tr>'+d.zaehler.map((z,i)=>'<tr><td>'+E(z.nr)+(z.art?'<br><span class="mu">'+E(z.art)+(z.standort?' · '+E(z.standort):'')+'</span>':'')+'</td><td>'+E(z.stand)+'<br><span class="mu">'+E(dd(z.datum))+'</span></td><td><input id="zs_'+i+'" inputmode="decimal" style="width:110px"></td><td><input id="zf_'+i+'" type="file" accept="image/*" capture="environment" style="width:150px"><button class="s" onclick="zs('+i+',\\''+E(z.nr)+'\\')">Senden</button><span id="zr_'+i+'"></span></td></tr>').join('')+'</table>'}
  h+='<h3>Schwarzes Brett</h3>'+(d.brett.map(b=>'<div style="border:1px solid #eceff3;border-radius:8px;padding:8px 12px;margin:6px 0"><b>'+(b.pin?'📌 ':'')+E(b.titel)+'</b><br>'+E(b.text).replace(/\\n/g,'<br>')+'<br><span class="mu">'+E(dd(b.datum))+'</span></div>').join('')||'<p class="mu">Keine Aushänge.</p>');
@@ -950,6 +951,7 @@ async function send(){const t=$('mt').value.trim();if(!t){$('mr').textContent='B
 async function pw(){try{await api('POST','/api/password',{old:$('o').value,pw:$('n').value});$('pr').textContent='✓ geändert';$('o').value=$('n').value=''}catch(e){$('pr').textContent=e.message}}
 async function zs(i,nr){const v=$('zs_'+i).value.trim().replace(',','.'),r=$('zr_'+i);if(!/^\\d+(\\.\\d+)?$/.test(v)){r.textContent='Bitte eine Zahl eingeben.';return}try{let foto='';const f=$('zf_'+i).files[0];if(f){r.textContent='Foto lädt …';foto=await up(f)}await api('POST','/api/portal/zaehler',{nr,stand:v,foto});r.textContent='✓ gemeldet';$('zs_'+i).value='';$('zf_'+i).value=''}catch(e){r.textContent=e.message}}
 async function vote(aid,v){const r=$('vr_'+aid);try{await api('POST','/api/portal/stimme',{aid,v});r.textContent='✓ Stimme übermittelt';setTimeout(load,6000)}catch(e){r.textContent=e.message}}
+async function teil(eid,v){const r=$('tr_'+eid);try{await api('POST','/api/portal/teilnahme',{eid,v});r.textContent='✓ Rückmeldung übermittelt';setTimeout(load,6000)}catch(e){r.textContent=e.message}}
 load().catch(e=>{$('c').innerHTML='<p class="w">'+E(e.message)+'</p>'});
 </script>`);
 }
@@ -1302,6 +1304,20 @@ async function handle(req, res) {
       inboxAdd([{ id: 'z' + rnd(10), quelle: 'portal', typ: 'zaehler', datum: today(), zid: z.id, von: u.mail || u.login, nr, stand, foto }]);
       audit(u.name, 'portal-zaehler', nr + ' ' + stand);
       scheduleInbox(5000);
+      return json(res, 200, { ok: true });
+    }
+    /* Anmeldung zur Online-Teilnahme an einer hybriden oder virtuellen Versammlung (§ 23 WEG) */
+    if (p === '/api/portal/teilnahme' && M === 'POST') {
+      const j = await bodyJson(req, 4096), eid = String(j.eid || '').slice(0, 40), v = String(j.v || '');
+      if (!eid || !['ja', 'nein'].includes(v)) return fail(res, 400, 'invalid_argument', 'Ungültige Angabe.');
+      const D = Core.docsToD(store), z = (D.zugaenge || []).find(x => x && x.id === u.zid);
+      if (!z) return fail(res, 404, 'not_found', 'Ihr Zugang wurde von der Hausverwaltung beendet.');
+      if (z.rolle !== 'Eigentümer') return fail(res, 403, 'forbidden', 'Anmelden können nur Eigentümer.');
+      const e = (D.etv || []).find(x => x && x.id === eid && x.obj === z.obj && (x.form === 'Hybrid' || x.form === 'Online') && x.st !== 'durchgeführt');
+      if (!e) return fail(res, 404, 'not_found', 'Diese Versammlung ist nicht mehr offen.');
+      inboxAdd([{ id: 't' + rnd(10), quelle: 'system', typ: 'teilnahme', eid, zid: z.id, v, datum: today() }]);
+      audit(u.name, 'portal-teilnahme', e.obj + ' ' + e.datum + ': ' + v);
+      scheduleInbox(3000);
       return json(res, 200, { ok: true });
     }
     /* Stimme zu einer Abstimmung (Umlaufbeschluss / Online-Abstimmung) */

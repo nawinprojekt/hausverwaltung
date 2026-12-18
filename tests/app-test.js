@@ -665,6 +665,53 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ev(`D.me='';D.fest=[];D.vdok=[];S.gobdChk=null;D.buchungen=L('buchungen').filter(b=>!/^gbB/.test(b.id)&&b.storno!='gbB1');D.rechnungen=L('rechnungen').filter(r=>r.id!='gbR1')`);
     ok(ev('L("buchungen").some(b=>b.storno=="gbB1")') === false && ev('festBis("Haus A")') === '', 'Aufräumen');
   }
+  /* 25. Virtuelle und hybride Eigentümerversammlung (§ 23 WEG) */
+  {
+    ev(`D.me='Admin';L('etv').push({id:'et6',obj:'WEG B',datum:plus(10),typ:'ordentlich',ort:'Saal',form:'Hybrid',st:'eingeladen'});L('tops').push({id:'tp6',text:'Dachsanierung beauftragen',etv:lab(L('etv').find(e=>e.id=='et6')),inv:1})`.replace('plus(10)', JSON.stringify(plus(10))));
+    let b = ev('evBasis(L("etv").find(e=>e.id=="et6"))');
+    ok(b && b.ok === false && /§ 23 Abs. 1 Satz 2/.test(b.why[0]), 'Hybrid ohne Beschluss: Warnung mit § 23 Abs. 1 Satz 2 WEG', b && b.why);
+    ev(`L('beschl').push({id:'bs6',obj:'WEG B',top:'TOP 4',datum:${JSON.stringify(plus(-200))},text:'Die Eigentümer dürfen an Versammlungen online per Videokonferenz teilnehmen.',erg:'angenommen'})`);
+    b = ev('evBasis(L("etv").find(e=>e.id=="et6"))');
+    ok(b && b.ok === true && b.b.id === 'bs6', 'Beschluss über Online-Teilnahme wird als Grundlage erkannt');
+    ev('L("etv").find(e=>e.id=="et6").form="Online"'); b = ev('evBasis(L("etv").find(e=>e.id=="et6"))');
+    ok(b && b.ok === false && /§ 23 Abs. 1a/.test(b.why[0] || '') === false && b.why.some(w => /§ 48 Abs. 6/.test(w)), 'Rein virtuell: Beschluss gilt, aber Hinweis auf jährliche Präsenzversammlung bis 2028', b && b.why);
+    ev('L("etv").find(e=>e.id=="et6").form="Hybrid";S.ev="et6"');
+    const vv = ev('evView()');
+    ok(/Online-Teilnahme \(Hybrid, § 23 WEG\)/.test(vv) && /Grundlage: Beschluss vom/.test(vv) && /Anna Eigner/.test(vv) && /<option value="o"[^>]*>online/.test(vv) && vv.indexOf('Online-Teilnahme (Hybrid') < vv.indexOf('2 · Anwesenheit'), 'Versammlungsansicht zeigt Online-Karte vor der Anwesenheit mit Option „online“');
+    ev(`eingang([{id:'tn1',quelle:'system',typ:'teilnahme',eid:'et6',zid:'z1',v:'ja'},{id:'tn2',quelle:'system',typ:'teilnahme',eid:'et6',zid:'z2',v:'nein'}])`);
+    ok(ev('L("etv").find(e=>e.id=="et6").online.z1.v') === 'ja' && ev('L("etv").find(e=>e.id=="et6").online.z2.v') === 'nein' && ev('L("posteingang").filter(p=>/Online-Teilnahme/.test(p.betr)).length') >= 1, 'Teilnahme-Meldungen aus dem Portal werden vermerkt');
+    ev('evOnAnw("et6")');
+    ok(ev('L("etv").find(e=>e.id=="et6").anw["zz1"].da') === 'o' && ev('L("etv").find(e=>e.id=="et6").anw["zz2"]') === undefined && ev('evStat(L("etv").find(e=>e.id=="et6")).da') === 1, 'Angemeldete werden als online anwesend gezählt (eine von zwei Einheiten)');
+    const a = ev('evAbStart("et6",1,"Dach sanieren für 80.000 €")');
+    ok(a && a.st === 'offen' && a.etv === 'et6' && a.top === 1 && /^TOP 1: Dachsanierung/.test(a.titel) && a.bis === plus(10) && ev('evAbStart("et6",1,"x")') === null, 'Online-Abstimmung je TOP startet, läuft bis zum Versammlungstag, nur eine gleichzeitig', a);
+    ev(`eingang([{id:'st1',quelle:'system',typ:'stimme',aid:'${a.id}',zid:'z1',v:'ja'},{id:'st2',quelle:'system',typ:'stimme',aid:'${a.id}',zid:'z2',v:'nein'}])`);
+    let r = ev(`abErg(L('abstimm').find(x=>x.id=='${a.id}'))`);
+    ok(r.ja === 1 && r.nein === 1 && r.abg === 2, 'Portal-Stimmen laufen in die Versammlungs-Abstimmung', r);
+    ev(`evAbEnde('${a.id}')`);
+    ok(ev(`L('abstimm').find(x=>x.id=='${a.id}').st`) === 'beendet' && ev('L("beschl").filter(b=>b.obj=="WEG B").length') === 1, 'Beenden schließt die Online-Abstimmung ohne eigenen Eintrag in der Beschluss-Sammlung');
+    /* Formularfelder und Dialog-Anhang nachbilden: das Stub-Dokument hält keine Werte */
+    ev(`window._F={};['evb_ja','evb_nein','evb_enth','evb_erg','evb_msg','evb_text','enl'].forEach(k=>_F[k]={value:'',dataset:{},textContent:''});_F.evb_top={value:'1'};_F.evb_verk={checked:true};globalThis._doc=document;document=new Proxy({},{get:(t,k)=>k=="getElementById"?(id=>_F[id]||_doc.getElementById(id)):_doc[k]});window._mo='';window._ma=moAppend;moAppend=h=>{_mo+=h}`);
+    ev('evBe("et6","")');
+    ok(/Online-Stimmen aus dem Portal/.test(ev('_mo')) && /1 Ja · 1 Nein/.test(ev('_mo')), 'Beschluss-Dialog zeigt die Online-Stimmen', ev('_mo').slice(0, 200));
+    ev(`$('evb_ja').value='3';$('evb_nein').value='0';evBeOnl('${a.id}');`);
+    ok(ev('$("evb_ja").value') === '4' && ev('$("evb_nein").value') === '1' && ev('$("evb_erg").value') === 'angenommen', 'Übernehmen addiert Online-Stimmen zu den Saalstimmen und schlägt das Ergebnis vor', [ev('$("evb_ja").value'), ev('$("evb_nein").value')]);
+    ev(`$('evb_text').value='Dach sanieren für 80.000 €';evBeOk('et6','')`);
+    const ns = ev('evNsText(L("etv").find(e=>e.id=="et6"),null)');
+    ok(/hybride Versammlung mit Online-Teilnahme \(§ 23 Abs. 1 Satz 2 WEG\), Grundlage: Beschluss vom/.test(ns) && /Online teilgenommen: 1 Einheiten/.test(ns) && /Online-Stimmen wurden über das Eigentümerportal/.test(ns) && /Ja 4 · Nein 1/.test(ns), 'Niederschrift nennt Form, Grundlage, Online-Teilnahme und das Gesamtergebnis', ns.split('\n').filter(l => /Form der|Online|Abstimmung:/.test(l)));
+    ev(`L('etv').find(e=>e.id=='et6').vlink='https://meet.example.org/weg-b';L('etv').find(e=>e.id=='et6').vhin='Kennwort 1234';inv('et6')`);
+    ok(/Zugangsdaten zur Online-Teilnahme einfügen/.test(ev('_mo')), 'Einladung bietet die Zugangsdaten an', ev('_mo').slice(-200));
+    ev("_F.enl.value='Sehr geehrte Damen und Herren,\\n\\nhiermit lade ich ein.\\n\\nMit freundlichen Grüßen\\nVerwaltung'");
+    ev('evLinkIns("et6")');
+    ok(/https:\/\/meet\.example\.org\/weg-b – Kennwort 1234/.test(ev('$("enl").value')), 'Zugangsdaten stehen in der Einladung', ev('$("enl").value').slice(-300));
+    ev("document=_doc;moAppend=_ma;_mo=''");
+    /* Portaldaten des Servers: Versammlung, Link und Tagesordnung für den Eigentümer */
+    const Dsrv = ev('JSON.stringify({zugaenge:L("zugaenge"),objekte:L("objekte"),etv:L("etv"),tops:L("tops"),abstimm:L("abstimm"),unterlagen:[],brett:[],tickets:[],zaehler:[],verbrauch:[]})');
+    const pd = Core.portalData(JSON.parse(Dsrv), 'z1');
+    ok(pd && pd.versammlungen && pd.versammlungen.length === 1 && pd.versammlungen[0].id === 'et6' && pd.versammlungen[0].link === 'https://meet.example.org/weg-b' && pd.versammlungen[0].tops[0] === 'Dachsanierung beauftragen' && pd.versammlungen[0].meine === 'ja' && pd.versammlungen[0].form === 'Hybrid', 'Server-Portaldaten enthalten die Online-Versammlung mit Link, Tagesordnung und eigener Anmeldung', pd && pd.versammlungen);
+    ok(Core.portalData(JSON.parse(Dsrv), 'z3').versammlungen.length === 0, 'Mieter sehen keine Eigentümerversammlung');
+    ev(`document.getElementById('mo').innerHTML='';S.ev=null;D.me='';D.etv=L('etv').filter(e=>e.id!='et6');D.tops=L('tops').filter(t=>t.id!='tp6');D.beschl=L('beschl').filter(b=>b.id!='bs6');D.abstimm=L('abstimm').filter(a=>a.etv!='et6');D.posteingang=L('posteingang').filter(p=>!/Online-Teilnahme|Stimme: TOP 1/.test(p.betr||''))`);
+    ok(ev('L("etv").length') === 1 && ev('L("abstimm").filter(a=>a.etv).length') === 0, 'Aufräumen');
+  }
   ok(errors.length === 0, 'Keine Fehler in der Konsole', errors.slice(0, 5));
   timers.forEach(h => clearTimeout(h));
   done();

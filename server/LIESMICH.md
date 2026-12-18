@@ -203,6 +203,7 @@ Mieter und Eigentümer bekommen einen eigenen, stark eingeschränkten Zugang unt
 - die für sie freigegebenen Unterlagen
 - die Zähler ihrer Wohnung mit dem letzten Stand – neue Stände melden sie direkt dort, gern mit Foto. Die Software prüft die Plausibilität (nicht kleiner als zuletzt, kein Verbrauchssprung, Zähler bekannt) und übernimmt den Wert; bei Zweifeln entsteht ein Prüf-Ticket.
 - Eigentümer zusätzlich die offenen Abstimmungen ihrer WEG (Umlaufbeschluss, Abstimmung in Textform, Online-Abstimmung zur Versammlung) und stimmen mit Ja, Nein oder Enthaltung ab. Die Verwaltung legt Abstimmungen unter ETV › Abstimmungen an, sieht dort das Ergebnis nach Köpfen und Miteigentumsanteilen und überträgt den Beschluss in die Beschluss-Sammlung.
+- Eigentümer außerdem die nächste hybride oder virtuelle Eigentümerversammlung ihrer WEG (§ 23 WEG): Termin, Tagesordnung, Link zur Videokonferenz und Zugangshinweis. Sie melden dort, ob sie online teilnehmen; die Verwaltung sieht die Rückmeldung in der Versammlung und trägt sie als „online anwesend“ ein. Während der Versammlung stimmen sie je Tagesordnungspunkt im Portal ab, die Verwaltung übernimmt die Online-Stimmen in den Beschluss.
 
 Sie können Schäden mit Fotos oder Video melden. Daraus entsteht in der Software sofort ein Ticket beim richtigen Objekt. Auf die Verwaltungsdaten haben sie keinen Zugriff.
 
