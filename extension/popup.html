@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><title>Hausverwaltung mit Wissen</title>
+<style>
+body{font:13px/1.45 system-ui,Segoe UI,Arial,sans-serif;margin:0;width:420px;color:#1b2430;background:#f6f8fb}
+header{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#1f5fbf;color:#fff}header b{font-size:14px}header span{opacity:.85;font-size:12px}
+nav{display:flex;border-bottom:1px solid #d9e0ea;background:#fff}nav button{flex:1;border:0;background:none;padding:8px 4px;font:inherit;cursor:pointer;color:#4a5668;border-bottom:2px solid transparent}nav button.on{color:#1f5fbf;border-color:#1f5fbf;font-weight:600}
+section{display:none;padding:10px 12px}section.on{display:block}
+label{display:block;margin:6px 0 2px;color:#4a5668;font-size:12px}input,select,textarea{width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #c9d2df;border-radius:6px;font:inherit;background:#fff}
+button.b{padding:7px 12px;border:1px solid #1f5fbf;border-radius:6px;background:#1f5fbf;color:#fff;font:inherit;cursor:pointer;margin:6px 6px 0 0}button.b.s{background:#fff;color:#1f5fbf}button.b:disabled{opacity:.5;cursor:default}
+.mu{color:#6b7787;font-size:12px}.w{color:#b23a2f}.ok{color:#2f8f46}.box{background:#fff;border:1px solid #d9e0ea;border-radius:8px;padding:8px 10px;margin:8px 0}
+table{width:100%;border-collapse:collapse;font-size:12px}td{padding:3px 2px;vertical-align:middle;border-bottom:1px solid #eef1f5}td:first-child{width:38%;color:#4a5668}
+.tag{display:inline-block;padding:1px 6px;border-radius:10px;font-size:11px;background:#e8eef9;color:#1f5fbf}.tag.g{background:#e3f3e7;color:#2f8f46}.tag.r{background:#fbe5e2;color:#b23a2f}
+</style></head><body>
+<header><b>Hausverwaltung mit Wissen</b><span id="hd">…</span></header>
+<nav><button data-s="fill" class="on">Einfüllen</button><button data-s="map">Zuordnung</button><button data-s="setup">Einrichten</button><button data-s="srv">Server</button></nav>
+<section id="fill" class="on">
+ <div id="f_port" class="mu"></div>
+ <label>Exposé vom Server</label><select id="f_ex"></select>
+ <div><button class="b" id="f_go">Formular ausfüllen</button><button class="b s" id="f_force">Auch gefüllte Felder überschreiben</button></div>
+ <div id="f_res" class="box" style="display:none"></div>
+ <div class="box"><b>Nach dem Veröffentlichen auf dem Portal</b><p class="mu" style="margin:4px 0">Du klickst selbst auf „Veröffentlichen“ des Portals. Danach meldest du hier Inserats-Nr. und Link zurück – damit „Überall deaktivieren“ und die Anfragenzuordnung in der Software funktionieren.</p>
+ <label>Inserats-Nr.</label><input id="f_pid"><label>Link zum Inserat</label><input id="f_url">
+ <button class="b" id="f_on">Als veröffentlicht melden</button><button class="b s" id="f_off">Als deaktiviert melden</button><div id="f_st" class="mu"></div></div>
+</section>
+<section id="map">
+ <div id="m_info" class="mu"></div>
+ <div><button class="b s" id="m_scan">Felder der Seite erfassen</button><button class="b s" id="m_heur">Vorschlag</button><button class="b s" id="m_ki">KI-Vorschlag</button></div>
+ <div id="m_chk" class="mu"></div>
+ <table id="m_tbl"></table>
+ <label>Grund der Änderung</label><input id="m_grund" placeholder="z. B. Portal hat das Formular umgebaut">
+ <button class="b" id="m_save">Zuordnung speichern (neue Version)</button><div id="m_st" class="mu"></div>
+</section>
+<section id="setup">
+ <p class="mu">Bist du beim Portal angemeldet und auf der Seite mit den Zugangsdaten für die Anbindung (ImmoScout24: Entwicklerportal, Immowelt: FTP-Zugang im Kundenbereich, Kleinanzeigen: Partner-Zugang), liest die Erweiterung die Werte ab und legt den Zugang auf dem Server an – verschlüsselt, ohne Abtippen. Nur Admins.</p>
+ <div><button class="b s" id="s_scan">Felder der Seite erfassen</button></div>
+ <table id="s_tbl"></table>
+ <label>Bezeichnung des Zugangs</label><input id="s_name" placeholder="z. B. ImmoScout24 Musterverwaltung">
+ <button class="b" id="s_go">Werte ablesen und Zugang anlegen</button><div id="s_st" class="mu"></div>
+</section>
+<section id="srv">
+ <label>Adresse des Servers der Verwaltung</label><input id="r_url" placeholder="https://hv.beispiel.de">
+ <label>Erweiterungsschlüssel (Benutzer und Server › Browser-Erweiterung)</label><input id="r_key" type="password">
+ <button class="b" id="r_save">Speichern und prüfen</button><div id="r_st" class="mu"></div>
+ <p class="mu">Der Schlüssel gehört zu deinem Benutzerkonto und bleibt in dieser Erweiterung. Passwörter der Portale hält die Erweiterung nie; beim Einrichten gehen die Werte direkt verschlüsselt auf den Server.</p>
+</section>
+<script src="felder.js"></script><script src="popup.js"></script>
+</body></html>

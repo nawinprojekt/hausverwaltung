@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Hausverwaltung mit Wissen – Portale",
+  "version": "1.0.0",
+  "description": "Ausfüllhilfe für Immobilienportale: holt Exposés vom Server der Verwaltung, füllt das Inseratsformular aus, meldet Inserate zurück und richtet Portalzugänge ein. Hält keine Passwörter.",
+  "default_locale": "de",
+  "permissions": ["storage", "activeTab", "scripting"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "host_permissions": ["https://*.immobilienscout24.de/*", "https://*.immowelt.de/*", "https://*.kleinanzeigen.de/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html", "default_title": "Hausverwaltung mit Wissen" },
+  "content_scripts": [{ "matches": ["https://*.immobilienscout24.de/*", "https://*.immowelt.de/*", "https://*.kleinanzeigen.de/*"], "js": ["felder.js", "content.js"], "run_at": "document_idle" }],
+  "icons": { "128": "icon.png" }
+}

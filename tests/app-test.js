@@ -712,6 +712,20 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ev(`document.getElementById('mo').innerHTML='';S.ev=null;D.me='';D.etv=L('etv').filter(e=>e.id!='et6');D.tops=L('tops').filter(t=>t.id!='tp6');D.beschl=L('beschl').filter(b=>b.id!='bs6');D.abstimm=L('abstimm').filter(a=>a.etv!='et6');D.posteingang=L('posteingang').filter(p=>!/Online-Teilnahme|Stimme: TOP 1/.test(p.betr||''))`);
     ok(ev('L("etv").length') === 1 && ev('L("abstimm").filter(a=>a.etv).length') === 0, 'Aufräumen');
   }
+  /* 26. Browser-Erweiterung: Statusmeldung aus der Ausfüllhilfe */
+  {
+    ev(`L('expose').push({id:'ex26',titel:'2-Zimmer-Wohnung',obj:'Haus A',einh:'W2',typ:'Miete',oart:'Wohnung',preis:'600',pt:{}})`);
+    ev(`eingang([{id:'xs1',quelle:'system',typ:'extstatus',exid:'ex26',portal:'iw',st:'online',pid:'2abcd3ef',url:'https://www.immowelt.de/expose/2abcd3ef',wer:'Anna Test'}])`);
+    const pt = ev('L("expose").find(x=>x.id=="ex26").pt.iw');
+    ok(pt && pt.st === 'online' && pt.pid === '2abcd3ef' && /immowelt/.test(pt.url) && pt.seit === today && pt.via === 'Erweiterung', 'Meldung „veröffentlicht“ setzt das Portal am Exposé auf online mit Nr., Link und Datum', pt);
+    ok(ev('L("posteingang").some(p=>/Immowelt: 2-Zimmer-Wohnung veröffentlicht \\(Nr\\. 2abcd3ef\\)/.test(p.betr))'), 'Posteingang vermerkt die Meldung');
+    ev(`eingang([{id:'xs2',quelle:'system',typ:'extstatus',exid:'ex26',portal:'iw',st:'deaktiviert',wer:'Anna Test'},{id:'xs3',quelle:'system',typ:'extstatus',exid:'fehlt',portal:'iw',st:'online'},{id:'xs4',quelle:'system',typ:'extstatus',exid:'ex26',portal:'xx',st:'online'}])`);
+    const pt2 = ev('L("expose").find(x=>x.id=="ex26").pt');
+    ok(pt2.iw.st === 'deaktiviert' && pt2.iw.seit === '' && !pt2.xx, 'Meldung „deaktiviert“ wirkt; unbekanntes Exposé oder Portal wird ignoriert', pt2);
+    ok(/Browser-Erweiterung/.test(ev('SCH.Vermarktung')) && typeof ev('ptExtHint') === 'function' && /Ohne Portalvertrag/.test(ev('ptExtHint()')), 'Hilfetext und Hinweis am Exposé vorhanden');
+    ev(`D.expose=L('expose').filter(x=>x.id!='ex26');D.posteingang=L('posteingang').filter(p=>!/Immowelt: 2-Zimmer/.test(p.betr||''))`);
+    ok(ev('L("expose").some(x=>x.id=="ex26")') === false, 'Aufräumen');
+  }
   ok(errors.length === 0, 'Keine Fehler in der Konsole', errors.slice(0, 5));
   timers.forEach(h => clearTimeout(h));
   done();

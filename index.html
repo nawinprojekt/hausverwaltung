@@ -9153,6 +9153,16 @@ WT.push({c:'Aktuell',t:'Virtuelle und hybride Eigentümerversammlung',r:'§ 23 A
  'Stimmen zählen nach Köpfen, soweit die Gemeinschaftsordnung nichts anderes bestimmt (§ 25 Abs. 2 WEG). Die Software zählt Online-Stimmen je Eigentümer; Saalstimmen zählst du dazu und trägst das Ergebnis im Beschluss ein.',
  'Die Niederschrift nennt die Form der Versammlung und die Beschlussgrundlage; Online-Teilnehmer gelten als anwesend. Die Einwilligung zur Mitschrift holst du von ihnen vorher in Textform ein.']});
 /* ===================== ENDE VIRTUELLE ETV ===================== */
+/* ===================== BROWSER-ERWEITERUNG (E2b): Rückmeldung aus der Ausfüllhilfe =====================
+   Die Erweiterung (Ordner extension/) füllt Inseratsformulare der Portale aus und meldet Inserats-Nr. und Link an den Server;
+   der Posteingang bringt die Meldung hierher, das Exposé führt das Portal danach wie bei der Server-Anbindung. */
+function ptExtStatus(it){const r=L('expose').find(x=>x.id==it.exid);if(!r||!PORT.some(p=>p.k==it.portal)||!['online','deaktiviert'].includes(it.st))return;const erg={};erg[it.portal]={ok:1,st:it.st,pid:it.pid||'',url:it.url||''};ptApply(r,erg,it.st=='deaktiviert'?'offline':'online',[it.portal]);const s=r.pt[it.portal];if(s)s.via='Erweiterung';
+ L('posteingang').push({id:it.id||uid(),quelle:'system',datum:td(),von:'',name:it.wer||'Browser-Erweiterung',betr:(PORT.find(p=>p.k==it.portal)||{n:it.portal}).n+': '+(r.titel||'Exposé')+' '+(it.st=='deaktiviert'?'deaktiviert':'veröffentlicht')+(it.pid?' (Nr. '+it.pid+')':''),text:it.url||'',att:[],zu:['Status am Exposé gesetzt'],erl:td()})}
+{const _ein=eingang;eingang=function(items){const rest=[],done=[];(items||[]).forEach(it=>{if(it&&it.quelle=='system'&&it.typ=='extstatus'){try{ptExtStatus(it)}catch(e){}done.push(it.id)}else rest.push(it)});const r=_ein(rest)||[];if(done.length)sv();return r.concat(done)}}
+function ptExtHint(){return `<div class="hint" style="white-space:normal"><b>Ohne Portalvertrag: Browser-Erweiterung.</b> Auf der Seite „Inserat anlegen“ des Portals füllt sie das Formular aus diesem Exposé aus; du prüfst und veröffentlichst selbst und meldest Inserats-Nr. und Link zurück – dann steht das Portal hier auf „online“ und „Überall deaktivieren“ kennt es. Einrichten: Serverseite „Benutzer und Server › Browser-Erweiterung“.</div>`}
+{const _pf=pfOpen;pfOpen=function(id){_pf.apply(this,arguments);const c=document.querySelector('#mo .card');if(!c||!ptSrv())return;const p=c.querySelectorAll('p'),l=p[p.length-1];if(l)l.insertAdjacentHTML('beforebegin',ptExtHint())}}
+SCH.Vermarktung=(SCH.Vermarktung||'')+' Browser-Erweiterung: füllt Inserate auf ImmoScout24, Immowelt und Kleinanzeigen ohne Portalvertrag aus und meldet sie zurück.';
+/* ===================== ENDE BROWSER-ERWEITERUNG ===================== */
 if(!D.seed1){D.seed1=1;L('objekte').push({id:uid(),name:'Musterstraße 1',art:'WEG',eig:'WEG Musterstraße 1'});['Max Mustermann','Max Musterfrau'].forEach(n=>L('zugaenge').push({id:uid(),name:n,rolle:'Eigentümer',obj:'Musterstraße 1'}));sv()}
 R();
 </script>

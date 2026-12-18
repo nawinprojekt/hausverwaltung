@@ -318,6 +318,16 @@ Jeder Zugang hat einen Modus:
 
 Ohne eigenen Server bleibt der bisherige Weg: OpenImmo-Datei je Portal erzeugen und beim Portal hochladen; die eigene Website wird am Exposé geschaltet.
 
+## 16. Browser-Erweiterung: Inserate ohne Portalvertrag
+
+Nicht jede Verwaltung hat einen API- oder FTP-Vertrag mit den Portalen. Dafür gibt es im Ordner `extension` eine Erweiterung für Chrome und Edge (Manifest V3). Sie spricht mit diesem Server und hilft auf den Seiten von ImmoScout24, Immowelt und Kleinanzeigen:
+
+- **Einfüllen:** Auf „Inserat anlegen“ holt sie das Exposé vom Server und füllt das Formular in der angemeldeten Sitzung aus. Veröffentlichen klickt die Person selbst (die Portale verbieten automatisches Einstellen). Danach meldet sie Inserats-Nr. und Link zurück – das Exposé zeigt das Portal als online, „Überall deaktivieren“ und die Anfragenzuordnung kennen den Weg.
+- **Zuordnung mit Versionen:** Welches Formularfeld zu welchem Exposé-Feld gehört, liegt je Portal in `data/ext-zuordnung.json` (Version, Datum, wer, Grund, erfasste Felder). Ändert das Portal sein Formular, liefert der Server einen neuen Vorschlag: nach den Beschriftungen, oder mit KI, wenn in `config.json` unter `"ki": { "key": "…" }` ein Schlüssel steht (KI-Stufen). Die Erweiterung schickt dafür nur die Struktur der Seite, keine Inhalte. Nach Prüfung speichert die Person die Zuordnung als neue Version; alte bleiben erhalten.
+- **Einrichten:** Auf der Seite mit den Zugangsdaten des Portals liest die Erweiterung die Werte ab und legt den Zugang verschlüsselt an (Testmodus). Nur Admins.
+
+Anmeldung der Erweiterung: Unter `…/benutzer` › **Browser-Erweiterung** erzeugt jeder Mitarbeiter einen Erweiterungsschlüssel (einmal sichtbar, der Server speichert nur den Hash) und trägt ihn mit der Server-Adresse in der Erweiterung ein. Die Routen `/api/ext/…` sind für Aufrufe aus Erweiterungen per CORS freigegeben; alles Weitere steht in `extension/LIESMICH.md`.
+
 ## Befehle
 
 ```

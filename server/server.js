@@ -31,7 +31,7 @@ const DEF = {
   port: 8080, host: '127.0.0.1', dataDir: './data', appFile: '../index.html', name: 'Hausverwaltung',
   publicUrl: '', maxUploadMB: 500, nightly: '03:00', backupsKeep: 30, trustProxy: true, sessionDays: 14,
   mail: { type: 'aus' }, calendar: { graph: false }, inbox: { type: 'aus' }, totpAdmin: false, totpAussen: true, innenNetze: [], filesBackupDir: '', bankDir: '', fintsProduct: '', bankEveryHours: 6,
-  push: { subject: '' }, vpi: { user: '', pass: '' }, themeColor: '#1f5fbf'
+  push: { subject: '' }, vpi: { user: '', pass: '' }, themeColor: '#1f5fbf', ki: { key: '', model: 'claude-sonnet-5-5' }
 };
 let CFG = Object.assign({}, DEF);
 try { if (fs.existsSync(CFG_FILE)) CFG = Object.assign({}, DEF, JSON.parse(fs.readFileSync(CFG_FILE, 'utf8'))); }
@@ -257,6 +257,7 @@ function usersPage(u) {
 ${needTotp(u) ? '<p class="w"><b>Bitte zuerst die Zwei-Faktor-Anmeldung einrichten</b> – für Admins ist sie auf diesem Server Pflicht.</p>' : ''}
 <h3>Mein Passwort</h3><div><label>Bisheriges Passwort<input id="o" type="password"></label><label>Neues Passwort (mindestens 10 Zeichen)<input id="n" type="password"></label><button onclick="pw()">Ändern</button> <span id="pr"></span></div>
 <h3 style="margin-top:28px">Zwei-Faktor-Anmeldung</h3><div id="tf">…</div>
+<h3 style="margin-top:28px">Browser-Erweiterung</h3><div id="ek">…</div>
 ${adm ? `<h3 style="margin-top:28px">Benutzer</h3><div id="ul">…</div>
 <h4>Neuer Benutzer</h4><label>Name<input id="nn"></label><label>Anmeldename<input id="nl"></label><label>Rolle<select id="nr"><option value="mitarbeiter">Mitarbeiter (lesen und schreiben)</option><option value="lesen">Nur lesen</option><option value="admin">Admin (alles, auch Einstellungen)</option></select></label>
 <button onclick="add()">Anlegen</button> <span id="ar"></span><p class="mu">Das Startpasswort wird einmal angezeigt. Gib es persönlich weiter; die Person ändert es danach hier selbst.<br>In der Software ordnet der Admin neue Personen anschließend unter Einstellungen › Mitarbeiter und Zugänge zu.</p>
@@ -273,7 +274,10 @@ async function tf(){const m=await api('GET','/api/me');$('tf').innerHTML='<p cla
 async function tfStart(){const r=await api('POST','/api/totp/start');$('tf').innerHTML='<p>1. In der Authenticator-App „Konto hinzufügen“ und „Schlüssel manuell eingeben“ wählen, dann diesen Schlüssel eintragen:</p><p><code style="font-size:16px">'+E(r.secret.replace(/(.{4})/g,'$1 '))+'</code></p><p class="mu">Am Handy geht es auch direkt: <a href="'+E(r.uri)+'">in der App öffnen</a></p><label>2. Den angezeigten 6-stelligen Code eingeben<input id="tfc" inputmode="numeric"></label><button onclick="tfOk()">Bestätigen</button> <span id="tfr" class="w"></span>'}
 async function tfOk(){try{await api('POST','/api/totp/confirm',{code:$('tfc').value});tf()}catch(e){$('tfr').textContent=e.message}}
 async function tfOff(){try{await api('POST','/api/totp/off',{pw:$('tfp').value});tf()}catch(e){alert(e.message)}}
-tf();
+async function ek(){const m=await api('GET','/api/me');$('ek').innerHTML='<p>Die Erweiterung „Hausverwaltung mit Wissen – Portale“ (Ordner extension, in Chrome oder Edge als entpackte Erweiterung laden) füllt Inserate auf ImmoScout24, Immowelt und Kleinanzeigen aus und meldet sie zurück. Sie meldet sich mit einem Schlüssel an, der zu deinem Konto gehört.</p>'+(m.extKey?'<p class="ok">Schlüssel vorhanden (erzeugt '+E(m.extKeyAt)+').</p><button onclick="ekNew()">Neuen Schlüssel erzeugen</button> <button onclick="ekDel()">Schlüssel löschen</button>':'<button onclick="ekNew()">Schlüssel erzeugen</button>')+'<div id="ekr"></div>'}
+async function ekNew(){try{const r=await api('POST','/api/extkey');$('ekr').innerHTML='<p class="w">Diesen Schlüssel jetzt in die Erweiterung eintragen (Reiter „Server“) – er wird nur einmal angezeigt:</p><p><code style="font-size:15px">'+E(r.key)+'</code></p>'}catch(e){$('ekr').textContent=e.message}}
+async function ekDel(){try{await api('DELETE','/api/extkey');ek()}catch(e){alert(e.message)}}
+tf();ek();
 ${adm ? `async function load(){const l=await api('GET','/api/users');$('ul').innerHTML='<table><tr><th>Name</th><th>Anmeldename</th><th>Rolle</th><th></th></tr>'+l.map(u=>'<tr><td>'+E(u.name)+(u.totpOn?' 🔐':'')+'</td><td>'+E(u.login)+'</td><td>'+(u.role=='portal'?'Portal (Mieter/Eigentümer)':'<select onchange="upd(\\''+u.id+'\\',{role:this.value})">'+['admin','mitarbeiter','lesen'].map(r=>'<option'+(r==u.role?' selected':'')+'>'+r+'</option>').join('')+'</select>')+'</td><td><button class="s" onclick="reset(\\''+u.id+'\\')">Neues Passwort</button><button class="s" onclick="upd(\\''+u.id+'\\',{disabled:'+(!u.disabled)+'})">'+(u.disabled?'Freigeben':'Sperren')+'</button></td></tr>').join('')+'</table>';
 const s=await api('GET','/api/status');$('st').innerHTML='<p>Version '+E(s.version)+' · '+s.docs+' Datensätze · '+E(s.files)+' Dateien · E-Mail: '+E(s.mail)+'<br>Postfach: '+E(s.inbox)+(s.queue?' · '+s.queue+' Einträge warten':'')+'<br>Letzte nächtliche Prüfung: '+E(s.last?s.last.at+' – '+(s.last.ok?s.last.neu+' neue Fristen, '+s.last.fristenOffen+' offen':'Fehler: '+s.last.fehler):'noch keine')+' · nächste: täglich '+E(s.nightly)+' Uhr<br>Letzte Sicherung: '+E(s.backup||'noch keine')+'</p>'}
 async function add(){try{const r=await api('POST','/api/users',{name:$('nn').value,login:$('nl').value,role:$('nr').value});$('ar').innerHTML='✓ Startpasswort: <code>'+E(r.pw)+'</code>';load()}catch(e){$('ar').textContent=e.message}}
@@ -834,6 +838,74 @@ const BANK = Bank.create({
   }
 });
 const PORTALE = Portale.create({ file: path.join(DATA, 'portale.json'), secret: SECRET.portalKey, log });
+
+/* ---------------- Browser-Erweiterung (extension/): Ausfüllhilfe für die Portale ----------------
+   Angemeldet mit einem Erweiterungsschlüssel je Benutzer (Kopf X-HV-Ext), freigegeben für chrome-extension:// und moz-extension://.
+   Zuordnungen „Exposé-Feld → Formularfeld“ liegen je Portal-Host mit Versionen in data/ext-zuordnung.json. */
+const EXTF = (() => { try { return require(path.join(DIR, '..', 'extension', 'felder.js')); } catch (e) { return null; } })();
+const P_EXT = path.join(DATA, 'ext-zuordnung.json'), EXTZ = readJson(P_EXT, {});
+const EX_KEYS = ['titel', 'typ', 'oart', 'obj', 'einh', 'verf', 'str', 'hnr', 'plz', 'ort', 'etage', 'adrfrei', 'flaeche', 'zimmer', 'preis', 'nk', 'hk', 'kaution', 'prov', 'txt', 'lage', 'ausst', 'ea_art', 'ea_dat', 'ea_bis', 'ea_wert', 'ea_strom', 'ea_prim', 'ea_kl', 'ea_bj', 'ea_tr'];
+const extHost = h => String(h || '').trim().toLowerCase().replace(/^www\./, '').slice(0, 80);
+const extZuGet = host => { const l = EXTZ[extHost(host)] || []; return l.length ? l[l.length - 1] : null; };
+function extZuPut(host, j, who) {
+  host = extHost(host); if (!host || !/^[a-z0-9.-]+$/.test(host)) throw new Error('Ungültiger Host.');
+  const map = {}; Object.keys(j.map || {}).forEach(k => { if (EX_KEYS.includes(k) && typeof j.map[k] === 'string' && j.map[k].length < 300) map[k] = j.map[k]; });
+  if (!Object.keys(map).length) throw new Error('Die Zuordnung ist leer.');
+  const l = EXTZ[host] = EXTZ[host] || [], v = { v: l.length + 1, datum: today(), wer: who, grund: String(j.grund || '').slice(0, 200), portal: String(j.portal || '').slice(0, 10), map, felder: (Array.isArray(j.felder) ? j.felder : []).slice(0, 200).map(x => ({ sel: String(x.sel || '').slice(0, 300), label: String(x.label || '').slice(0, 160), name: String(x.name || '').slice(0, 120), type: String(x.type || '').slice(0, 20), req: !!x.req })) };
+  l.push(v); if (l.length > 50) l.splice(0, l.length - 50); writeJson(P_EXT, EXTZ); audit(who, 'ext-zuordnung', host + ' v' + v.v + (v.grund ? ': ' + v.grund : '')); return v;
+}
+/* Vorschlag: Heuristik aus felder.js; mit KI-Schlüssel (config.json: ki.key) fragt der Server die KI nach der Zuordnung – nur Struktur der Seite, keine Inhalte */
+async function extVorschlag(host, felder, bisher) {
+  felder = (Array.isArray(felder) ? felder : []).slice(0, 200);
+  const heur = EXTF ? EXTF.vorschlag(felder) : {};
+  if (!(CFG.ki && CFG.ki.key)) return { map: heur, quelle: 'heuristik', hinweis: 'Für den KI-Vorschlag auf dem Server unter ki.key einen Schlüssel eintragen (KI-Stufen).' };
+  const ziel = (EXTF ? EXTF.ZIEL : []).map(z => z[0] + ': ' + z[1]).join('\n');
+  const prompt = 'Du ordnest Felder eines deutschen Immobilien-Exposés den Formularfeldern einer Portalseite (' + host + ') zu.\nZielfelder (Schlüssel: Bedeutung):\n' + ziel + '\n\nFormularfelder der Seite als JSON (sel = Selektor, label = Beschriftung, name, type, req = Pflicht, opts = Auswahl):\n' + JSON.stringify(felder) + '\n\nBisherige Zuordnung (kann veraltet sein): ' + JSON.stringify(bisher || {}) + '\n\nAntworte nur mit einem JSON-Objekt { "zielschlüssel": "sel" } für jedes Zielfeld, das es auf der Seite gibt. Kein Feld doppelt, keine Erklärung.';
+  try {
+    const r = await new Promise((resolve, reject) => { const body = JSON.stringify({ model: CFG.ki.model || 'claude-sonnet-5-5', max_tokens: 2000, messages: [{ role: 'user', content: prompt }] });
+      const q = require('https').request({ host: 'api.anthropic.com', path: '/v1/messages', method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': CFG.ki.key, 'anthropic-version': '2023-06-01', 'Content-Length': Buffer.byteLength(body) } }, res => { let d = ''; res.on('data', c => d += c); res.on('end', () => { try { const j = JSON.parse(d); if (res.statusCode !== 200) return reject(new Error((j.error && j.error.message) || ('KI antwortet mit ' + res.statusCode))); resolve(j); } catch (e) { reject(e); } }); });
+      q.on('error', reject); q.setTimeout(60000, () => q.destroy(new Error('Zeitüberschreitung'))); q.end(body); });
+    const txt = (r.content || []).map(c => c.text || '').join(''), m = /\{[\s\S]*\}/.exec(txt); const j = m ? JSON.parse(m[0]) : {};
+    const sels = new Set(felder.map(x => x.sel)), map = {};
+    Object.keys(j).forEach(k => { if (EX_KEYS.includes(k) && typeof j[k] === 'string' && sels.has(j[k]) && !Object.values(map).includes(j[k])) map[k] = j[k]; });
+    Object.keys(heur).forEach(k => { if (!map[k] && !Object.values(map).includes(heur[k])) map[k] = heur[k]; });
+    return { map, quelle: 'ki' };
+  } catch (e) { log('KI-Vorschlag: ' + e.message); return { map: heur, quelle: 'heuristik', hinweis: 'KI nicht erreichbar: ' + e.message }; }
+}
+async function extApi(req, res, p, M) {
+  const o = String(req.headers.origin || '');
+  if (/^(chrome|moz|safari-web)-extension:\/\//.test(o)) { res.setHeader('Access-Control-Allow-Origin', o); res.setHeader('Vary', 'Origin'); res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-HV-Ext, X-HV'); res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS'); res.setHeader('Access-Control-Max-Age', '600'); }
+  if (M === 'OPTIONS') return send(res, 204, '');
+  const tok = String(req.headers['x-hv-ext'] || ''), ip = ipOf(req);
+  if (!tok || tooMany(ip)) return fail(res, 401, 'unauthenticated', 'Erweiterungsschlüssel fehlt oder zu viele Fehlversuche.');
+  const h = sha(tok), u = USERS.find(x => x.extKey && x.extKey === h && !x.disabled && x.role !== 'portal');
+  if (!u) { failTry(ip); return fail(res, 401, 'unauthenticated', 'Der Erweiterungsschlüssel ist nicht gültig. Unter Benutzer und Server einen neuen erzeugen.'); }
+  const admin = u.role === 'admin';
+  if (p === '/api/ext/ping' && M === 'GET') return json(res, 200, { ok: true, name: CFG.name, user: u.name, admin, ki: !!(CFG.ki && CFG.ki.key), portale: PORTALE.list().konten.map(k => ({ portal: k.portal, name: k.name, modus: k.modus, aktiv: k.aktiv })) });
+  if (p === '/api/ext/inserate' && M === 'GET') {
+    const D = Core.docsToD(store), l = (D.expose || []).filter(x => x && x.id).slice(-100).reverse().map(x => { const r = { id: x.id, pt: {} }; EX_KEYS.forEach(k => { if (x[k] != null && x[k] !== '') r[k] = x[k]; }); Object.keys(x.pt || {}).forEach(k => { const s = x.pt[k] || {}; r.pt[k] = { st: s.st || '', pid: s.pid || '', url: s.url || '' }; }); return r; });
+    return json(res, 200, { inserate: l });
+  }
+  if (p === '/api/ext/zuordnung' && M === 'GET') { const z = extZuGet(new URL(req.url, 'http://x').searchParams.get('host')); return json(res, 200, z || { v: 0, map: {} }); }
+  if (p === '/api/ext/zuordnung' && M === 'PUT') { const j = await bodyJson(req, 262144); try { return json(res, 200, extZuPut(j.host, j, u.name)); } catch (e) { return fail(res, 400, 'invalid_argument', e.message); } }
+  if (p === '/api/ext/vorschlag' && M === 'POST') { const j = await bodyJson(req, 262144); return json(res, 200, await extVorschlag(extHost(j.host), j.felder, j.bisher)); }
+  if (p === '/api/ext/status' && M === 'POST') {
+    const j = await bodyJson(req, 8192), portal = String(j.portal || ''), st = String(j.st || ''), exid = String(j.exid || '').slice(0, 40);
+    if (!Portale.TYPES[portal] || !['online', 'deaktiviert'].includes(st) || !exid) return fail(res, 400, 'invalid_argument', 'Portal, Status oder Exposé fehlt.');
+    const D = Core.docsToD(store); if (!(D.expose || []).some(x => x && x.id === exid)) return fail(res, 404, 'not_found', 'Dieses Exposé gibt es auf dem Server nicht mehr.');
+    const url = String(j.url || '').slice(0, 300), pid = String(j.pid || '').slice(0, 60);
+    inboxAdd([{ id: 'x' + rnd(10), quelle: 'system', typ: 'extstatus', exid, portal, st, pid, url: /^https:\/\//.test(url) ? url : '', wer: u.name, datum: today() }]);
+    audit(u.name, 'ext-inserat', Portale.TYPES[portal] + ' ' + st + (pid ? ' ' + pid : '')); scheduleInbox(3000);
+    return json(res, 200, { ok: true });
+  }
+  if (p === '/api/ext/zugang' && M === 'POST') {
+    if (!admin) return fail(res, 403, 'permission_denied', 'Zugänge legt nur ein Admin an.');
+    const j = await bodyJson(req, 16384), portal = String(j.portal || ''); if (!Portale.TYPES[portal]) return fail(res, 400, 'invalid_argument', 'Unbekanntes Portal.');
+    const k = Object.assign({ portal, name: String(j.name || '').slice(0, 80) || (Portale.TYPES[portal] + ' (Erweiterung)'), modus: 'test' }, j.felder || {});
+    try { const c = PORTALE.add(k); audit(u.name, 'portal-zugang (erweiterung)', Portale.TYPES[portal] + ' ' + c.name); return json(res, 200, { ok: true, id: c.id, name: c.name }); } catch (e) { return fail(res, 400, 'invalid_argument', e.message); }
+  }
+  return fail(res, 404, 'not_found', 'Unbekannte Funktion');
+}
 function bankPage() {
   return page('Bankzugänge – ' + CFG.name, `<h1>Bankzugänge</h1><p><a href="/">← zur Hausverwaltung</a> · <a href="/benutzer">Benutzer und Server</a></p>
 <p class="mu">Der Server holt die Kontoumsätze selbst ab (alle ${esc(String(CFG.bankEveryHours || 6))} Stunden) und gibt nur neue Buchungen an die Software weiter. Dort werden sie wie ein eingelesener Kontoauszug den Sollstellungen zugeordnet. Überweisungen und Lastschriften reicht der Server nur ein, wenn ein Admin sie in der Software unter Zahlungsverkehr mit seinem Passwort freigibt; bei FinTS und finAPI fragt die Bank zusätzlich die TAN ab.</p>
@@ -1290,6 +1362,7 @@ async function handle(req, res) {
     return send(res, 302, '', 'text/plain', { Location: '/login' });
   }
 
+  if (p.startsWith('/api/ext/')) return extApi(req, res, p, M);
   const u = userOf(req);
   if (!u) {
     if (p.startsWith('/api/')) return fail(res, 401, 'unauthenticated', 'Bitte neu anmelden.');
@@ -1396,7 +1469,7 @@ async function handle(req, res) {
   /* ab hier: Programmschnittstelle */
   const admin = u.role === 'admin';
 
-  if (p === '/api/me') return json(res, 200, { id: u.id, name: u.name, role: u.role, isOwner: admin, canEdit: admin, canWrite: u.role !== 'lesen', totpOn: !!u.totpOn, innen: isInnen(ipOf(req)), aussenTf: !!CFG.totpAussen, mailCode: mailCodeOk() && !!(u.mail || addrOk(u.login)) });
+  if (p === '/api/me') return json(res, 200, { id: u.id, name: u.name, role: u.role, isOwner: admin, canEdit: admin, canWrite: u.role !== 'lesen', totpOn: !!u.totpOn, innen: isInnen(ipOf(req)), aussenTf: !!CFG.totpAussen, extKey: !!u.extKey, extKeyAt: u.extKeyAt || '', mailCode: mailCodeOk() && !!(u.mail || addrOk(u.login)) });
   /* Web Push: Schlüssel holen, Gerät anmelden oder abmelden */
   if (p === '/api/push/key') return json(res, 200, { key: SECRET.vapid ? SECRET.vapid.pub : '', n: PUSH.filter(s => s.uid === u.id).length });
   if (p === '/api/push/subscribe' && M === 'POST') {
@@ -1432,6 +1505,9 @@ async function handle(req, res) {
     u.totpOn = false; delete u.totp; saveUsers(); audit(u.name, '2fa ausgeschaltet');
     return json(res, 200, { ok: true });
   }
+  /* Erweiterungsschlüssel: wird einmal angezeigt, der Server speichert nur den Hash */
+  if (p === '/api/extkey' && M === 'POST') { const t = rnd(32); u.extKey = sha(t); u.extKeyAt = today(); saveUsers(); audit(u.name, 'erweiterungsschlüssel erzeugt'); return json(res, 200, { key: t }); }
+  if (p === '/api/extkey' && M === 'DELETE') { delete u.extKey; delete u.extKeyAt; saveUsers(); audit(u.name, 'erweiterungsschlüssel gelöscht'); return json(res, 200, { ok: true }); }
   if (p === '/api/profiles') {
     const ids = String(url.searchParams.get('ids') || '').split(',').filter(Boolean), o = {};
     USERS.forEach(x => { if (!ids.length || ids.includes(x.id)) o[x.id] = { name: x.name }; });
