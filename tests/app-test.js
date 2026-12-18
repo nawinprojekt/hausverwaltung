@@ -596,6 +596,41 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ok(/Anna Test/.test(uv) && !/Ben Test/.test(uv) && /Verwendung/.test(uv) && !/type="month"/.test(uv), 'Mitarbeiter sehen nur das eigene Überstundenkonto, ohne Bearbeitung', 0);
     ev(`D.me='';D.ma=L('ma').filter(m=>!/^maPk/.test(m.id));delete L('objekte').find(o=>o.id=='o1').vw;D.vertraege=L('vertraege').filter(v=>v.id!='vtPk');D.zeit=L('zeit').filter(z=>!/^ztPk/.test(z.id));D.sonderhon=[];D.tickets=L('tickets').filter(t=>t.id!='tkPk1');D.tzeit=[];D.uebst=[];D.bonus=[];S.pkv=S.pkb=null`);
   }
+  /* 23. Datenübernahme: Eröffnungssalden je Einheit und Konto, Import-Vorlagen, Übernahme-Status */
+  {
+    const st = plus(-40), saldoAlt = ev('L("objekte").find(o=>o.name=="Haus A").saldo');
+    ev(`S.o=null;cfgSet('esStichtag','${st}');L('esalden').push({id:'esT1',obj:'Haus A',einh:'W1',name:'Max Muster',datum:'${st}',betrag:450},{id:'esT2',obj:'Haus A',einh:'W2',name:'Erika Beispiel',datum:'${st}',betrag:-80},{id:'esT3',obj:'Haus A',konto:'Bank',datum:'${st}',betrag:12300},{id:'esT4',obj:'WEG B',konto:'Erhaltungsrücklage',datum:'${st}',betrag:50000},{id:'esT5',obj:'WEG B',konto:'Bank',datum:'${st}',betrag:7000})`);
+    ok(ev('esArt(L("esalden").find(r=>r.id=="esT1"))') === 'Einheit' && ev('esArt(L("esalden").find(r=>r.id=="esT3"))') === 'Konto', 'Eröffnungssaldo: Einheit oder Konto wird aus den Feldern erkannt');
+    const ap = ev('esApply()'), sv1 = ev('L("soll").filter(s=>s.esid)');
+    ok(ap.n === 2 && sv1.length === 2 && sv1.every(s => s.art === 'Saldovortrag') && sv1.find(s => s.esid === 'esT1').betrag === 450 && sv1.find(s => s.esid === 'esT1').faellig === st && sv1.find(s => s.esid === 'esT1').einh === 'W1', 'Salden je Einheit werden als Sollstellung „Saldovortrag“ zum Stichtag eingestellt', [ap, sv1.length]);
+    ok(sv1.find(s => s.esid === 'esT2').betrag === -80 && !!sv1.find(s => s.esid === 'esT2').bez, 'Guthaben wird als negativer Vortrag ohne offene Forderung geführt');
+    const mg = ev('mahnG()');
+    ok(mg.some(g => g.l.some(s => s.esid === 'esT1')) && !mg.some(g => g.l.some(s => s.esid === 'esT2')), 'Mahnwesen führt den Rückstand aus dem Altsystem, nicht das Guthaben', mg.length);
+    ok(ev('L("objekte").find(o=>o.name=="Haus A").saldo') === '12300' && ev('L("objekte").find(o=>o.name=="Haus A").saldoDatum') === st && ap.k === 2, 'Banksaldo setzt den Kontostand des Objekts für die Liquidität', ap);
+    ok(ev('esSum("WEG B","Erhaltungsrücklage")') === 50000 && ev('esSum("WEG B","Bank")') === 7000 && ev('esSum("Haus A","Erhaltungsrücklage")') === 0, 'Kontosalden je Objekt und Kontoart summiert');
+    const nb = ev('L("buchungen").length');
+    ev('vbGen("WEG B")');
+    ok(ev('L("buchungen").length') === nb && ev('L("buchungen").some(b=>/^es\\|/.test(b.id))') === false, 'Vermögensbericht nutzt Bank und Rücklage aus den Eröffnungssalden, ohne Buchungen zu hinterlassen');
+    const stt = ev('esStatus()'), rA = stt.rows.find(r => r.o === 'Haus A'), rB = stt.rows.find(r => r.o === 'WEG B');
+    ok(rA && rA.bank && rA.ue === 2 && rA.sum === 370 && !rA.fehlt.includes('Banksaldo') && !rA.fehlt.includes('Rücklage') && rB && rB.bank && rB.rl && !rB.fehlt.includes('Mietverträge'), 'Übernahme-Status je Objekt: Bank, Rücklage, Salden je Einheit, Summe; WEG ohne Mietvertragspflicht, Mietobjekt ohne Rücklagepflicht', [rA, rB]);
+    ev('L("esalden").find(r=>r.id=="esT1").betrag=0;esApply()');
+    ok(ev('L("soll").filter(s=>s.esid=="esT1").length') === 0 && ev('L("soll").filter(s=>s.esid=="esT2").length') === 1, 'Saldo auf 0 entfernt den Vortrag wieder; andere bleiben');
+    ev(`IM.tgt='esalden';IM.src='Sonstige / Excel / CSV';IM.head=['Objekt','Einheit','Mieter','Stichtag','Saldo'];IM.rows=[['Haus A','W9','Klara Test','01.11.2026','120,50']];IM.map={obj:0,einh:1,name:2,konto:-1,datum:3,betrag:4,text:-1};impgo()`);
+    const imS = ev('L("soll").find(s=>s.name=="Klara Test"&&s.art=="Saldovortrag")');
+    ok(imS && imS.betrag === 120.5 && imS.faellig === '2026-11-01' && ev('L("esalden").some(r=>r.name=="Klara Test"&&r.imp)'), 'Import „Eröffnungssalden“ legt den Saldo an und stellt ihn sofort ein', imS);
+    ev('impun(L("importlog")[L("importlog").length-1].b)');
+    ok(ev('L("esalden").some(r=>r.name=="Klara Test")') === false && ev('L("soll").some(s=>s.name=="Klara Test"&&s.art=="Saldovortrag")') === false, 'Rückgängig entfernt Saldo und Vortrag');
+    ev(`IM.tgt='mv';IM.src='Haufe PowerHaus';IM.head=['Einheit','Vertragspartner','Vertragsbeginn','Kaltmiete','Kaution'];IM.rows=[['W1','A','01.01.2026','500','1500']];IM.map={einh:-1,mieter:-1,beginn:-1,miete:-1,kaution:-1};IM.vorlDone=''`);
+    ok(ev('impVorlApply()') === 5 && ev('IM.map.mieter') === 1 && ev('impVorlApply()') === 0, 'Mitgelieferte Vorlage setzt die Spalten eines PowerHaus-Exports, nur einmal je Datei', ev('JSON.stringify(IM.map)'));
+    ev('IM.map.mieter=0;impVorlSave()');
+    ok(ev('impVorlGet("Haufe PowerHaus","mv").mieter') === 'Einheit' && ev('Object.keys(impVorl()).length') === 1, 'Gemerkte Zuordnung hat Vorrang vor den Startwerten');
+    const ih = ev('imp()');
+    ok(/Import-Vorlagen je Altprogramm/.test(ih) && /Vertragspartner/.test(ih) && /Eröffnungssalden zum Übernahme-Stichtag/.test(ih) && /Übernahme-Status/.test(ih) && /Übernahme-Stichtag/.test(ev('settings()')), 'Einstellungen zeigen Vorlagen, Eröffnungssalden, Status und Stichtag', 0);
+    ev('impVorlDel("Haufe PowerHaus|mv")');
+    ok(ev('Object.keys(impVorl()).length') === 0 && ev('impVorlGet("Haufe PowerHaus","mv").mieter') === 'Vertragspartner', 'Vorlage löschen fällt auf die Startwerte zurück');
+    ev(`D.esalden=[];esApply();const o=L('objekte').find(o=>o.name=='Haus A');o.saldo=${JSON.stringify(saldoAlt)};delete o.saldoDatum;delete o.esDatum;cfgSet('esStichtag','');IM.tgt='objekte';IM.src=SRC[0];IM.head=[];IM.rows=[];IM.map={};IM.vorlDone=''`);
+    ok(ev('L("soll").filter(s=>s.esid).length') === 0, 'Aufräumen: keine Vorträge mehr');
+  }
   ok(errors.length === 0, 'Keine Fehler in der Konsole', errors.slice(0, 5));
   timers.forEach(h => clearTimeout(h));
   done();
