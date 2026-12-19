@@ -340,6 +340,15 @@ Unter `…/zugang` (Admin, verlinkt auf „Benutzer und Server“) wird der Serv
 - **publicUrl:** Ist sie in `config.json` leer, gilt die Adresse mit gültigem Zertifikat (Links in E-Mails, Portal-Einladungen, Kalender).
 - **Sicherheit:** Von außen gilt die zweite Anmeldestufe (Abschnitt 8). Auf https setzt der Server `Strict-Transport-Security`, Cookies tragen `Secure`.
 
+## 18. Zentrale und Lizenz
+
+Unter `…/zentrale` (Admin, verlinkt auf „Benutzer und Server“) wird der Server mit der Zentrale des Herstellers verbunden: Adresse, Kundennummer und Schlüssel. Den Schlüssel gibt die Zentrale einmal aus, gespeichert wird er nur auf dem Server und in der Oberfläche nie angezeigt. Einstellungen und Stand liegen in `data/zentrale.json`. Die Vorgabe für die Adresse kommt aus `config.json` (`zentrale`, setzt `Setup.ps1 -Zentrale`).
+
+- **Nächtliche Meldung** (Ferndiagnose, im Grundpreis): einmal je Nacht zwischen 4 und 6 Uhr mit festem Versatz je Kunde, nach dem Update-Fenster. Wurde eine Nacht verpasst (Rechner aus), meldet der Server im Lauf des Tages nach. Bei Fehlern versucht er es stündlich neu. „Jetzt melden“ geht jederzeit. Gemeldet werden nur Technikwerte. Die Seite zeigt den genauen Inhalt („Was gemeldet wird“); die Liste steht in `vertrieb/zentrale/LIESMICH.md`.
+- **Lizenz:** kommt mit jeder Meldung zurück, mit Ed25519 signiert. Geprüft werden Signatur (öffentlicher Schlüssel `server/lizenz-oeffentlich.pem`), Kundennummer und Ablauf. Die Seite zeigt gebuchte Stufen (Tunnel, Wartungsbefehle, Support-Sitzung), nicht gebuchte ausgegraut, dazu Laufzeit, Update-Kanal und eine Nachricht der Zentrale. **Die Lizenz sperrt nie den Zugriff auf die eigenen Daten.** Bei Ablauf ruhen nur gebuchte Zusatzstufen.
+- **Update-Kanal:** `Update.ps1` nimmt den Kanal aus der Lizenz und als Update-Adresse `<Zentrale>/updates`, wenn in `config.json` keine eigene eingetragen ist.
+- **Version:** gemeldet wird die installierte Paketversion aus `app/version.json` (dieselbe Zählung wie beim Update), ohne Setup die Programmversion.
+
 ## Befehle
 
 ```

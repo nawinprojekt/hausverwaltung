@@ -9,7 +9,10 @@
    Start:          node relay.js                     (Einstellungen in relay.json neben dieser Datei, siehe LIESMICH.md)
    Kunde anlegen:  node relay.js kunde-anlegen <name> <host> [weitere Hosts …]   → zeigt den Zugangsschlüssel einmal an
    Kunden:         node relay.js kunden
-   Kunde sperren:  node relay.js kunde-sperren <name>                              */
+   Kunde sperren:  node relay.js kunde-sperren <name>
+   Eigene Namen:   "lokal": { "zentrale.example.de": { "https": 8443, "http": 8080 } } reicht Verbindungen für die
+                   Zentrale an Dienste auf diesem Rechner weiter (Zentrale und Relay teilen sich Port 443 und 80).
+   Kunden legt auch die Zentrale an (zentrale.js schreibt relay.json); ein laufendes Relay liest die Datei nach. */
 
 const net = require('net');
 const tls = require('tls');
@@ -18,7 +21,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const FILE = process.env.HV_RELAY || path.join(__dirname, 'relay.json');
-const DEF = { steuerPort: 7443, httpsPort: 443, httpPort: 80, bind: '0.0.0.0', tlsKey: 'relay.key', tlsCert: 'relay.crt', kunden: [], protokoll: 'relay.log' };
+const DEF = { steuerPort: 7443, httpsPort: 443, httpPort: 80, bind: '0.0.0.0', tlsKey: 'relay.key', tlsCert: 'relay.crt', kunden: [], lokal: {}, protokoll: 'relay.log' };
 let C = Object.assign({}, DEF, (() => { try { return JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch (e) { return {}; } })());
 const save = () => { fs.writeFileSync(FILE + '.tmp', JSON.stringify(C, null, 1)); fs.renameSync(FILE + '.tmp', FILE); };
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
@@ -30,7 +33,7 @@ const arg = process.argv.slice(2);
 if (arg[0] === 'kunde-anlegen') {
   const name = arg[1], hosts = arg.slice(2).map(h => h.toLowerCase());
   if (!name || !hosts.length || hosts.some(h => !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(h))) { console.error('Aufruf: node relay.js kunde-anlegen <name> <host> [weitere Hosts]'); process.exit(1); }
-  const belegt = hosts.find(h => C.kunden.some(k => k.name !== name && k.hosts.includes(h)));
+  const belegt = hosts.find(h => (C.lokal || {})[h] || C.kunden.some(k => k.name !== name && k.hosts.includes(h)));
   if (belegt) { console.error('Host ' + belegt + ' gehört schon einem anderen Kunden.'); process.exit(1); }
   const tok = crypto.randomBytes(24).toString('base64url');
   C.kunden = C.kunden.filter(k => k.name !== name).concat([{ name, hosts, token: sha(tok), angelegt: new Date().toISOString().slice(0, 10), gesperrt: false }]);
@@ -125,6 +128,13 @@ function oeffentlich(artName, lesen) {
       buf = Buffer.concat([buf, d]);
       const host = lesen(buf); if (host === null) return;
       s.removeListener('data', an); s.pause(); s.setTimeout(0);
+      const lok = host && (C.lokal || {})[host], lp = lok && +lok[artName];
+      if (lp) { // eigener Dienst auf diesem Rechner (Zentrale)
+        const z = net.connect(lp, '127.0.0.1', () => { z.write(buf); s.resume(); s.pipe(z); z.pipe(s); });
+        const zu = () => { s.destroy(); z.destroy(); };
+        z.on('error', zu); z.on('close', zu); s.on('close', zu);
+        return;
+      }
       const t = host && TUN.get(host);
       if (!t) {
         if (artName === 'http') s.end('HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\nDiese Hausverwaltung ist gerade nicht erreichbar.\r\n');
@@ -138,11 +148,22 @@ function oeffentlich(artName, lesen) {
   });
 }
 
-const tlsOpt = { key: fs.readFileSync(rel(C.tlsKey)), cert: fs.readFileSync(rel(C.tlsCert)) };
-const steuerSrv = tls.createServer(tlsOpt, steuer);
-steuerSrv.on('tlsClientError', () => {});
-steuerSrv.listen(C.steuerPort, C.bind, () => log('Relay: Steuerverbindungen auf Port ' + C.steuerPort));
+/* Steuerport erst, wenn das Zertifikat da ist (die Zentrale holt es womöglich gerade über Port 80); Erneuerung ohne Neustart */
+let steuerSrv = null;
+function tlsLaden() {
+  let o; try { o = { key: fs.readFileSync(rel(C.tlsKey)), cert: fs.readFileSync(rel(C.tlsCert)) }; } catch (e) { return false; }
+  if (steuerSrv) { try { steuerSrv.setSecureContext(o); log('Relay: Zertifikat neu geladen'); } catch (e) { log('Relay: Zertifikat unbrauchbar: ' + e.message); } return true; }
+  steuerSrv = tls.createServer(o, steuer);
+  steuerSrv.on('tlsClientError', () => {});
+  steuerSrv.listen(C.steuerPort, C.bind, () => log('Relay: Steuerverbindungen auf Port ' + C.steuerPort));
+  return true;
+}
+if (!tlsLaden()) {
+  log('Relay: Zertifikat ' + rel(C.tlsCert) + ' fehlt noch – Steuerport startet, sobald es da ist');
+  const w = setInterval(() => { if (tlsLaden()) clearInterval(w); }, 15000);
+}
+fs.watchFile(rel(C.tlsCert), { interval: 30000 }, (a, b) => { if (steuerSrv && a.mtimeMs !== b.mtimeMs) setTimeout(tlsLaden, 2000); });
 oeffentlich('https', sni).listen(C.httpsPort, C.bind, () => log('Relay: HTTPS-Weiterleitung auf Port ' + C.httpsPort));
 oeffentlich('http', hostZeile).listen(C.httpPort, C.bind, () => log('Relay: HTTP-Weiterleitung auf Port ' + C.httpPort + ' (nur Zertifikatsprüfung und Umleitung)'));
-fs.watchFile(FILE, { interval: 5000 }, () => { try { const n = JSON.parse(fs.readFileSync(FILE, 'utf8')); C.kunden = n.kunden || []; TUN.forEach((t, h) => { const k = C.kunden.find(x => x.name === t.kunde.name); if (!k || k.gesperrt || !k.hosts.includes(h)) t.sock.destroy(); }); log('Kundenliste neu geladen (' + C.kunden.length + ')'); } catch (e) { /* halbe Datei */ } });
+fs.watchFile(FILE, { interval: 5000 }, () => { try { const n = JSON.parse(fs.readFileSync(FILE, 'utf8')); C.kunden = n.kunden || []; C.lokal = n.lokal || {}; TUN.forEach((t, h) => { const k = C.kunden.find(x => x.name === t.kunde.name); if (!k || k.gesperrt || !k.hosts.includes(h)) t.sock.destroy(); }); log('Kundenliste neu geladen (' + C.kunden.length + ')'); } catch (e) { /* halbe Datei */ } });
 module.exports = { sni, hostZeile };

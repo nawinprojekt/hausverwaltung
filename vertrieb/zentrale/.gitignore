@@ -1,0 +1,8 @@
+daten/
+releases/
+*.pem
+*.log
+*.out
+zentrale.json
+relay.json
+zugang.js

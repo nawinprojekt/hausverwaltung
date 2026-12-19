@@ -28,7 +28,7 @@ Setup noch einmal laufen lassen bringt die Software auf die Paketversion und lä
 
 `werkzeug\Update.ps1` läuft über die Aufgabe und geht so vor:
 
-1. Manifest `<Update-Adresse>/<Kanal>.json` holen (Kanäle `stabil` und `test`, in `config.json` unter `update`).
+1. Manifest `<Update-Adresse>/<Kanal>.json` holen. Kanäle `stabil` und `test`: der Kanal steht in der Lizenz der Zentrale, sonst in `config.json` unter `update`. Die Update-Adresse steht in `config.json` (`update.quelle`), sonst gilt `<Zentrale>/updates`.
 2. **Signatur** des Manifests mit `werkzeug\oeffentlich.xml` prüfen. Ohne gültige Signatur wird nichts eingespielt. Ohne Schlüsseldatei auch nicht.
 3. Versionsvergleich. Ist die installierte Version aktuell, endet der Lauf.
 4. Paket laden, **SHA-256** prüfen, entpacken und prüfen, ob Version und `server\server.js` enthalten sind.
@@ -52,6 +52,6 @@ Jeder Lauf schreibt nach `protokoll\update.log` und das Ergebnis nach `protokoll
 
 Ergebnis im Ordner `hausverwaltung-freigaben` neben dem Repository: `hausverwaltung-<Version>.zip` (Software ohne Konfiguration), `stabil.json` (signiertes Manifest), `hausverwaltung-<Version>.json` (dasselbe Manifest zum Mitgeben) und `setup-<Version>.zip` für Neukunden. Die Version ist `Jahr.Monat.Tag.Nummer`. Mit `-Kanal test` geht eine Version zuerst an Verwaltungen, die in `config.json` `update.kanal` auf `test` gesetzt haben.
 
-**Veröffentlichen:** `hausverwaltung-<Version>.zip` und `<Kanal>.json` auf die Update-Adresse laden (ein einfacher Webspace oder die Zentrale). Die Kunden holen nachts selbst. Niemand schiebt etwas in ein Kundennetz. Zurückziehen: das vorige Manifest wieder hochladen; die Kunden nehmen dann nichts Neues, bereits aktualisierte bleiben auf ihrer Version (zurück von Hand mit `-Zurueck`).
+**Veröffentlichen:** `hausverwaltung-<Version>.zip` und `<Kanal>.json` auf die Update-Adresse laden (ein einfacher Webspace oder der Ordner `releases` der Zentrale, siehe `vertrieb/zentrale/LIESMICH.md`). Mit `Setup.cmd -Zentrale https://zentrale…` ist die Zentrale gleich als Update-Adresse eingetragen. Die Kunden holen nachts selbst. Niemand schiebt etwas in ein Kundennetz. Zurückziehen: das vorige Manifest wieder hochladen; die Kunden nehmen dann nichts Neues, bereits aktualisierte bleiben auf ihrer Version (zurück von Hand mit `-Zurueck`).
 
 **Zum Ausprobieren ohne Dienst** (ohne Adminrechte): `Setup.ps1 -NurDateien -Ziel C:\probe -Port 18081 -Node <node.exe>` legt alles an und übersetzt den Wächter; `C:\probe\dienst\HvDienst.exe C:\probe --konsole` lässt den Server im Fenster laufen. Update.ps1 erkennt den fehlenden Dienst und tauscht über den Wächter.

@@ -6,12 +6,14 @@
 
   Aufruf: Doppelklick auf Pruefung.cmd  –  oder:  powershell -ExecutionPolicy Bypass -File Pruefung.ps1
   Schalter: -Stumm (keine Rückfragen), -NichtOeffnen (Bericht nicht im Browser öffnen), -Senden (Bericht ohne Rückfrage an die Zentrale senden)
+            -Zentrale <Adresse> (sonst aus zentrale.txt neben dieser Datei), -Firma <Name>, -Kontakt <Telefon oder E-Mail>
 #>
-param([switch]$Stumm, [switch]$NichtOeffnen, [switch]$Senden, [string]$Ausgabe = '')
+param([switch]$Stumm, [switch]$NichtOeffnen, [switch]$Senden, [string]$Ausgabe = '', [string]$Zentrale = '', [string]$Firma = '', [string]$Kontakt = '')
 
 $ErrorActionPreference = 'SilentlyContinue'
 $Version = '1.0'
-$Zentrale = ''   # Adresse der Zentrale, z. B. https://zentrale.beispiel.de – leer: Bericht wird nur gespeichert
+# Adresse der Zentrale (z. B. https://zentrale.beispiel.de): Schalter -Zentrale oder erste Zeile von zentrale.txt neben dieser Datei – leer: Bericht wird nur gespeichert
+if (-not $Zentrale) { $zt = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'zentrale.txt'; if (Test-Path $zt) { $Zentrale = ([string](Get-Content $zt -TotalCount 1)).Trim() } }
 $Ziel = if ($Ausgabe) { $Ausgabe } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
 $Start = Get-Date
 $UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) HV-Pruefung/' + $Version
@@ -239,6 +241,8 @@ if (-not $NichtOeffnen) { try { Start-Process $htmlPfad } catch {} }
 $senden = $Senden
 if (-not $senden -and -not $Stumm -and $Zentrale) { $a = Read-Host "Bericht jetzt an die Zentrale senden? (j/n)"; $senden = ($a -match '^(j|ja|y)') }
 if ($senden -and $Zentrale) {
+  if (-not $Stumm -and -not $Firma) { $Firma = Read-Host "Name der Hausverwaltung (damit der Bericht zugeordnet werden kann)"; if (-not $Kontakt) { $Kontakt = Read-Host "Ansprechpartner mit Telefon oder E-Mail (freiwillig)" } }
+  $Daten.absender = [ordered]@{ firma = $Firma; kontakt = $Kontakt }
   try { $r = Invoke-RestMethod -Uri ($Zentrale.TrimEnd('/') + '/api/pruefbericht') -Method Post -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes(($Daten | ConvertTo-Json -Depth 6))) -TimeoutSec 20; Write-Host ("Gesendet. Vorgangsnummer: " + $r.nr) -ForegroundColor Green } catch { Write-Host ("Senden fehlgeschlagen: " + $_.Exception.Message + " – bitte Pruefbericht.json per E-Mail schicken.") -ForegroundColor Yellow }
 } elseif (-not $Zentrale) { Write-Host "Zum Senden: Pruefbericht.json als Anhang an die Hausverwaltung mit Wissen mailen." }
 if (-not $Stumm) { Write-Host ""; Read-Host "Fertig. Eingabetaste schließt das Fenster" | Out-Null }

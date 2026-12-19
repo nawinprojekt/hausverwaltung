@@ -4,11 +4,11 @@
   Dauerbetrieb, nächtliches Update. Alle Daten bleiben auf diesem Rechner.
 
   Aufruf: Doppelklick auf Setup.cmd (fragt nach Adminrechten)
-  Schalter: -Ziel C:\Hausverwaltung  -Port 8080  -Quelle <Update-Adresse>  -Stumm (keine Rückfragen)
+  Schalter: -Ziel C:\Hausverwaltung  -Port 8080  -Zentrale <Adresse der Zentrale>  -Quelle <Update-Adresse, sonst <Zentrale>/updates>  -Stumm (keine Rückfragen)
             -Node <node.exe> (statt paket\runtime\node.exe)  -NurDateien (ohne Dienst, Firewall, Aufgabe – zum Testen)
             -Entfernen (Dienst, Aufgabe und Firewall-Regel entfernen; Daten bleiben)
 #>
-param([string]$Ziel = 'C:\Hausverwaltung', [int]$Port = 8080, [string]$Quelle = '', [string]$Node = '', [switch]$Stumm, [switch]$NurDateien, [switch]$Entfernen)
+param([string]$Ziel = 'C:\Hausverwaltung', [int]$Port = 8080, [string]$Quelle = '', [string]$Zentrale = '', [string]$Node = '', [switch]$Stumm, [switch]$NurDateien, [switch]$Entfernen)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -22,6 +22,7 @@ function Sag($t, $f = 'White') { Write-Host $t -ForegroundColor $f }
 function Schritt($t) { Write-Host ''; Write-Host ('== ' + $t) -ForegroundColor Cyan }
 function Ende($code) { if (-not $Stumm) { Write-Host ''; Read-Host 'Eingabetaste schließt das Fenster' | Out-Null }; exit $code }
 function SchreibJson($pfad, $text) { [IO.File]::WriteAllText($pfad, $text, (New-Object Text.UTF8Encoding $false)) }
+if ($Zentrale) { $Zentrale = $Zentrale.TrimEnd('/'); if (-not $Quelle) { $Quelle = $Zentrale + '/updates' } }
 
 Sag "Hausverwaltung mit Wissen – Setup" Cyan
 if (-not $Admin -and -not $NurDateien) { Sag "Bitte als Administrator starten (Setup.cmd fragt danach)." Red; Ende 1 }
@@ -83,7 +84,7 @@ if (-not (Test-Path $cfgPfad)) {
     name = 'Hausverwaltung'; port = $Port; host = '0.0.0.0'; dataDir = (Join-Path $Ziel 'daten'); appFile = '../index.html'
     publicUrl = ''; trustProxy = $false; totpAussen = $true; innenNetze = $netze
     nightly = '03:00'; backupsKeep = 30
-    update = [ordered]@{ quelle = $Quelle; kanal = 'stabil' }
+    update = [ordered]@{ quelle = $Quelle; kanal = 'stabil' }; zentrale = $Zentrale
     mail = @{ type = 'aus' }; inbox = @{ type = 'aus' }; calendar = @{ graph = $false }
   }
   SchreibJson $cfgPfad ($cfg | ConvertTo-Json -Depth 5)
@@ -91,6 +92,7 @@ if (-not (Test-Path $cfgPfad)) {
 } else {
   Sag "config.json vorhanden, bleibt unverändert."
   if ($Quelle) { try { $c = Get-Content $cfgPfad -Raw | ConvertFrom-Json; if (-not $c.update) { $c | Add-Member -NotePropertyName update -NotePropertyValue ([pscustomobject]@{ quelle = ''; kanal = 'stabil' }) }; $c.update.quelle = $Quelle; SchreibJson $cfgPfad ($c | ConvertTo-Json -Depth 6); Sag "Update-Adresse eingetragen." } catch { Sag "Update-Adresse konnte nicht eingetragen werden: $_" Yellow } }
+  if ($Zentrale) { try { $c = Get-Content $cfgPfad -Raw | ConvertFrom-Json; $c | Add-Member -NotePropertyName zentrale -NotePropertyValue $Zentrale -Force; SchreibJson $cfgPfad ($c | ConvertTo-Json -Depth 6); Sag "Adresse der Zentrale eingetragen." } catch { Sag "Adresse der Zentrale konnte nicht eingetragen werden: $_" Yellow } }
   try { $Port = [int](Get-Content $cfgPfad -Raw | ConvertFrom-Json).port } catch {}
 }
 

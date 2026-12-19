@@ -19,7 +19,7 @@ const CA = {
   live: 'https://acme-v02.api.letsencrypt.org/directory',
   test: 'https://acme-staging-v02.api.letsencrypt.org/directory'
 };
-const DEF = { modus: 'aus', domain: '', mail: '', ca: 'live', caUrl: '', httpsPort: 443, httpPort: 80, bind: '0.0.0.0', relay: '', token: '', relayCa: '', dyndns: '', dyndnsMin: 10 };
+const DEF = { modus: 'aus', domain: '', mail: '', ca: 'live', caUrl: '', httpsPort: 443, aussenPort: 0, httpPort: 80, bind: '0.0.0.0', relay: '', token: '', relayCa: '', dyndns: '', dyndnsMin: 10 };
 
 const b64u = b => Buffer.from(b).toString('base64url');
 const okDomain = d => /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(d);
@@ -179,7 +179,7 @@ function create(o) {
     const m = /^\/\.well-known\/acme-challenge\/([A-Za-z0-9_-]+)$/.exec((req.url || '').split('?')[0]);
     if (m) { const v = CHAL.get(m[1]); res.writeHead(v ? 200 : 404, { 'Content-Type': 'text/plain' }); return res.end(v || 'nicht gefunden'); }
     if (!S.domain) { res.writeHead(404); return res.end(); }
-    res.writeHead(301, { Location: 'https://' + S.domain + (S.httpsPort && +S.httpsPort !== 443 && S.modus === 'direkt' ? ':' + S.httpsPort : '') + (req.url || '/') }); res.end();
+    res.writeHead(301, { Location: 'https://' + S.domain + aussenSuffix() + (req.url || '/') }); res.end();
   }
   const challenge = (token) => CHAL.get(token);
   function lausche(srv, port, name) {
@@ -310,13 +310,14 @@ function create(o) {
   function status() {
     const c = certInfo();
     return {
-      modus: S.modus, domain: S.domain, mail: S.mail, ca: S.ca, caUrl: S.caUrl, httpsPort: S.httpsPort, httpPort: S.httpPort,
+      modus: S.modus, domain: S.domain, mail: S.mail, ca: S.ca, caUrl: S.caUrl, httpsPort: S.httpsPort, aussenPort: S.aussenPort, httpPort: S.httpPort,
       relay: S.relay, tokenGesetzt: !!S.token, relayCa: S.relayCa, dyndns: S.dyndns ? S.dyndns.replace(/\/\/([^:@/]+):([^@/]+)@/, '//$1:•••@') : '', dyndnsMin: S.dyndnsMin,
       cert: c, certPasst: certPasst(), bestellt: ST.letzteBestellung, fehler: ST.fehler, lauscht: ST.lauscht.slice(), tunnel: Object.assign({}, ST.tunnel), dyndnsStand: Object.assign({}, ST.dyndns),
       url: url(), laeuft: !!busy
     };
   }
-  const url = () => (S.modus !== 'aus' && S.domain && certPasst()) ? 'https://' + S.domain + (S.modus === 'direkt' && +S.httpsPort !== 443 ? ':' + S.httpsPort : '') : '';
+  const url = () => (S.modus !== 'aus' && S.domain && certPasst()) ? 'https://' + S.domain + aussenSuffix() : '';
+  function aussenSuffix() { const p = +S.aussenPort || +S.httpsPort || 443; return S.modus === 'direkt' && p !== 443 ? ':' + p : ''; }
   return { start, setzen, status, bestellen, challenge, url, einstellungen: () => Object.assign({}, S), _intern: { csrDer, acmeClient, okDomain } };
 }
 

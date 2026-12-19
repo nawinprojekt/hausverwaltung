@@ -1,6 +1,7 @@
 ﻿<#
   Hausverwaltung mit Wissen – Update
-  Holt nachts die freigegebene Version von der Update-Adresse (config.json: update.quelle, update.kanal),
+  Holt nachts die freigegebene Version von der Update-Adresse (config.json: update.quelle, sonst <Zentrale>/updates;
+  Kanal aus der Lizenz der Zentrale, sonst config.json: update.kanal),
   prüft Signatur und Prüfsumme, sichert Software und Daten, tauscht die Software, prüft, ob der Server
   wieder antwortet, und nimmt das Update sonst zurück. Läuft als Aufgabe (SYSTEM) oder von Hand als Admin.
 
@@ -33,6 +34,17 @@ $cfg = $null; try { $cfg = Get-Content (Join-Path $Root 'daten\config.json') -Ra
 $Port = if ($cfg -and $cfg.port) { [int]$cfg.port } else { 8080 }
 $Quelle = if ($cfg -and $cfg.update -and $cfg.update.quelle) { [string]$cfg.update.quelle } else { '' }
 $Kanal = if ($cfg -and $cfg.update -and $cfg.update.kanal) { [string]$cfg.update.kanal } else { 'stabil' }
+# Zentrale: Adresse und Kanal aus daten\zentrale.json (pflegt der Server; der Kanal steht in der Lizenz). Das Manifest ist ohnehin signiert.
+$zen = $null; try { $zen = Get-Content (Join-Path $Root 'daten\zentrale.json') -Raw | ConvertFrom-Json } catch {}
+if (-not $Quelle -and $zen -and $zen.url) { $Quelle = ([string]$zen.url).TrimEnd('/') + '/updates' }
+if (-not $Quelle -and $cfg -and $cfg.zentrale) { $Quelle = ([string]$cfg.zentrale).TrimEnd('/') + '/updates' }
+try {
+  if ($zen -and $zen.stand -and $zen.stand.lizenz -and $zen.stand.lizenz.daten) {
+    $b = ([string]$zen.stand.lizenz.daten).Replace('-', '+').Replace('_', '/'); while ($b.Length % 4) { $b += '=' }
+    $lz = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)) | ConvertFrom-Json
+    if (@('stabil', 'test') -contains [string]$lz.kanal) { $Kanal = [string]$lz.kanal }
+  }
+} catch {}
 $Installiert = VersionVon $App
 
 # ---- Server anhalten und starten: über den Dienst, oder ohne Dienst über den Wächter (protokoll\dienst.pid) ----

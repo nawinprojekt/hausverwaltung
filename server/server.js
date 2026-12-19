@@ -22,6 +22,7 @@ const Bank = require('./bank.js');
 const Portale = require('./portale.js');
 const PWA = require('./pwa.js');
 const Zugang = require('./zugang.js');
+const Meldung = require('./meldung.js');
 
 const VERSION = '1.0';
 const DIR = __dirname;
@@ -266,7 +267,7 @@ ${needTotp(u) ? '<p class="w"><b>Bitte zuerst die Zwei-Faktor-Anmeldung einricht
 ${adm ? `<h3 style="margin-top:28px">Benutzer</h3><div id="ul">…</div>
 <h4>Neuer Benutzer</h4><label>Name<input id="nn"></label><label>Anmeldename<input id="nl"></label><label>Rolle<select id="nr"><option value="mitarbeiter">Mitarbeiter (lesen und schreiben)</option><option value="lesen">Nur lesen</option><option value="admin">Admin (alles, auch Einstellungen)</option></select></label>
 <button onclick="add()">Anlegen</button> <span id="ar"></span><p class="mu">Das Startpasswort wird einmal angezeigt. Gib es persönlich weiter; die Person ändert es danach hier selbst.<br>In der Software ordnet der Admin neue Personen anschließend unter Einstellungen › Mitarbeiter und Zugänge zu.</p>
-<h3 style="margin-top:28px">Zugang von außen</h3><p>Für Mitarbeiter unterwegs und das Portal der Mieter und Eigentümer: Adresse mit Zertifikat, per Portfreigabe oder Tunnel über die Zentrale. <a href="/zugang">Zugang von außen einrichten</a></p><h3 style="margin-top:28px">Bankzugänge</h3><p>Kontoumsätze automatisch per EBICS, FinTS oder finAPI abholen: <a href="/bank">Bankzugänge verwalten</a></p><h3 style="margin-top:28px">Immobilienportale</h3><p>Inserate mit einem Klick auf ImmoScout24, Immowelt und Kleinanzeigen veröffentlichen: <a href="/portale">Portalzugänge verwalten</a></p>
+<h3 style="margin-top:28px">Zugang von außen</h3><p>Für Mitarbeiter unterwegs und das Portal der Mieter und Eigentümer: Adresse mit Zertifikat, per Portfreigabe oder Tunnel über die Zentrale. <a href="/zugang">Zugang von außen einrichten</a></p><h3 style="margin-top:28px">Zentrale und Lizenz</h3><p>Nächtliche Technik-Meldung an den Hersteller (ohne Kundendaten), Lizenz und gebuchte Stufen: <a href="/zentrale">Zentrale und Lizenz</a></p><h3 style="margin-top:28px">Bankzugänge</h3><p>Kontoumsätze automatisch per EBICS, FinTS oder finAPI abholen: <a href="/bank">Bankzugänge verwalten</a></p><h3 style="margin-top:28px">Immobilienportale</h3><p>Inserate mit einem Klick auf ImmoScout24, Immowelt und Kleinanzeigen veröffentlichen: <a href="/portale">Portalzugänge verwalten</a></p>
 <h3 style="margin-top:28px">Server</h3><div id="st">…</div><button onclick="run()">Fristen jetzt prüfen</button> <span id="rr"></span>
 <h3 style="margin-top:28px">Kalender abonnieren</h3><p>Diese Adresse in Outlook, Apple Kalender, Google Kalender oder Thunderbird als <b>Internetkalender abonnieren</b>. Sie enthält alle offenen Fristen, Termine und Eigentümerversammlungen und aktualisiert sich selbst.</p>
 <p><code id="ics">${esc((base || '') + '/kalender/' + CAL_TOKEN + '.ics')}</code></p><p class="mu">Wer diese Adresse kennt, sieht die Termine. Nicht weitergeben.</p>` : ''}
@@ -855,6 +856,7 @@ function zugangPage() {
 <label>E-Mail für Hinweise von Let's Encrypt (freiwillig)<input id="mail" type="email"></label>
 <label>Zertifizierungsstelle<select id="ca"><option value="live">Let's Encrypt</option><option value="test">Let's Encrypt Test (zum Ausprobieren, Browser warnt)</option></select></label></div>
 <div id="f_dir"><label>Port für https<input id="httpsPort" inputmode="numeric"></label><label>Port für http (Prüfung des Zertifikats, Umleitung)<input id="httpPort" inputmode="numeric"></label>
+<label>Port von außen (nur wenn der Router umsetzt, z. B. außen 443 auf diesen Rechner 8443; sonst leer)<input id="aussenPort" inputmode="numeric"></label>
 <label>DynDNS-Adresse (freiwillig, wenn der Router das nicht selbst macht; &lt;ipaddr&gt; wird ersetzt)<input id="dyndns" placeholder="https://benutzer:passwort@dyndns.anbieter.de/update?hostname=…&amp;myip=&lt;ipaddr&gt;"></label></div>
 <div id="f_tun"><label>Relay der Zentrale<input id="relay" placeholder="relay.zentrale.de:7443"></label><label>Zugangsschlüssel (von der Zentrale; leer lassen, um den gespeicherten zu behalten)<input id="token" type="password" autocomplete="off"></label></div>
 <button onclick="sp()">Speichern und anwenden</button> <span id="sr"></span>
@@ -867,7 +869,7 @@ function zeig(){const m=$('modus').value;$('f_dom').style.display=m=='aus'?'none
  $('h_dom').textContent=m=='direkt'?'Beim Domain-Anbieter einen A-Eintrag auf die öffentliche Adresse des Büros setzen (oder einen DynDNS-Namen verwenden, z. B. von MyFRITZ!).':m=='tunnel'?'Die Adresse bekommst du von der Zentrale (z. B. musterverwaltung.hv-zentrale.de) oder du setzt bei deiner eigenen Domain einen CNAME auf das Relay.':'';anl()}
 function anl(){const m=$('modus').value;if(m!='direkt'){$('anl').innerHTML=m=='tunnel'?'<h3>So funktioniert der Tunnel</h3><p>Dieser Server baut selbst eine Verbindung zur Zentrale auf; im Router ist nichts freizugeben. Die Zentrale reicht nur verschlüsselte Verbindungen durch und sieht keine Inhalte – der Schlüssel des Zertifikats liegt nur auf diesem Server.</p>':'';return}
  const ip=LAN[0]||'(Adresse dieses Rechners)',hp=$('httpsPort').value||443,pp=$('httpPort').value||80;
- $('anl').innerHTML='<h3>Einrichtung im Router</h3><p>Zwei Portfreigaben auf diesen Rechner (<b>'+E(ip)+'</b>):</p><table><tr><th>von außen</th><th>an</th><th>Protokoll</th></tr><tr><td>443</td><td>'+E(ip)+' Port '+E(hp)+'</td><td>TCP</td></tr><tr><td>80</td><td>'+E(ip)+' Port '+E(pp)+'</td><td>TCP</td></tr></table>'+
+ $('anl').innerHTML='<h3>Einrichtung im Router</h3><p>Zwei Portfreigaben auf diesen Rechner (<b>'+E(ip)+'</b>):</p><table><tr><th>von außen</th><th>an</th><th>Protokoll</th></tr><tr><td>'+E(+$('aussenPort').value||443)+'</td><td>'+E(ip)+' Port '+E(hp)+'</td><td>TCP</td></tr><tr><td>80</td><td>'+E(ip)+' Port '+E(pp)+'</td><td>TCP</td></tr></table>'+
  '<p><b>FRITZ!Box:</b> Internet › Freigaben › Portfreigaben › Gerät für Freigaben hinzufügen › diesen Rechner wählen › Neue Freigabe › Portfreigabe › Andere Anwendung, Protokoll TCP, Port 443 (und ebenso 80). Unter „Internet › MyFRITZ!-Konto“ gibt es einen kostenlosen Namen, der der wechselnden Adresse folgt.</p>'+
  '<p><b>Speedport und andere:</b> unter „Portfreigabe“ oder „Port-Weiterleitung“ dieselben zwei Einträge.</p><p class="mu">Die Windows-Firewall lässt 80 und 443 bereits zu (Setup). Der Rechner sollte im Router eine feste Adresse haben („immer dieselbe IPv4-Adresse zuweisen“).</p>'}
 function st(){const s=Z,c=s.cert,t=s.tunnel;let h='';
@@ -877,10 +879,54 @@ function st(){const s=Z,c=s.cert,t=s.tunnel;let h='';
  if(s.modus=='direkt')h+='<p class="mu">Lauscht: '+E(s.lauscht.join(', ')||'nichts')+(s.dyndns?' · DynDNS: '+E(s.dyndnsStand.ip||'–')+(s.dyndnsStand.fehler?' <span class="w">'+E(s.dyndnsStand.fehler)+'</span>':''):'')+'</p>';
  if(s.modus=='tunnel')h+='<p class="'+(t.st=='verbunden'?'ok':'w')+'">Tunnel: '+E(t.st)+(t.seit?' seit '+new Date(t.seit).toLocaleString('de-DE'):'')+(t.fehler?' – '+E(t.fehler):'')+'</p>';
  if(s.modus!='aus')h+='<button class="s" onclick="best()">Zertifikat jetzt holen</button> <span id="br"></span>';$('st').innerHTML=h}
-async function load(){try{Z=await api('GET','/api/zugang');['modus','domain','mail','ca','httpsPort','httpPort','relay','dyndns'].forEach(k=>{if($(k))$(k).value=Z[k]==null?'':Z[k]});$('token').placeholder=Z.tokenGesetzt?'gespeichert':'';st();zeig()}catch(e){$('st').innerHTML='<p class="w">'+E(e.message)+'</p>'}}
-async function sp(){const j={};['modus','domain','mail','ca','httpsPort','httpPort','relay','token','dyndns'].forEach(k=>j[k]=$(k).value);if(Z&&Z.dyndns&&j.dyndns==Z.dyndns)delete j.dyndns;$('sr').textContent='…';try{Z=await api('PUT','/api/zugang',j);$('sr').innerHTML='<span class="ok">✓ gespeichert</span>';$('token').value='';st();setTimeout(load,4000)}catch(e){$('sr').innerHTML='<span class="w">'+E(e.message)+'</span>'}}
+async function load(){try{Z=await api('GET','/api/zugang');['modus','domain','mail','ca','httpsPort','aussenPort','httpPort','relay','dyndns'].forEach(k=>{if($(k))$(k).value=Z[k]==null||Z[k]===0?'':Z[k]});$('token').placeholder=Z.tokenGesetzt?'gespeichert':'';st();zeig()}catch(e){$('st').innerHTML='<p class="w">'+E(e.message)+'</p>'}}
+async function sp(){const j={};['modus','domain','mail','ca','httpsPort','aussenPort','httpPort','relay','token','dyndns'].forEach(k=>j[k]=$(k).value);if(Z&&Z.dyndns&&j.dyndns==Z.dyndns)delete j.dyndns;$('sr').textContent='…';try{Z=await api('PUT','/api/zugang',j);$('sr').innerHTML='<span class="ok">✓ gespeichert</span>';$('token').value='';st();setTimeout(load,4000)}catch(e){$('sr').innerHTML='<span class="w">'+E(e.message)+'</span>'}}
 async function best(){$('br').textContent='bestellt … (bis zu einer Minute)';try{await api('POST','/api/zugang/zertifikat');$('br').innerHTML='<span class="ok">✓ ausgestellt</span>'}catch(e){$('br').innerHTML='<span class="w">'+E(e.message)+'</span>'}load()}
-['httpsPort','httpPort'].forEach(k=>$(k).addEventListener('input',anl));load();
+['httpsPort','aussenPort','httpPort'].forEach(k=>$(k).addEventListener('input',anl));load();
+</script>`);
+}
+/* Zentrale des Herstellers: nächtliche Technik-Meldung (ohne Kundendaten) und Lizenz – siehe meldung.js */
+let ZENTRALE = null;
+function zentraleBericht() {
+  const st = readJson(P.status, {}), z = ZUGANG ? ZUGANG.status() : null, aktiv = USERS.filter(x => !x.disabled);
+  let upd = null; try { upd = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'protokoll', 'update-status.json'), 'utf8').replace(/^\uFEFF/, '')); } catch (e) { /* ohne Setup kein Update-Stand */ }
+  return {
+    sicherung: { letzte: st.backup || '', zweitkopie: !!CFG.filesBackupDir },
+    nacht: st.last ? { zeit: st.last.at, ok: !!st.last.ok, dauer: st.last.dauer } : null,
+    update: upd ? { datum: upd.datum, ergebnis: upd.ergebnis, von: upd.von, nach: upd.nach, meldung: String(upd.meldung || '').slice(0, 200) } : null,
+    zugang: z ? { modus: z.modus, zertTage: z.cert ? z.cert.tage : null, tunnel: z.tunnel.st } : null,
+    benutzer: { mitarbeiter: aktiv.filter(x => x.role !== 'portal').length, portal: aktiv.filter(x => x.role === 'portal').length },
+    programm: VERSION, datensaetze: store.docs.size,
+    dienste: { mail: !!mailName(), postfach: !!(CFG.inbox && CFG.inbox.type && CFG.inbox.type !== 'aus'), ki: CFG.ki && CFG.ki.key ? 'cloud' : 'aus' }
+  };
+}
+function zentralePage() {
+  return page('Zentrale und Lizenz – ' + CFG.name, `<h1>Zentrale und Lizenz</h1><p><a href="/">← zur Hausverwaltung</a> · <a href="/benutzer">Benutzer und Server</a></p>
+<p class="mu">Einmal je Nacht meldet dieser Server der Zentrale des Herstellers seinen technischen Zustand (Ferndiagnose, im Grundpreis enthalten). Gemeldet werden nur Technikwerte – keine Namen, keine Adressen, keine Dokumente. Unten steht genau, was gesendet wird. Zurück kommt die Lizenz: Sie zeigt die gebuchten Zusatzstufen und sperrt nie den Zugriff auf die eigenen Daten.</p>
+<div id="st">Lädt …</div>
+<h3 style="margin-top:26px">Verbindung</h3>
+<label>Adresse der Zentrale<input id="url" placeholder="https://zentrale.beispiel.de"></label>
+<label>Kundennummer<input id="kunde" placeholder="K1001"></label>
+<label>Schlüssel (von der Zentrale; leer lassen, um den gespeicherten zu behalten)<input id="schluessel" type="password" autocomplete="off"></label>
+<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="an" style="width:auto;margin:0"> Nächtliche Meldung an</label>
+<button onclick="sp()">Speichern</button> <button class="s" onclick="mel()">Jetzt melden</button> <span id="sr"></span>
+<h3 style="margin-top:26px">Was gemeldet wird</h3><p class="mu">Genau dieser Inhalt geht an die Zentrale (Beispiel von jetzt):</p><pre id="vs" style="background:#f6f6f6;padding:10px;font-size:12px;overflow:auto;max-height:420px"></pre>
+<script>
+const H={'Content-Type':'application/json','X-HV':'1'},$=i=>document.getElementById(i),E=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function api(m,u,b){const r=await fetch(u,{method:m,headers:H,body:b?JSON.stringify(b):undefined});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error((j.error&&j.error.message)||r.status);return j}
+let Z=null;const dt=s=>s?new Date(s).toLocaleString('de-DE'):'noch nie';
+function st(){const s=Z.status,L=s.lizenz;let h='';
+ h+='<p>'+(s.url&&s.kunde?'Verbunden mit <b>'+E(s.url)+'</b> als <b>'+E(s.kunde)+'</b>.':'<span class="w">Noch nicht eingerichtet.</span>')+' Letzte Meldung: '+E(dt(s.letzte))+(s.an?' · nächste täglich ab '+E(s.naechste)+' Uhr':' · nächtliche Meldung ist aus')+'</p>';
+ if(s.fehler)h+='<p class="w">Letzter Fehler: '+E(s.fehler)+'</p>';
+ if(s.nachricht)h+='<div style="background:#f0f7ff;border:1px solid #bcd;border-radius:8px;padding:10px 14px;margin:8px 0"><b>Nachricht der Zentrale:</b> '+E(s.nachricht)+'</div>';
+ (s.hinweise||[]).forEach(x=>{h+='<p class="mu">'+E(x)+'</p>'});
+ h+='<h3>Lizenz</h3><p class="'+(L.zustand=='gueltig'?'ok':'w')+'">'+E(L.text)+(L.daten?' Gültig bis '+E(new Date(L.daten.bis).toLocaleDateString('de-DE'))+' · Update-Kanal '+E(L.daten.kanal):'')+'</p>';
+ h+='<table><tr><th>Stufe</th><th></th></tr><tr><td>Grundpaket mit Ferndiagnose</td><td class="ok">enthalten</td></tr>'+(L.stufen||[['Tunnel über die Zentrale'],['Wartungsbefehle aus der Zentrale'],['Support-Sitzung nach Freigabe']].map(x=>({name:x[0]}))).map(x=>'<tr style="'+(x.gebucht?'':'color:#9ca3af')+'"><td>'+E(x.name)+'</td><td>'+(x.gebucht?'<span class="ok">gebucht</span>':'nicht gebucht')+'</td></tr>').join('')+'</table>';
+ $('st').innerHTML=h;$('vs').textContent=JSON.stringify(Z.vorschau,null,1)}
+async function load(){try{Z=await api('GET','/api/zentrale');const s=Z.status;$('url').value=s.url||'';$('kunde').value=s.kunde||'';$('an').checked=!!s.an;$('schluessel').placeholder=s.schluesselGesetzt?'gespeichert':'';st()}catch(e){$('st').innerHTML='<p class="w">'+E(e.message)+'</p>'}}
+async function sp(){$('sr').textContent='…';try{await api('PUT','/api/zentrale',{url:$('url').value,kunde:$('kunde').value,schluessel:$('schluessel').value,an:$('an').checked});$('schluessel').value='';$('sr').innerHTML='<span class="ok">✓ gespeichert</span>';load()}catch(e){$('sr').innerHTML='<span class="w">'+E(e.message)+'</span>'}}
+async function mel(){$('sr').textContent='meldet …';try{await api('POST','/api/zentrale/melden');$('sr').innerHTML='<span class="ok">✓ angenommen</span>'}catch(e){$('sr').innerHTML='<span class="w">'+E(e.message)+'</span>'}load()}
+load();
 </script>`);
 }
 const lanAdressen = () => Object.values(os.networkInterfaces()).flat().filter(a => a && a.family === 'IPv4' && !a.internal && !/^169\.254\./.test(a.address)).map(a => a.address);
@@ -1505,6 +1551,7 @@ async function handle(req, res) {
   if (p === '/bank' && M === 'GET') return u.role === 'admin' ? send(res, 200, bankPage(), 'text/html; charset=utf-8') : send(res, 403, 'Nur für Admins.');
   if (p === '/portale' && M === 'GET') return u.role === 'admin' ? send(res, 200, portalePage(), 'text/html; charset=utf-8') : send(res, 403, 'Nur für Admins.');
   if (p === '/zugang' && M === 'GET') return u.role === 'admin' ? send(res, 200, zugangPage(), 'text/html; charset=utf-8') : send(res, 403, 'Nur für Admins.');
+  if (p === '/zentrale' && M === 'GET') return u.role === 'admin' ? send(res, 200, zentralePage(), 'text/html; charset=utf-8') : send(res, 403, 'Nur für Admins.');
   const bbm = /^\/bank\/brief\/([a-f0-9]{12})$/.exec(p);
   if (bbm && M === 'GET') {
     if (u.role !== 'admin') return send(res, 403, 'Nur für Admins.');
@@ -1613,6 +1660,16 @@ async function handle(req, res) {
   if (p === '/api/pruefen' && M === 'POST') return json(res, 200, await nightlyCheck('manuell'));
   /* Bankzugänge */
   /* Immobilienportale: Zugänge (nur Admin) und Veröffentlichen (alle, die schreiben dürfen) */
+  if (p === '/api/zentrale' || p === '/api/zentrale/melden') {
+    if (!admin) return fail(res, 403, 'forbidden', 'Nur für Admins.');
+    if (!ZENTRALE) return fail(res, 503, 'unavailable', 'Die Verbindung zur Zentrale ist in diesem Modus nicht aktiv.');
+    try {
+      if (p === '/api/zentrale' && M === 'GET') return json(res, 200, { status: ZENTRALE.status(), vorschau: ZENTRALE.vorschau() });
+      if (p === '/api/zentrale' && M === 'PUT') return json(res, 200, ZENTRALE.setzen(await bodyJson(req, 8192), u.name));
+      if (p === '/api/zentrale/melden' && M === 'POST') return json(res, 200, await ZENTRALE.melden(u.name));
+    } catch (e) { return fail(res, 400, 'zentrale', e.message); }
+    return fail(res, 405, 'method', 'Methode nicht erlaubt.');
+  }
   if (p === '/api/zugang' || p === '/api/zugang/zertifikat') {
     if (!admin) return fail(res, 403, 'forbidden', 'Nur für Admins.');
     if (!ZUGANG) return fail(res, 503, 'unavailable', 'Zugang von außen ist in diesem Modus nicht aktiv.');
@@ -1737,6 +1794,10 @@ async function cli(a) {
   ZUGANG = Zugang.create({ dataDir: DATA, log, audit, handler: serve });
   { let pub = CFG.publicUrl || ''; Object.defineProperty(CFG, 'publicUrl', { get: () => pub || ZUGANG.url(), set: v => { pub = v; }, enumerable: true, configurable: true }); }
   ZUGANG.start();
+  /* gemeldet wird die installierte Paketversion (app\version.json aus Release.ps1, dieselbe Zählung wie beim Update), sonst die Programmversion */
+  const paketVersion = (() => { try { return String(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'version.json'), 'utf8').replace(/^\uFEFF/, '')).version || ''); } catch (e) { return ''; } })();
+  ZENTRALE = Meldung.create({ dataDir: DATA, vorgabeUrl: CFG.zentrale || '', version: paketVersion || VERSION, log, audit, bericht: zentraleBericht });
+  ZENTRALE.start();
   server.requestTimeout = 0; // große Videos und Live-Verbindungen
   server.headersTimeout = 60000;
   server.listen(CFG.port, CFG.host, () => {
