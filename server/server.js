@@ -23,6 +23,7 @@ const Portale = require('./portale.js');
 const PWA = require('./pwa.js');
 const Zugang = require('./zugang.js');
 const Meldung = require('./meldung.js');
+const Ki = require('./ki.js');
 
 const VERSION = '1.0';
 const DIR = __dirname;
@@ -267,7 +268,7 @@ ${needTotp(u) ? '<p class="w"><b>Bitte zuerst die Zwei-Faktor-Anmeldung einricht
 ${adm ? `<h3 style="margin-top:28px">Benutzer</h3><div id="ul">…</div>
 <h4>Neuer Benutzer</h4><label>Name<input id="nn"></label><label>Anmeldename<input id="nl"></label><label>Rolle<select id="nr"><option value="mitarbeiter">Mitarbeiter (lesen und schreiben)</option><option value="lesen">Nur lesen</option><option value="admin">Admin (alles, auch Einstellungen)</option></select></label>
 <button onclick="add()">Anlegen</button> <span id="ar"></span><p class="mu">Das Startpasswort wird einmal angezeigt. Gib es persönlich weiter; die Person ändert es danach hier selbst.<br>In der Software ordnet der Admin neue Personen anschließend unter Einstellungen › Mitarbeiter und Zugänge zu.</p>
-<h3 style="margin-top:28px">Zugang von außen</h3><p>Für Mitarbeiter unterwegs und das Portal der Mieter und Eigentümer: Adresse mit Zertifikat, per Portfreigabe oder Tunnel über die Zentrale. <a href="/zugang">Zugang von außen einrichten</a></p><h3 style="margin-top:28px">Zentrale und Lizenz</h3><p>Nächtliche Technik-Meldung an den Hersteller (ohne Kundendaten), Lizenz und gebuchte Stufen: <a href="/zentrale">Zentrale und Lizenz</a></p><h3 style="margin-top:28px">Bankzugänge</h3><p>Kontoumsätze automatisch per EBICS, FinTS oder finAPI abholen: <a href="/bank">Bankzugänge verwalten</a></p><h3 style="margin-top:28px">Immobilienportale</h3><p>Inserate mit einem Klick auf ImmoScout24, Immowelt und Kleinanzeigen veröffentlichen: <a href="/portale">Portalzugänge verwalten</a></p>
+<h3 style="margin-top:28px">Zugang von außen</h3><p>Für Mitarbeiter unterwegs und das Portal der Mieter und Eigentümer: Adresse mit Zertifikat, per Portfreigabe oder Tunnel über die Zentrale. <a href="/zugang">Zugang von außen einrichten</a></p><h3 style="margin-top:28px">Zentrale und Lizenz</h3><p>Nächtliche Technik-Meldung an den Hersteller (ohne Kundendaten), Lizenz und gebuchte Stufen: <a href="/zentrale">Zentrale und Lizenz</a></p><h3 style="margin-top:28px">KI</h3><p>Tag- und Nachtmodell auf diesem Server, nach Hardware gewählt, oder Cloud-Anbindung: <a href="/ki">KI einrichten</a></p><h3 style="margin-top:28px">Bankzugänge</h3><p>Kontoumsätze automatisch per EBICS, FinTS oder finAPI abholen: <a href="/bank">Bankzugänge verwalten</a></p><h3 style="margin-top:28px">Immobilienportale</h3><p>Inserate mit einem Klick auf ImmoScout24, Immowelt und Kleinanzeigen veröffentlichen: <a href="/portale">Portalzugänge verwalten</a></p>
 <h3 style="margin-top:28px">Server</h3><div id="st">…</div><button onclick="run()">Fristen jetzt prüfen</button> <span id="rr"></span>
 <h3 style="margin-top:28px">Kalender abonnieren</h3><p>Diese Adresse in Outlook, Apple Kalender, Google Kalender oder Thunderbird als <b>Internetkalender abonnieren</b>. Sie enthält alle offenen Fristen, Termine und Eigentümerversammlungen und aktualisiert sich selbst.</p>
 <p><code id="ics">${esc((base || '') + '/kalender/' + CAL_TOKEN + '.ics')}</code></p><p class="mu">Wer diese Adresse kennt, sieht die Termine. Nicht weitergeben.</p>` : ''}
@@ -887,6 +888,71 @@ async function best(){$('br').textContent='bestellt … (bis zu einer Minute)';t
 }
 /* Zentrale des Herstellers: nächtliche Technik-Meldung (ohne Kundendaten) und Lizenz – siehe meldung.js */
 let ZENTRALE = null;
+/* ---------------- KI-Stufen (server/ki.js): Modelle auf diesem Server, sonst Cloud ----------------
+   Einstellungen: config.json "ki" (Schlüssel für die Cloud nur dort) und data/ki.json (Seite /ki, ohne Schlüssel). */
+let KI = null;
+const KI_FELDER = ['modus', 'art', 'laufzeit', 'tagModell', 'nachtModell', 'vramGB', 'nachtVon', 'nachtBis', 'nachtMax'];
+const kiCfg = () => Object.assign({}, CFG.ki || {}, readJson(path.join(DATA, 'ki.json'), {}), { key: (CFG.ki && CFG.ki.key) || '' });
+function kiSetzen(j, wer) {
+  const alt = readJson(path.join(DATA, 'ki.json'), {}), n = Object.assign({}, alt);
+  KI_FELDER.forEach(k => { if (j[k] !== undefined) n[k] = typeof j[k] === 'string' ? j[k].trim() : j[k]; });
+  if (n.modus && !['auto', 'lokal', 'cloud', 'aus'].includes(n.modus)) throw new Error('Unbekannte Betriebsart.');
+  if (n.art && !['ollama', 'openai'].includes(n.art)) throw new Error('Laufzeit: ollama oder openai.');
+  if (n.laufzeit && !/^https?:\/\/[^\s/]+(:\d+)?\/?$/.test(n.laufzeit)) throw new Error('Adresse der Laufzeit wie http://127.0.0.1:11434 angeben.');
+  ['nachtVon', 'nachtBis'].forEach(k => { if (n[k] && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(n[k])) throw new Error('Zeit als HH:MM angeben.'); });
+  ['tagModell', 'nachtModell'].forEach(k => { if (n[k] && !/^[\w.:\/-]{1,80}$/.test(n[k])) throw new Error('Modellname ungültig.'); });
+  n.vramGB = Math.max(0, Math.min(512, +n.vramGB || 0)); n.nachtMax = Math.max(1, Math.min(2000, +n.nachtMax || 200));
+  writeJson(path.join(DATA, 'ki.json'), n); audit(wer, 'ki geändert', KI_FELDER.filter(k => JSON.stringify(alt[k]) !== JSON.stringify(n[k])).join(', ') || '–');
+}
+const KI_RATE = new Map();
+function kiZuViel(id) { const t = Date.now(), l = (KI_RATE.get(id) || []).filter(x => t - x < 60e3); l.push(t); KI_RATE.set(id, l); return l.length > 40; }
+/* Werkzeuge und Nachrichten aus der App auf das Nötige kürzen */
+function kiReq(j) {
+  const msgs = (Array.isArray(j.messages) ? j.messages : []).slice(-60).map(m => ({ role: ['system', 'user', 'assistant', 'tool'].includes(m && m.role) ? m.role : 'user', content: String(m && typeof m.content === 'string' ? m.content : Array.isArray(m && m.content) ? m.content.map(x => (x && x.text) || '').join('') : '').slice(0, 40000),
+    tool_calls: Array.isArray(m && m.tool_calls) ? m.tool_calls.slice(0, 10).map(c => ({ id: String(c.id || '').slice(0, 80), name: String(c.name || '').slice(0, 80), input: c.input && typeof c.input === 'object' ? c.input : {} })) : undefined,
+    tool_call_id: m && m.tool_call_id ? String(m.tool_call_id).slice(0, 80) : undefined, name: m && m.name ? String(m.name).slice(0, 80) : undefined }));
+  const tools = (Array.isArray(j.tools) ? j.tools : []).slice(0, 40).filter(t => t && /^[\w-]{1,64}$/.test(t.name || '')).map(t => ({ name: t.name, description: String(t.description || '').slice(0, 2000), parameters: t.parameters && typeof t.parameters === 'object' ? t.parameters : { type: 'object', properties: {} } }));
+  return { messages: msgs, tools, json: !!j.json, rolle: j.rolle === 'nacht' ? 'nacht' : 'tag' };
+}
+function kiPage() {
+  return page('KI – ' + CFG.name, `<h1>KI auf diesem Server</h1><p><a href="/">← zur Hausverwaltung</a> · <a href="/benutzer">Benutzer und Server</a></p>
+<p class="mu">Die KI läuft auf diesem Server: Ein kleines <b>Tagmodell</b> hilft beim Vorsortieren und Kontieren von Rechnungen, beim Auslesen von Anfragen und im KI-Assistenten. Nachts prüft ein größeres <b>Nachtmodell</b> die Kontierungen des Tages gegen, wenn Speicher und Zeitfenster reichen; es ändert nichts, Auffälligkeiten stehen im Posteingang. Es ist immer nur ein Modell geladen. Welche Modelle passen, ergibt sich aus der Hardware und der Modellliste der Zentrale. Ist der Server zu schwach, bleibt die Cloud-Anbindung (Schlüssel nur in config.json unter ki.key; dann gehen die Anfragen an den Anbieter, dafür braucht es einen Vertrag zur Auftragsverarbeitung).</p>
+<div id="st">Lädt …</div>
+<h3 style="margin-top:26px">Einstellungen</h3>
+<label>Betriebsart<select id="modus"><option value="auto">automatisch: lokal, wenn ein Modell passt, sonst Cloud</option><option value="lokal">nur lokal</option><option value="cloud">nur Cloud</option><option value="aus">aus</option></select></label>
+<label>Laufzeit<select id="art"><option value="ollama">Ollama</option><option value="openai">OpenAI-kompatibel (llama.cpp-Server, LM Studio)</option></select></label>
+<label>Adresse der Laufzeit<input id="laufzeit" placeholder="http://127.0.0.1:11434"></label>
+<label>Tagmodell (leer = automatisch)<input id="tagModell"></label>
+<label>Nachtmodell (leer = automatisch)<input id="nachtModell"></label>
+<label>Grafikspeicher in GB (0 = selbst messen)<input id="vramGB" type="number" min="0"></label>
+<label>Nachtfenster von<input id="nachtVon" placeholder="01:00"></label><label>bis<input id="nachtBis" placeholder="03:15"></label>
+<button onclick="sp()">Speichern</button> <button class="s" onclick="post('/api/ki/messen','misst …')">Hardware messen und Liste holen</button> <button class="s" onclick="tst()">KI testen</button> <button class="s" onclick="post('/api/ki/nacht','prüft …')">Nachtprüfung jetzt</button> <span id="sr"></span>
+<script>
+const H={'Content-Type':'application/json','X-HV':'1'},$=i=>document.getElementById(i),E=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function api(m,u,b){const r=await fetch(u,{method:m,headers:H,body:b?JSON.stringify(b):undefined});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error((j.error&&j.error.message)||r.status);return j}
+let K=null;const Q={lokal:'lokal auf diesem Server',cloud:'Cloud-Anbindung',aus:'aus'};
+function st(){const k=K,hw=k.hw||{},w=k.wahl||{},n=k.nacht;let h='';
+ h+='<p class="'+(k.quelle=='aus'?'w':'ok')+'"><b>KI: '+E(Q[k.quelle])+'</b>'+(k.grund?' – '+E(k.grund):'')+'</p>';
+ if(k.lizenz)h+='<p class="mu">Laut Lizenz: '+E({auto:'KI nach Hardware',cloud:'Cloud-Anbindung',aus:'keine KI'}[k.lizenz]||k.lizenz)+'</p>';
+ h+='<h3>Hardware und Modellwahl</h3><p>'+E(hw.ramGB)+' GB Arbeitsspeicher · '+E(hw.kerne)+' Kerne · '+(hw.vramGB?E(hw.vramGB)+' GB Grafikspeicher':'keine Grafikkarte erkannt')+(hw.am?' <span class="mu">(gemessen '+E(new Date(hw.am).toLocaleString('de-DE'))+')</span>':'')+'<br>'+E(w.text||'')+'</p>';
+ h+='<p>Tagmodell: <b>'+E(k.tagModell||'–')+'</b> · Nachtmodell: <b>'+E(k.nachtModell||'–')+'</b>'+(k.aktiv?' · geladen: '+E(k.aktiv):' · gerade keins geladen')+(k.nachtLaeuft?' · <b>Nachtlauf läuft</b>':'')+'</p>';
+ if(k.quelle!='cloud'){h+=k.laufzeitFehler?'<p class="w">Laufzeit ('+E(k.laufzeit)+'): '+E(k.laufzeitFehler)+'. Ollama auf diesem Server installieren und starten (siehe LIESMICH, Abschnitt KI-Stufen).</p>':'<p class="ok">Laufzeit erreichbar ('+E(k.laufzeit)+'). Installiert: '+E((k.installiert||[]).join(', ')||'noch keine Modelle')+'</p>';
+  (k.fehlt||[]).forEach(m=>{h+='<p class="w">Modell '+E(m)+' fehlt auf der Laufzeit. '+(k.art=='ollama'?'<button class="s" onclick="lad(\\''+E(m)+'\\')">Jetzt laden</button> (lädt aus dem Netz, mehrere GB) oder auf dem Server: <code>ollama pull '+E(m)+'</code>':'Bitte in der Laufzeit einrichten.')+'</p>'})}
+ if(k.laden)h+='<p class="mu">Laden '+E(k.laden.id)+': '+(k.laden.laeuft?'läuft seit '+E(new Date(k.laden.start).toLocaleTimeString('de-DE')):k.laden.fehler?'<span class="w">'+E(k.laden.fehler)+'</span>':'fertig')+'</p>';
+ h+='<p class="mu">Cloud: '+(k.cloudSchluessel?'Schlüssel in config.json hinterlegt, Modell '+E(k.cloudModell):'kein Schlüssel hinterlegt')+'</p>';
+ const L=k.liste||{modelle:[]},pa=(m,r)=>(m.rolle==r||m.rolle=='beide')&&((hw.vramGB&&m.vramGB&&m.vramGB<=hw.vramGB)||(m.ramGB<=hw.ramGB-(r=='tag'?8:4)&&hw.kerne>=(m.kerne||4)));
+ h+='<h3>Modellliste</h3><p class="mu">Stand '+E(L.stand)+' · Quelle '+E(L.quelle)+'</p><table><tr><th>Modell</th><th>Rolle</th><th>RAM</th><th>Grafik</th><th>passt tags</th><th>passt nachts</th><th>gemessen</th></tr>'+L.modelle.map(m=>{const s=(k.modelleStat||{})[m.id];return '<tr><td>'+E(m.name||m.id)+'<br><span class="mu">'+E(m.id)+'</span></td><td>'+E(m.rolle)+'</td><td>'+E(m.ramGB)+' GB</td><td>'+E(m.vramGB||'–')+' GB</td><td>'+(pa(m,'tag')?'✓':'–')+'</td><td>'+(pa(m,'nacht')?'✓':'–')+'</td><td>'+(s?E(s.tokS)+' Token/s · '+E(s.n)+' Aufrufe':'–')+'</td></tr>'}).join('')+'</table>';
+ const kp=k.kapazitaet||{stunden:[]};h+='<h3>Kapazität tagsüber</h3><p>'+(kp.tagCpuFrei!=null?'8–18 Uhr im Mittel <b>'+E(kp.tagCpuFrei)+' %</b> Rechenzeit frei, <b>'+E(kp.tagRamFrei)+' GB</b> Speicher frei.':'Noch keine Messwerte (jede Minute eine Messung).')+'</p>'+(kp.stunden.length?'<table><tr><th>Stunde</th>'+kp.stunden.map(x=>'<th>'+x.h+'</th>').join('')+'</tr><tr><td>Last %</td>'+kp.stunden.map(x=>'<td>'+E(Math.round(x.cpu))+'</td>').join('')+'</tr><tr><td>frei GB</td>'+kp.stunden.map(x=>'<td>'+E(Math.round(x.ramFrei))+'</td>').join('')+'</tr></table>':'');
+ h+='<h3>Nachtprüfung</h3><p class="mu">Täglich '+E(k.nachtVon)+'–'+E(k.nachtBis)+' Uhr (vor dem Update um 03:30).</p>'+(n?'<p>'+E(new Date(n.start).toLocaleString('de-DE'))+' · '+E(n.modell||'')+' · '+E(n.text)+'</p>'+(n.auffaellig&&n.auffaellig.length?'<ul>'+n.auffaellig.map(x=>'<li>'+E(x.lief)+' Nr. '+E(x.nr)+' ('+E(x.obj)+'): '+E(x.konto)+' – '+E(x.grund)+(x.vorschlag?' <b>Vorschlag:</b> '+E(x.vorschlag):'')+'</li>').join('')+'</ul>':''):'<p>Noch kein Nachtlauf.</p>');
+ $('st').innerHTML=h}
+async function load(){try{K=await api('GET','/api/ki');['modus','art','laufzeit','nachtVon','nachtBis','vramGB'].forEach(f=>$(f).value=K[f]==null?'':K[f]);$('tagModell').value=K.cfgTag||'';$('nachtModell').value=K.cfgNacht||'';st()}catch(e){$('st').innerHTML='<p class="w">'+E(e.message)+'</p>'}}
+async function sp(){$('sr').textContent='…';try{await api('PUT','/api/ki',{modus:$('modus').value,art:$('art').value,laufzeit:$('laufzeit').value,tagModell:$('tagModell').value,nachtModell:$('nachtModell').value,vramGB:$('vramGB').value,nachtVon:$('nachtVon').value,nachtBis:$('nachtBis').value});$('sr').innerHTML='<span class="ok">✓ gespeichert</span>';load()}catch(e){$('sr').innerHTML='<span class="w">'+E(e.message)+'</span>'}}
+async function post(u,t){$('sr').textContent=t;try{const r=await api('POST',u);$('sr').innerHTML='<span class="ok">✓ '+E(r.text||'erledigt')+'</span>'}catch(e){$('sr').innerHTML='<span class="w">'+E(e.message)+'</span>'}load()}
+async function tst(){$('sr').textContent='fragt die KI …';const t=Date.now();try{const r=await api('POST','/api/ki/test');$('sr').innerHTML='<span class="ok">✓ '+E(r.modell)+' ('+((Date.now()-t)/1000).toFixed(1)+' s): '+E(r.text)+'</span>'}catch(e){$('sr').innerHTML='<span class="w">'+E(e.message)+'</span>'}load()}
+async function lad(m){$('sr').textContent='startet …';try{await api('POST','/api/ki/laden',{modell:m});$('sr').innerHTML='<span class="ok">✓ Laden gestartet</span>'}catch(e){$('sr').innerHTML='<span class="w">'+E(e.message)+'</span>'}load()}
+load();
+</script>`);
+}
 function zentraleBericht() {
   const st = readJson(P.status, {}), z = ZUGANG ? ZUGANG.status() : null, aktiv = USERS.filter(x => !x.disabled);
   let upd = null; try { upd = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'protokoll', 'update-status.json'), 'utf8').replace(/^\uFEFF/, '')); } catch (e) { /* ohne Setup kein Update-Stand */ }
@@ -897,7 +963,7 @@ function zentraleBericht() {
     zugang: z ? { modus: z.modus, zertTage: z.cert ? z.cert.tage : null, tunnel: z.tunnel.st } : null,
     benutzer: { mitarbeiter: aktiv.filter(x => x.role !== 'portal').length, portal: aktiv.filter(x => x.role === 'portal').length },
     programm: VERSION, datensaetze: store.docs.size,
-    dienste: { mail: !!mailName(), postfach: !!(CFG.inbox && CFG.inbox.type && CFG.inbox.type !== 'aus'), ki: CFG.ki && CFG.ki.key ? 'cloud' : 'aus' }
+    dienste: { mail: !!mailName(), postfach: !!(CFG.inbox && CFG.inbox.type && CFG.inbox.type !== 'aus'), ki: KI ? KI.bericht() : 'aus' }
   };
 }
 function zentralePage() {
@@ -950,14 +1016,12 @@ function extZuPut(host, j, who) {
 async function extVorschlag(host, felder, bisher) {
   felder = (Array.isArray(felder) ? felder : []).slice(0, 200);
   const heur = EXTF ? EXTF.vorschlag(felder) : {};
-  if (!(CFG.ki && CFG.ki.key)) return { map: heur, quelle: 'heuristik', hinweis: 'Für den KI-Vorschlag auf dem Server unter ki.key einen Schlüssel eintragen (KI-Stufen).' };
+  if (!KI || KI.quelle().q === 'aus') return { map: heur, quelle: 'heuristik', hinweis: 'Für den KI-Vorschlag auf dem Server die KI einrichten (Seite /ki).' };
   const ziel = (EXTF ? EXTF.ZIEL : []).map(z => z[0] + ': ' + z[1]).join('\n');
   const prompt = 'Du ordnest Felder eines deutschen Immobilien-Exposés den Formularfeldern einer Portalseite (' + host + ') zu.\nZielfelder (Schlüssel: Bedeutung):\n' + ziel + '\n\nFormularfelder der Seite als JSON (sel = Selektor, label = Beschriftung, name, type, req = Pflicht, opts = Auswahl):\n' + JSON.stringify(felder) + '\n\nBisherige Zuordnung (kann veraltet sein): ' + JSON.stringify(bisher || {}) + '\n\nAntworte nur mit einem JSON-Objekt { "zielschlüssel": "sel" } für jedes Zielfeld, das es auf der Seite gibt. Kein Feld doppelt, keine Erklärung.';
   try {
-    const r = await new Promise((resolve, reject) => { const body = JSON.stringify({ model: CFG.ki.model || 'claude-sonnet-5-5', max_tokens: 2000, messages: [{ role: 'user', content: prompt }] });
-      const q = require('https').request({ host: 'api.anthropic.com', path: '/v1/messages', method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': CFG.ki.key, 'anthropic-version': '2023-06-01', 'Content-Length': Buffer.byteLength(body) } }, res => { let d = ''; res.on('data', c => d += c); res.on('end', () => { try { const j = JSON.parse(d); if (res.statusCode !== 200) return reject(new Error((j.error && j.error.message) || ('KI antwortet mit ' + res.statusCode))); resolve(j); } catch (e) { reject(e); } }); });
-      q.on('error', reject); q.setTimeout(60000, () => q.destroy(new Error('Zeitüberschreitung'))); q.end(body); });
-    const txt = (r.content || []).map(c => c.text || '').join(''), m = /\{[\s\S]*\}/.exec(txt); const j = m ? JSON.parse(m[0]) : {};
+    const r = await KI.chat({ messages: [{ role: 'user', content: prompt }], json: true });
+    const txt = r.text || '', m = /\{[\s\S]*\}/.exec(txt); const j = m ? JSON.parse(m[0]) : {};
     const sels = new Set(felder.map(x => x.sel)), map = {};
     Object.keys(j).forEach(k => { if (EX_KEYS.includes(k) && typeof j[k] === 'string' && sels.has(j[k]) && !Object.values(map).includes(j[k])) map[k] = j[k]; });
     Object.keys(heur).forEach(k => { if (!map[k] && !Object.values(map).includes(heur[k])) map[k] = heur[k]; });
@@ -973,7 +1037,7 @@ async function extApi(req, res, p, M) {
   const h = sha(tok), u = USERS.find(x => x.extKey && x.extKey === h && !x.disabled && x.role !== 'portal');
   if (!u) { failTry(ip); return fail(res, 401, 'unauthenticated', 'Der Erweiterungsschlüssel ist nicht gültig. Unter Benutzer und Server einen neuen erzeugen.'); }
   const admin = u.role === 'admin';
-  if (p === '/api/ext/ping' && M === 'GET') return json(res, 200, { ok: true, name: CFG.name, user: u.name, admin, ki: !!(CFG.ki && CFG.ki.key), portale: PORTALE.list().konten.map(k => ({ portal: k.portal, name: k.name, modus: k.modus, aktiv: k.aktiv })) });
+  if (p === '/api/ext/ping' && M === 'GET') return json(res, 200, { ok: true, name: CFG.name, user: u.name, admin, ki: !!(KI && KI.quelle().q !== 'aus'), portale: PORTALE.list().konten.map(k => ({ portal: k.portal, name: k.name, modus: k.modus, aktiv: k.aktiv })) });
   if (p === '/api/ext/inserate' && M === 'GET') {
     const D = Core.docsToD(store), l = (D.expose || []).filter(x => x && x.id).slice(-100).reverse().map(x => { const r = { id: x.id, pt: {} }; EX_KEYS.forEach(k => { if (x[k] != null && x[k] !== '') r[k] = x[k]; }); Object.keys(x.pt || {}).forEach(k => { const s = x.pt[k] || {}; r.pt[k] = { st: s.st || '', pid: s.pid || '', url: s.url || '' }; }); return r; });
     return json(res, 200, { inserate: l });
@@ -1551,6 +1615,7 @@ async function handle(req, res) {
   if (p === '/bank' && M === 'GET') return u.role === 'admin' ? send(res, 200, bankPage(), 'text/html; charset=utf-8') : send(res, 403, 'Nur für Admins.');
   if (p === '/portale' && M === 'GET') return u.role === 'admin' ? send(res, 200, portalePage(), 'text/html; charset=utf-8') : send(res, 403, 'Nur für Admins.');
   if (p === '/zugang' && M === 'GET') return u.role === 'admin' ? send(res, 200, zugangPage(), 'text/html; charset=utf-8') : send(res, 403, 'Nur für Admins.');
+  if (p === '/ki' && M === 'GET') return u.role === 'admin' ? send(res, 200, kiPage(), 'text/html; charset=utf-8') : send(res, 403, 'Nur für Admins.');
   if (p === '/zentrale' && M === 'GET') return u.role === 'admin' ? send(res, 200, zentralePage(), 'text/html; charset=utf-8') : send(res, 403, 'Nur für Admins.');
   const bbm = /^\/bank\/brief\/([a-f0-9]{12})$/.exec(p);
   if (bbm && M === 'GET') {
@@ -1637,6 +1702,15 @@ async function handle(req, res) {
   if (fm && (M === 'GET' || M === 'HEAD')) return download(req, res, fm[1]);
   if (fm && M === 'DELETE') return removeFile(res, u, fm[1]);
 
+  /* KI für die App: Stand und Anfragen (alle Mitarbeiter; Werkzeuge führt die App selbst aus) */
+  if (p === '/api/ki/status' && M === 'GET') return json(res, 200, KI ? await KI.status(false) : { quelle: 'aus', grund: 'Die KI ist in diesem Modus nicht aktiv.' });
+  if (p === '/api/ki/chat' && M === 'POST') {
+    if (!KI) return fail(res, 503, 'unavailable', 'Die KI ist in diesem Modus nicht aktiv.');
+    if (kiZuViel(u.id)) return fail(res, 429, 'rate_limited', 'Zu viele KI-Anfragen in kurzer Zeit. Bitte kurz warten.');
+    const j = kiReq(await bodyJson(req, 2 * 1048576));
+    try { return json(res, 200, await KI.chat(j)); }
+    catch (e) { return fail(res, e.code === 'not_granted' ? 403 : e.code === 'rate_limited' ? 429 : 502, e.code || 'ki_error', e.message); }
+  }
   if (p === '/api/mcp/tools' && M === 'GET') return json(res, 200, toolList());
   if (p === '/api/mcp' && M === 'POST') {
     if (u.role === 'lesen') return fail(res, 403, 'permission_denied', 'Nur lesen');
@@ -1660,6 +1734,18 @@ async function handle(req, res) {
   if (p === '/api/pruefen' && M === 'POST') return json(res, 200, await nightlyCheck('manuell'));
   /* Bankzugänge */
   /* Immobilienportale: Zugänge (nur Admin) und Veröffentlichen (alle, die schreiben dürfen) */
+  if (p === '/api/ki' || p.startsWith('/api/ki/')) {
+    if (!KI) return fail(res, 503, 'unavailable', 'Die KI ist in diesem Modus nicht aktiv.');
+    try {
+      if (p === '/api/ki' && M === 'GET') { const c = readJson(path.join(DATA, 'ki.json'), {}); return json(res, 200, Object.assign(await KI.status(true), { cfgTag: c.tagModell || '', cfgNacht: c.nachtModell || '' })); }
+      if (p === '/api/ki' && M === 'PUT') { kiSetzen(await bodyJson(req, 8192), u.name); await KI.messen(); return json(res, 200, await KI.status(true)); }
+      if (p === '/api/ki/messen' && M === 'POST') { const z = await KI.modelleHolen(); await KI.messen(); return json(res, 200, { text: 'gemessen' + (z ? ', Modellliste der Zentrale geholt' : '') }); }
+      if (p === '/api/ki/nacht' && M === 'POST') { const r = await KI.nachtlauf({ jetzt: true }); return json(res, 200, r); }
+      if (p === '/api/ki/laden' && M === 'POST') { const j = await bodyJson(req, 4096); return json(res, 200, KI.laden(String(j.modell || ''), u.name)); }
+      if (p === '/api/ki/test' && M === 'POST') { const r = await KI.chat({ messages: [{ role: 'user', content: 'Antworte mit einem kurzen deutschen Satz: Bist du bereit?' }] }); return json(res, 200, { text: String(r.text || '').slice(0, 300), modell: r.modell, quelle: r.quelle }); }
+    } catch (e) { return fail(res, 400, e.code || 'ki', e.message); }
+    return fail(res, 405, 'method', 'Methode nicht erlaubt.');
+  }
   if (p === '/api/zentrale' || p === '/api/zentrale/melden') {
     if (!admin) return fail(res, 403, 'forbidden', 'Nur für Admins.');
     if (!ZENTRALE) return fail(res, 503, 'unavailable', 'Die Verbindung zur Zentrale ist in diesem Modus nicht aktiv.');
@@ -1798,6 +1884,11 @@ async function cli(a) {
   const paketVersion = (() => { try { return String(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'version.json'), 'utf8').replace(/^\uFEFF/, '')).version || ''); } catch (e) { return ''; } })();
   ZENTRALE = Meldung.create({ dataDir: DATA, vorgabeUrl: CFG.zentrale || '', version: paketVersion || VERSION, log, audit, bericht: zentraleBericht });
   ZENTRALE.start();
+  KI = Ki.create({ dataDir: DATA, log, audit, cfg: kiCfg, zentraleUrl: () => (ZENTRALE && ZENTRALE.status().url) || CFG.zentrale || '',
+    lizenzKi: () => { const l = ZENTRALE && ZENTRALE.lizenz(); return l && l.zustand === 'gueltig' && l.daten ? (l.daten.ki || null) : null; },
+    daten: () => Core.docsToD(store),
+    hinweis: x => { inboxAdd([Object.assign({ quelle: 'hinweis', datum: today(), von: '', name: 'KI-Nachtprüfung' }, x)]); scheduleInbox(1000); } });
+  KI.start();
   server.requestTimeout = 0; // große Videos und Live-Verbindungen
   server.headersTimeout = 60000;
   server.listen(CFG.port, CFG.host, () => {

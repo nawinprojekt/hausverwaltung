@@ -1,0 +1,51 @@
+{
+  "stand": "2026-12-19",
+  "hinweis": "Modellliste für die KI-Stufen. Als daten/modelle.json in der Zentrale ablegen. ramGB: Bedarf im Arbeitsspeicher (CPU), vramGB: Bedarf auf der Grafikkarte, kerne: Mindestzahl Kerne für brauchbare Geschwindigkeit, rolle: tag | nacht | beide.",
+  "modelle": [
+    {
+      "id": "qwen2.5:3b",
+      "name": "Qwen 2.5 (3 Mrd.)",
+      "rolle": "tag",
+      "ramGB": 4,
+      "vramGB": 3,
+      "kerne": 4,
+      "tools": true
+    },
+    {
+      "id": "qwen2.5:7b",
+      "name": "Qwen 2.5 (7 Mrd.)",
+      "rolle": "tag",
+      "ramGB": 8,
+      "vramGB": 6,
+      "kerne": 6,
+      "tools": true
+    },
+    {
+      "id": "qwen2.5:14b",
+      "name": "Qwen 2.5 (14 Mrd.)",
+      "rolle": "beide",
+      "ramGB": 16,
+      "vramGB": 11,
+      "kerne": 8,
+      "tools": true
+    },
+    {
+      "id": "qwen2.5:32b",
+      "name": "Qwen 2.5 (32 Mrd.)",
+      "rolle": "nacht",
+      "ramGB": 32,
+      "vramGB": 22,
+      "kerne": 8,
+      "tools": true
+    },
+    {
+      "id": "llama3.3:70b",
+      "name": "Llama 3.3 (70 Mrd.)",
+      "rolle": "nacht",
+      "ramGB": 64,
+      "vramGB": 48,
+      "kerne": 12,
+      "tools": true
+    }
+  ]
+}

@@ -93,7 +93,22 @@ span.w{background:color-mix(in srgb,#e5484d 13%,transparent);color:#e5484d;paddi
  var nm=function(s){return s=='Gmail'?(S.mail||'E-Mail'):'Kalender'};
  var mcp={listTools:function(){return api('GET','/api/mcp/tools')},
   callTool:function(s,t,i){return api('POST','/api/mcp',{server:s,tool:t,input:i},nm(s))}};
- window.claude={use:async function(n){return n=='db'?db:n=='user'?user:n=='mcp'?mcp:null}};
+ /* KI des Servers (server/ki.js): ai(nachrichten,{tools,onText,signal}) → {text}; ai.json(prompt) → Objekt. Werkzeuge führt die App selbst aus. */
+ function kiAdapter(st){
+  function norm(m){var c=m&&m.content;if(Array.isArray(c))c=c.map(function(x){return typeof x=='string'?x:(x&&x.text)||''}).join('');return{role:m&&m.role||'user',content:String(c==null?'':c)}}
+  async function ai(msgs,o){o=o||{};var tools=o.tools||[],m=typeof msgs=='string'?[{role:'user',content:msgs}]:(msgs||[]).map(norm),txt='';
+   for(var i=0;i<8;i++){if(o.signal&&o.signal.aborted)throw E('aborted','Abgebrochen');
+    var r=await api('POST','/api/ki/chat',{messages:m,json:!!o.json,tools:tools.map(function(t){return{name:t.name,description:t.description,parameters:t.inputSchema||t.parameters}})});
+    if(r.text)txt=r.text;if(o.onText)try{o.onText({text:txt})}catch(e){}
+    if(!r.tool_calls||!r.tool_calls.length||!tools.length)return{text:txt,modell:r.modell,quelle:r.quelle};
+    m.push({role:'assistant',content:r.text||'',tool_calls:r.tool_calls});
+    for(var k=0;k<r.tool_calls.length;k++){var c=r.tool_calls[k],t=tools.filter(function(x){return x.name==c.name})[0],out;
+     try{out=t?await t.execute(c.input||{}):'Unbekanntes Werkzeug: '+c.name}catch(e){out='Fehler: '+((e&&e.message)||e)}
+     m.push({role:'tool',tool_call_id:c.id,name:c.name,content:typeof out=='string'?out:JSON.stringify(out)})}}
+   return{text:txt||'Die KI hat zu viele Werkzeugschritte gebraucht.'}}
+  ai.json=async function(p,o){var r=await ai([{role:'user',content:String(p)}],Object.assign({},o||{},{json:true})),s=String(r.text||'');try{return JSON.parse(s)}catch(e){var x=/\{[\s\S]*\}|\[[\s\S]*\]/.exec(s);if(x)try{return JSON.parse(x[0])}catch(e2){}throw E('invalid_json','Die KI hat kein gültiges JSON geliefert.')}};
+  ai.server=true;ai.quelle=st.quelle;ai.modell=st.quelle=='cloud'?st.cloudModell:st.tagModell;return ai}
+ window.claude={use:async function(n){if(n=='sample')return api('GET','/api/ki/status').then(function(s){return s&&s.quelle&&s.quelle!='aus'?kiAdapter(s):null}).catch(function(){return null});return n=='db'?db:n=='user'?user:n=='mcp'?mcp:null}};
  /* Dateien (Fotos, Videos) auf den Server laden */
  window.hvUpload=function(file,onp){return new Promise(function(res,rej){var x=new XMLHttpRequest();x.open('POST','/api/files');x.setRequestHeader('X-HV','1');x.setRequestHeader('X-Filename',encodeURIComponent(file.name||'datei'));x.setRequestHeader('Content-Type',file.type||'application/octet-stream');
   if(onp&&x.upload)x.upload.onprogress=function(e){if(e.lengthComputable)onp(e.loaded/e.total)};
@@ -1117,7 +1132,7 @@ if(h){r.lief=h.name;if(h.iban&&r.iban&&h.iban.replace(/\s/g,'')!=r.iban)reasons.
 if(!r.betrag)reasons.push('Betrag nicht erkannt');if(!r.nr)reasons.push('Rechnungsnummer nicht erkannt');
 /* Objekt */
 const cand={},add=(o,s)=>{(cand[o]=cand[o]||new Set()).add(s)};L('objekte').forEach(o=>{const core=nz(String(o.name).split(',')[0]);if(core&&(' '+T+' ').includes(' '+core+' '))add(o.name,'Adresse auf der Rechnung')});
-if(h){L('tickets').filter(t=>t.firma==h.name&&t.obj&&t.st!='Erledigt').forEach(t=>add(t.obj,'offener Auftrag'));L('einsaetze').filter(e=>e.hw==h.name&&e.obj&&dl(e.datum)>-120).forEach(e=>add(e.obj,'Einsatz'))}
+if(h){L('tickets').filter(t=>t.firma==h.name&&t.obj&&t.st!='Erledigt').forEach(t=>add(t.obj,'offener Auftrag'));L('einsaetze').filter(e=>e.hw==h.name&&e.obj&&dl(e.datum)>-120).forEach(e=>add(e.obj,'Einsatz'));{const ho=L('rechnungen').filter(x=>x.id!=r.id&&x.lief==h.name&&x.obj&&x.zst=='ok'),so=[...new Set(ho.map(x=>x.obj))];if(ho.length>=2&&so.length==1)add(so[0],'frühere Rechnungen')}}
 const oc=Object.keys(cand);let obj='',os=0;if(oc.length==1){obj=oc[0];os=cand[obj].has('Adresse auf der Rechnung')||cand[obj].size>1?2:1}else if(oc.length>1){const tx=oc.filter(x=>cand[x].has('Adresse auf der Rechnung'));if(tx.length==1){obj=tx[0];os=2}else reasons.push('mehrere mögliche Objekte: '+oc.join(', '))}else reasons.push('Objekt nicht erkennbar');
 if(obj)why.push('Objekt „'+obj+'“ ('+[...cand[obj]].join(' + ')+')');
 /* Konto */
@@ -1152,6 +1167,21 @@ function reView(){const A=k=>L('rechnungen').filter(r=>r.zst==k);const pr=A('pru
 return `<div class="card"><h3>Rechnungseingang</h3><div class="f"><input type="file" multiple accept=".pdf,.xml" onchange="riFiles([...this.files]);this.value=''" ${S.ri?'disabled':''}>${S.ri?'<span class="mu">Lese Rechnungen …</span>':''}</div><p class="mu">Du kannst mehrere PDFs oder E-Rechnungen (XML) auf einmal wählen. Die Software liest Lieferant, Nummer, Datum, Betrag und IBAN und ordnet nach Anschrift auf der Rechnung, offenen Aufträgen und früheren Rechnungen zu. <b>Sicher</b> heißt: alles passt, trotzdem wird nichts automatisch freigegeben. <b>Vorschlag</b>: Du bestätigst mit einem Klick. <b>Prüfen</b>: nicht zuordenbar, mit Grund. Zusätzlich wird die IBAN gegen die Kartei geprüft. Gescannte Rechnungen ohne Textebene kann die Software nicht lesen (keine Texterkennung). Rechnungen als Anhang in einem Postfach holt sie erst mit dem Login-Backend automatisch ab.</p></div>`+
 (pr.length?`<h3 class="w">🔴 Bitte prüfen (${pr.length})</h3>${pr.map(r=>riRow(r,'pruefen')).join('')}`:'')+(vo.length?`<h3>🟡 Vorschlag (${vo.length})</h3>${vo.map(r=>riRow(r,'vorschlag')).join('')}`:'')+(au.length?`<h3>🟢 Automatisch zugeordnet (${au.length}) <button class="btn" onclick="riAll()">Alle bestätigen</button></h3>${au.map(r=>riRow(r,'auto')).join('')}`:'')}
 XV.Rechnungen=()=>reView()+_view0()+rdup();
+/* KI für Rechnungen ohne sichere Zuordnung: erst die Regeln (riSug), die KI nur für den Rest – nie automatisch übernommen.
+   Wird ein Vorschlag bestätigt, steht die Rechnung mit Konto in der Historie; die nächste Rechnung dieses Lieferanten ordnen dann die Regeln zu. */
+async function riKi(r,still){if(!PL.ai||!r||(r.obj&&r.konto))return false;
+ const ob=L('objekte').map(o=>o.name).filter(Boolean),ko=L('konten').filter(k=>!k.obj).map(k=>k.nr+' '+k.bez);
+ const p='Du ordnest für eine deutsche Hausverwaltung eine Eingangsrechnung einem Objekt und einem Konto zu.\nLieferant: '+(r.lief||'–')+'\nBetrag: '+(r.betrag||'–')+'\nRechnungstext (Auszug):\n'+String(r.rtx||'').slice(0,1500)+'\n\nObjekte:\n'+ob.slice(0,150).join('\n')+'\n\nKonten:\n'+ko.slice(0,150).join('\n')+'\n\nAntworte als JSON: {"objekt":"Name aus der Liste oder leer","konto":"Konto aus der Liste oder leer","grund":"kurzer Satz"}';
+ let j;try{j=await PL.ai.json(p,{modelTier:'quick'})}catch(e){if(!still)plToast('KI: '+((e&&e.message)||e));return false}
+ const o=j&&ob.includes(j.objekt)?j.objekt:'',k=j&&ko.includes(j.konto)?j.konto:'';if(!o&&!k)return false;
+ if(o&&!r.obj)r.vo=o;if(k&&!r.konto)r.vk=k;r.kiO=o;r.kiK=k;r.zwhy=(r.zwhy||[]).filter(x=>!/^KI-Vorschlag/.test(x));r.zwhy.push('KI-Vorschlag: '+[o,k].filter(Boolean).join(' · ')+(j.grund?' – '+String(j.grund).slice(0,160):''));
+ if(r.zst=='pruefen'&&!(r.zgr||[]).some(x=>/Lieferant|IBAN|Betrag|Rechnungsnummer/.test(x)))r.zst='vorschlag';return true}
+async function riKiB(id){const r=riSel(id);if(!r)return;plToast('KI fragt …');if(await riKi(r)){sv();R()}else plToast('KI: kein passender Vorschlag')}
+{const _rf=riFiles;riFiles=async function(files){const n0=L('rechnungen').length;await _rf(files);if(!PL.ai)return;
+ const neu=L('rechnungen').slice(n0).filter(r=>r.zst!='auto'&&(!r.obj||!r.konto)).slice(0,10);if(!neu.length)return;
+ plToast('KI ordnet '+neu.length+' Rechnung(en) zu …');let n=0;for(const r of neu)if(await riKi(r,1))n++;sv();R();plToast(n?'KI: '+n+' Vorschlag/Vorschläge – bitte prüfen':'KI: kein Vorschlag')}}
+{const _rr=riRow;riRow=function(r,k){const h=_rr(r,k);return PL.ai&&k!='auto'&&(!r.obj||!r.konto)&&!(r.kiO||r.kiK)&&/<\/div>$/.test(h)?h.slice(0,-6)+`<div class="f" style="margin:6px 0 0"><button class="btn" onclick="riKiB('${r.id}')">KI fragen</button></div></div>`:h}}
+{const _rv=reView;reView=function(){const l=L('rechnungen').filter(r=>r.kiK&&r.zst=='ok'),ok=l.filter(r=>r.konto==r.kiK).length;const h=_rv();return l.length?h.replace('</h3>','</h3><p class="mu">KI-Vorschläge zum Konto: '+ok+' von '+l.length+' unverändert übernommen.</p>'):h}}
 {const _fr=freig;freig=function(){L('rechnungen').forEach(r=>{if(S.sel[r.id]&&(r.zst=='pruefen'||r.zst=='vorschlag')){S._blk=(S._blk||0)+1;S.sel[r.id]=false}});const b=S._blk;S._blk=0;_fr();if(b)mo('Hinweis',`<p>${b} Rechnung(en) wurden nicht freigegeben, weil Zuordnung oder Prüfung noch offen sind.</p>`)}}
 Object.assign(SCH,{Dienstleister:'Handwerker-Kartei und Einsätze, Rechnungen (mit automatischem Einlesen und Zuordnen), Mail-Eingang und die Hausmeister-Ansicht.'});
 
@@ -4342,6 +4372,7 @@ WT.push({c:'Aktuell',t:'Heizkostenabrechnung digital vom Messdienst',r:'§ 556 A
 const KI={chat:[],busy:0,ab:null,poll:{t:0,err:'',on:0,n:0},timer:null,jf:0};
 const KIK={lesen:['Lesen','liest Daten und ändert nichts'],intern:['Intern','ändert etwas in der Software, ohne Wirkung nach außen'],entwurf:['Entwurf','bereitet etwas vor, das ein Mensch freigeben muss']};
 const KIN_MIN=20,KIN_Q=90;
+const kiNA=()=>window.HV_SERVER?'Die KI ist auf diesem Server nicht eingerichtet oder ausgeschaltet (Admin: Benutzer und Server › KI).':'Der eingebaute Assistent steht nur im Claude-Artefakt zur Verfügung.';
 const kiCfg=()=>{const c=cfg();return{an:c.kiAn=='ja',want:c.kiStufe=='2'?2:1,name:String(c.kiName||'').replace(/[\r\n]+/g,' ').trim().slice(0,40)||'KI-Assistenz'}};
 function kiQuote(){const z=D.kiz||{},ok=+z.ok||0,no=+z.no||0,n=ok+no;return{n,ok,q:n?Math.round(ok/n*100):0}}
 const kiFrei=()=>{const q=kiQuote();return q.n>=KIN_MIN&&q.q>=KIN_Q};
@@ -4497,7 +4528,7 @@ const kiRun=(n,x,src)=>{try{return kiDo(n,x,src)}catch(e){throw new Error(String
 function kiTools(src){const ok=Object.keys(KA).filter(n=>tabOK(KA[n].r));let dir=KI_DIRECT.filter(n=>ok.includes(n)).concat(ok.filter(n=>!KI_DIRECT.includes(n)));const rest=dir.length>KI_TMAX?dir.slice(KI_TMAX-1):[];if(rest.length)dir=dir.slice(0,KI_TMAX-1);
  const t=dir.map(n=>({name:n,description:'['+KIK[KA[n].k][0]+'] '+KA[n].d,inputSchema:kiSchema(KA[n]),execute:async x=>kiRun(n,x,src)}));
  if(rest.length)t.push({name:'weitere_aktion',description:'Weitere Aktionen ohne eigenes Werkzeug: '+rest.map(n=>n+' ['+KIK[KA[n].k][0]+'] – '+KA[n].d+' Felder: '+(KA[n].p.map(p=>p.k+(p.req?' (Pflicht)':'')+(p.t=='d'?' (JJJJ-MM-TT)':'')).join(', ')||'keine')).join(' | '),inputSchema:{type:'object',properties:{aktion:{type:'string',enum:rest,description:'Name der Aktion'},daten:{type:'object',description:'Felder der Aktion'}},required:['aktion'],additionalProperties:false},execute:async x=>{if(!isO(x)||!rest.includes(x.aktion))throw new Error('Unbekannte Aktion. Möglich: '+rest.join(', ')+'.');return kiRun(x.aktion,x.daten||{},src)}});return t}
-async function kiSend(t){const inp=$('ki_in');t=String(t!=null?t:(inp?inp.value:'')).trim();if(!t||KI.busy)return;const c=kiCfg();if(!c.an)return plToast('Die KI-Schnittstelle ist ausgeschaltet.');if(!PL.ai)return plToast('Der eingebaute Assistent steht nur im Claude-Artefakt zur Verfügung.');
+async function kiSend(t){const inp=$('ki_in');t=String(t!=null?t:(inp?inp.value:'')).trim();if(!t||KI.busy)return;const c=kiCfg();if(!c.an)return plToast('Die KI-Schnittstelle ist ausgeschaltet.');if(!PL.ai)return plToast(kiNA());
  KI.busy=1;KI.chat.push({role:'user',content:kiCut(t,4000)});const ctl=typeof AbortController=='function'?new AbortController():null;KI.ab=ctl;const src={art:'assistent',ki:c.name};R();
  try{const tools=kiTools(src);
   const r=await PL.ai(kiMsgs(),{tools,cache:false,modelTier:'default',signal:ctl?ctl.signal:undefined,onText:o=>{const e=$('ki_live');if(e&&o&&typeof o.text=='string')e.textContent=o.text}});
@@ -4529,7 +4560,7 @@ function kiView(){const c=kiCfg(),adm=plAdm(),st=kiStufe(),q=kiQuote();
  return `<div class="card"><div class="f"><span class="tag ${st>1?'g':'y'}">Stufe ${st} · ${st>1?'Sachbearbeitung':'Vorschlag'}</span><span class="mu">${st>1?'Tickets, Termine und Entwürfe legt die KI selbst an.':'Die KI liest selbst; jede Änderung bestätigst du.'} Freigeben, versenden und bezahlen bleibt immer bei dir.</span></div>
   ${c.want==2&&st==1?`<p class="mu">Stufe 2 ist gewählt, greift aber erst nach ${KIN_MIN} entschiedenen Vorschlägen mit mindestens ${KIN_Q} % Zustimmung (bisher ${q.n}${q.n?', '+q.q+' %':''}).</p>`:''}</div>
  ${vor}
- <div class="card"><h3>Auftrag an die KI</h3>${PL.ai?'':'<p class="w">Der eingebaute Assistent steht nur zur Verfügung, wenn die Software als Claude-Artefakt geöffnet ist. In der einzelnen Datei bleibt der Auftragsordner als Anschluss (Einstellungen › KI-Schnittstelle).</p>'}
+ <div class="card"><h3>Auftrag an die KI</h3>${PL.ai?(PL.ai.server?`<p class="mu">KI dieses Servers: ${esc(PL.ai.quelle=='cloud'?'Cloud-Anbindung':'lokales Modell')} ${esc(PL.ai.modell||'')}</p>`:''):'<p class="w">'+(window.HV_SERVER?kiNA():'Der eingebaute Assistent steht nur zur Verfügung, wenn die Software als Claude-Artefakt geöffnet ist. In der einzelnen Datei bleibt der Auftragsordner als Anschluss (Einstellungen › KI-Schnittstelle).')+'</p>'}
   <div class="kic">${chat||'<p class="mu">Sag der KI, was sie tun soll – zum Beispiel:</p>'}</div>
   ${KI.chat.length||!PL.ai?'':`<div class="f">${KIQ.map((x,i)=>`<button class="btn" onclick="kiSend(KIQ[${i}])">${esc(x)}</button>`).join('')}</div>`}
   <div class="f" style="align-items:flex-end;margin-top:10px"><textarea id="ki_in" rows="2" style="flex:1;min-width:220px;height:66px;min-height:66px" placeholder="Auftrag oder Frage" ${PL.ai&&!KI.busy?'':'disabled'} onkeydown="if(event.key=='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();kiSend()}"></textarea>
@@ -4600,7 +4631,7 @@ function kiCard(){const c=kiCfg(),q=kiQuote(),frei=kiFrei(),st=kiStufe(),ord=abl
  <label>Name der KI im Protokoll<input value="${esc(cfg().kiName||'')}" placeholder="KI-Assistenz" maxlength="40" onchange="kiSet('kiName',this.value.trim())"></label>${c.an?`<button class="btn" onclick="kiHalt()">KI sofort anhalten</button>`:''}</div>
  <p class="mu">Zustimmung bisher: ${q.n?`${q.ok} von ${q.n} entschiedenen Vorschlägen ausgeführt (${q.q} %)`:'noch keine entschiedenen Vorschläge'}. Stufe 2 lässt sich wählen, sobald mindestens ${KIN_MIN} Vorschläge entschieden sind und ${KIN_Q} % davon ausgeführt wurden${c.want==2&&st==1?' – gewählt ist Stufe 2, bis dahin gilt Stufe 1':''}. Nach außen wirkt auf keiner Stufe etwas ohne einen Menschen: Schreiben bleiben Entwürfe bis zur Freigabe, Zahlungen brauchen die Freigabe im Vier-Augen-Prinzip.</p>
  <h3>Anschlüsse</h3>
- <div class="kia"><div><b>Eingebauter Assistent</b> ${PL.ai?'<span class="tag g">verfügbar</span>':'<span class="tag">nur im Claude-Artefakt</span>'}<p class="mu">Claude über das Artefakt – du gibst Aufträge im Klartext unter Büro › KI-Assistent.</p></div><div class="f"><button class="btn" onclick="S.set=false;S.t='Büro';gP('Büro','KI-Assistent')">Öffnen</button></div></div>
+ <div class="kia"><div><b>Eingebauter Assistent</b> ${PL.ai?'<span class="tag g">verfügbar</span>':`<span class="tag">${window.HV_SERVER?'auf dem Server nicht eingerichtet':'nur im Claude-Artefakt'}</span>`}<p class="mu">${PL.ai&&PL.ai.server?'KI dieses Servers ('+esc(PL.ai.modell||'')+')':window.HV_SERVER?'Tag- und Nachtmodell auf diesem Server (Seite /ki)':'Claude über das Artefakt'} – du gibst Aufträge im Klartext unter Büro › KI-Assistent.</p></div><div class="f"><button class="btn" onclick="S.set=false;S.t='Büro';gP('Büro','KI-Assistent')">Öffnen</button></div></div>
  <div class="kia"><div><b>Auftragsordner für eine fremde KI</b> ${!on?'<span class="tag">braucht den Ablage-Ordner</span>':ord&&c.an?'<span class="tag g">wird beobachtet</span>':ord?'<span class="tag y">eingeschaltet, Schnittstelle aus</span>':'<span class="tag">aus</span>'}<p class="mu">Im Ablage-Ordner unter <b>_KI</b>: Die KI legt Aufträge als Datei in „Eingang“, die Software antwortet in „Ausgang“. Das geht mit jeder KI, die auf den Ordner zugreifen darf. Gilt nur auf diesem Gerät und nur, solange die Software geöffnet ist.${ord&&on&&KI.poll.t?` Zuletzt nachgesehen ${new Date(KI.poll.t).toTimeString().slice(0,5)}${KI.poll.n?', '+KI.poll.n+' bearbeitet':''}.`:''}</p>${KI.poll.err?`<p class="w">${esc(KI.poll.err)}</p>`:''}</div><div class="f">${on?`<label><input type="checkbox" ${ord?'checked':''} onchange="kiOrdSet(this.checked)"> auf diesem Gerät beobachten</label>${ord?`<button class="btn" onclick="kiPoll(1)">Jetzt nachsehen</button><button class="btn" onclick="kiOrdOpen()">Ordner öffnen</button>`:''}`:''}</div></div>
  <div class="kia"><div><b>Beschreibung der Schnittstelle</b><p class="mu">Alle Aktionen mit ihren Feldern, die Regeln und die Stufe – als Datei, die jede KI lesen kann.</p></div><div class="f"><button class="btn" onclick="kiSpecDl()">Herunterladen</button></div></div>
  <details><summary><b>Katalog: ${Object.keys(KA).length} Aktionen</b></summary>${tbl(['Aktion','Art','Was sie tut'],Object.keys(KA).map(n=>`<tr><td><b>${esc(KA[n].t)}</b><br><span class="mu">${esc(n)}</span></td><td>${esc(KIK[KA[n].k][0])}${KA[n].vor?'<br><span class="mu">immer mit Bestätigung</span>':''}</td><td style="white-space:normal;min-width:280px">${esc(KA[n].d)}</td></tr>`))}<p class="mu">Lesen: ändert nichts. Intern: ändert etwas in der Software, ohne Wirkung nach außen. Entwurf: bereitet etwas vor, das ein Mensch freigeben muss.</p></details>
@@ -4960,7 +4991,7 @@ function prShow(){mo('Protokoll aus Stichpunkten',`<div class="f wf"><label>Art<
   <label>Teilnehmer<input id="pr_teil" style="width:280px" value="${esc(PRX.teil)}" placeholder="Namen, durch Komma getrennt"></label><label>Akte (Name, Objekt oder Einheit)<input id="pr_ak" style="width:240px" value="${esc(PRX.ak)}" placeholder="leer = ohne Zuordnung"></label></div>
   <label style="display:block">Stichpunkte oder Mitschrift<textarea id="pr_txt" style="height:240px" placeholder="Was besprochen und vereinbart wurde – in Stichworten genügt.">${esc(PRX.txt)}</textarea></label>
   <p class="mu" style="white-space:normal">Du kannst diktieren, statt zu tippen: am Windows-Rechner mit Windows-Taste + H, am Handy mit dem Mikrofon der Tastatur. Ein Gespräch mitschneiden darfst du nur, wenn alle Beteiligten einverstanden sind (§ 201 StGB) – eigene Stichpunkte sind immer erlaubt.</p>
-  <p id="pr_msg" class="w"></p><p><button class="btn p" ${PL.ai?'':'disabled'} id="pr_ki" onclick="prGo(1)">KI formuliert das Protokoll</button> <button class="btn" onclick="prGo(0)">Ohne KI als Protokoll speichern</button>${PL.ai?'':' <span class="mu">Die KI steht nur im Claude-Artefakt zur Verfügung.</span>'}</p>`);moWide()}
+  <p id="pr_msg" class="w"></p><p><button class="btn p" ${PL.ai?'':'disabled'} id="pr_ki" onclick="prGo(1)">KI formuliert das Protokoll</button> <button class="btn" onclick="prGo(0)">Ohne KI als Protokoll speichern</button>${PL.ai?'':' <span class="mu">'+kiNA()+'</span>'}</p>`);moWide()}
 async function prGo(ki){prKeep();const msg=t=>{const e=$('pr_msg');if(e)e.textContent=t};if(PRX.busy)return;if(!String(PRX.txt).trim())return msg('Bitte zuerst Stichpunkte eintragen.');if(!bkaOk(PRX.dat))return msg('Das Datum fehlt.');
  let key='a:';if(String(PRX.ak).trim()){try{key=kiAk(PRX.ak)}catch(e){return msg(String(e.message||e))}}
  const etv=PRX.art=='Eigentümerversammlung',kopf='Betreff: '+(etv?'Niederschrift der Eigentümerversammlung':'Protokoll '+PRX.art)+' vom '+dD(PRX.dat)+'\n\nArt: '+PRX.art+'\nDatum: '+dD(PRX.dat)+'\nTeilnehmer: '+(String(PRX.teil).replace(/\s+/g,' ').trim()||'–')+'\nProtokoll: '+(me()||fi().name||'–')+'\n\n';let body=String(PRX.txt).trim(),q='Protokoll aus Stichpunkten';
@@ -5260,7 +5291,7 @@ function evNsHtml(e){const id=evQ(e.id),nd=e.ndok?L('doks').find(d=>d.id==e.ndok
  return `${nd?`<p>Niederschrift: <span class="tag ${s[1]}">${s[0]}</span> ${esc(nd.titel)} <button class="btn" onclick="dkOpen(${evQ(nd.id)})">Öffnen</button></p>`:''}
   <p>${EV.busy?`<button class="btn" onclick="evNsStop()">Abbrechen</button>`:`<button class="btn p" ${PL.ai&&has?'':'disabled'} onclick="evNs(${id},1)">Niederschrift erstellen – die KI formuliert den Verlauf</button> <button class="btn" onclick="evNs(${id},0)">Ohne KI: Gerüst aus Tagesordnung und Beschlüssen</button>`}${bs?` <button class="btn" onclick="evBeSamm(${id})">Beschlüsse in die Beschluss-Sammlung eintragen (${bs})</button>`:''}</p>
   <p id="ev_prog" class="mu" style="white-space:normal">${esc(EV.prog)}</p>
-  ${PL.ai?(has?'':'<p class="mu">Für den Entwurf der KI braucht es eine Mitschrift oder Stichpunkte.</p>'):'<p class="mu">Die KI steht nur im Claude-Artefakt zur Verfügung. Das Gerüst entsteht auch ohne sie.</p>'}
+  ${PL.ai?(has?'':'<p class="mu">Für den Entwurf der KI braucht es eine Mitschrift oder Stichpunkte.</p>'):'<p class="mu">'+kiNA()+' Das Gerüst entsteht auch ohne sie.</p>'}
   ${nd&&nd.st=='frei'&&has?`<div class="hint" style="white-space:normal">Die Niederschrift ist freigegeben. Sobald sie unterschrieben ist, löschst du die Mitschrift – so steht es im Hinweis an die Eigentümer. <button class="btn" onclick="evMitDel(${id})">Mitschrift löschen</button></div>`:''}`}
 function evNsPaint(){const e=S.ev?evG(S.ev):null,el=$('ev_ns');if(e&&el)el.innerHTML=evNsHtml(e)}
 
@@ -9418,7 +9449,11 @@ function hiOpen(){hiEnd();const l=hiWege().filter(w=>w.kur);
 function hiRes(){const b=$('hi_res'),i=$('hi_q');if(!b||!i)return;const q=i.value;
  if(hiTok(q).length==0){b.innerHTML='<p class="mu">Beschreib in eigenen Worten, was du tun willst. Ich zeige dir Schritt für Schritt den Weg in der Software.</p>';return}
  const l=hiSuche(q,8);HIA.res=l;b.innerHTML=l.length?l.map((w,i)=>`<div class="cl" style="padding:7px 8px;border-bottom:1px solid var(--bd,#eee);cursor:pointer" onclick="hiStart(HIA.res[${i}].id)">${w.kur?'<span class="tag">Anleitung</span> ':''}<b>${esc(w.t)}</b></div>`).join(''):
-  '<p class="mu">Dazu finde ich keinen Weg. Versuch andere Wörter (z. B. „Miete“, „Rechnung“, „Kündigung“) oder öffne „Alle Anleitungen“.</p>'+(typeof window.hvKiWeg=='function'?'<p><button class="btn" onclick="hiKi()">KI fragen</button></p>':'')}
+  '<p class="mu">Dazu finde ich keinen Weg. Versuch andere Wörter (z. B. „Miete“, „Rechnung“, „Kündigung“) oder öffne „Alle Anleitungen“.</p>';
+ if(typeof window.hvKiWeg=='function'&&PL.ai)b.insertAdjacentHTML('beforeend','<p style="margin-top:8px"><button class="btn" onclick="hiKi()">'+(l.length?'Passt nicht? KI fragen':'KI fragen')+'</button></p>')}
+/* Anschluss für die KI (Tagmodell des Servers oder Claude im Artefakt): Vorauswahl per Stichwortsuche, die KI wählt den Weg */
+window.hvKiWeg=async function(frage,wege){if(!PL.ai)throw new Error('keine KI');const v=hiSuche(frage,25).map(w=>({id:w.id,titel:w.t})),kur=(wege||[]).filter(w=>HIW.some(x=>x.id==w.id)),l=v.concat(kur.filter(w=>!v.some(x=>x.id==w.id))).slice(0,70);
+ const j=await PL.ai.json('Ein Mitarbeiter einer Hausverwaltung fragt: "'+String(frage).slice(0,300)+'"\nWelche dieser Anleitungen in der Software passt am besten?\n'+l.map(w=>w.id+': '+w.titel).join('\n')+'\nAntworte als JSON: {"id":"…"}, oder {"id":""}, wenn keine passt.',{modelTier:'quick'});return j&&typeof j.id=='string'?j.id:''}
 async function hiKi(){const i=$('hi_q'),b=$('hi_res');if(!i||!b||typeof window.hvKiWeg!='function')return;b.innerHTML='<p class="mu">Die KI sucht den passenden Weg …</p>';
  try{const ws=hiWege(),id=await window.hvKiWeg(i.value,ws.map(w=>({id:w.id,titel:w.t})));if(id&&ws.some(w=>w.id==id))return hiStart(id)}catch(e){}b.innerHTML='<p class="mu">Die KI hat keinen passenden Weg gefunden.</p>'}
 

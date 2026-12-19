@@ -748,6 +748,26 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ok(op === 'mahnen', 'Assistent: Fenster „Wie mache ich …?“ und Start eines Weges ohne Fehler', op);
     ev(`document.getElementById('mo').innerHTML='';hiEnd();S.t='Tickets';R()`);
   }
+  /* 28. KI-Stufen: Vorschlag für Rechnungen, Anschluss für den Assistenten (KI hier nachgebildet) */
+  {
+    ev(`window._plai=PL.ai;window._kij=null;PL.ai=async()=>({text:''});PL.ai.json=async p=>{window._kip=p;return window._kij};
+      L('rechnungen').push({id:'kir1',lief:'Neu GmbH',nr:'1',betrag:'100',rtx:'Wartung',zst:'pruefen',zgr:['Objekt unklar'],obj:'',konto:''},{id:'kir2',lief:'Neu2 GmbH',nr:'2',betrag:'50',rtx:'x',zst:'pruefen',zgr:['Lieferant unbekannt'],obj:'',konto:''})`);
+    const o0 = ev("L('objekte')[0].name"), k0 = ev("(k=>k.nr+' '+k.bez)(L('konten').filter(k=>!k.obj)[0])");
+    ev(`window._kij={objekt:'Erfundene Straße 1',konto:'9999 Gibt es nicht',grund:'?'}`);
+    ok(await ev("riKi(riSel('kir1'),1)") === false && !ev("riSel('kir1').vo") && ev("riSel('kir1').zst") === 'pruefen', 'KI: Vorschlag außerhalb der Listen wird verworfen');
+    ev(`window._kij={objekt:${JSON.stringify(o0)},konto:${JSON.stringify(k0)},grund:'laut Text'}`);
+    const r1 = await ev("riKi(riSel('kir1'),1)"), R1 = JSON.parse(ev("JSON.stringify(riSel('kir1'))"));
+    ok(r1 === true && R1.vo === o0 && R1.vk === k0 && R1.zst === 'vorschlag' && !R1.obj && !R1.konto && R1.zwhy.some(x => /^KI-Vorschlag/.test(x)), 'KI: gültiger Vorschlag wird als Vorschlag markiert, nicht übernommen', R1);
+    ok(/Objekte:/.test(ev('window._kip')) && ev('window._kip').includes(o0) && /als JSON/.test(ev('window._kip')), 'KI: Anfrage enthält die Listen und verlangt JSON');
+    await ev("riKi(riSel('kir2'),1)");
+    ok(ev("riSel('kir2').zst") === 'pruefen' && ev("riSel('kir2').vk") === k0, 'KI: unbekannter Lieferant bleibt „prüfen“, auch mit Vorschlag');
+    ok(!/riKiB\('kir1'\)/.test(ev("riRow(riSel('kir1'),'vorschlag')")) && /riKiB/.test(ev("riRow(Object.assign({},riSel('kir1'),{kiO:'',kiK:''}),'vorschlag')")) && !/riKiB/.test(ev("riRow(riSel('kir1'),'auto')")), 'KI: Knopf „KI fragen“ nur ohne Zuordnung und ohne KI-Vorschlag');
+    ev(`window._kij={id:'mahnen'}`);
+    ok(await ev("window.hvKiWeg('Mieter zahlt nicht, was tun?')") === 'mahnen' && /Welche dieser Anleitungen/.test(ev('window._kip')), 'KI: Assistent bildet eine freie Frage auf eine Anleitung ab');
+    ev("PL.ai=null");
+    ok(/Claude-Artefakt/.test(ev('kiNA()')), 'KI: ohne KI ehrlicher Hinweis');
+    ev(`PL.ai=window._plai;D.rechnungen=L('rechnungen').filter(r=>!/^kir/.test(r.id))`);
+  }
   ok(errors.length === 0, 'Keine Fehler in der Konsole', errors.slice(0, 5));
   timers.forEach(h => clearTimeout(h));
   done();

@@ -88,6 +88,7 @@ Danach `http://localhost:7080` öffnen und mit dem Anmeldeschlüssel anmelden. D
 4. Der Admin der Verwaltung trägt unter **Benutzer und Server › Zentrale und Lizenz** Kundennummer und Schlüssel ein und klickt auf „Jetzt melden“. Die Lizenz kommt zurück. Ab dann meldet der Server jede Nacht zwischen 4 und 6 Uhr (fester Versatz je Kunde) und nach einer verpassten Nacht im Lauf des Tages.
 5. **Updates:** Was `Release.ps1` erzeugt (`hausverwaltung-<Version>.zip`, `hausverwaltung-<Version>.json`, `stabil.json`, `test.json`), kommt in den Ordner `releases` neben `zentrale.js`. Erreichbar ist es unter `/updates/<Datei>`. Welchen Kanal ein Kunde bekommt, steht in seiner Lizenz. `Update.ps1` liest ihn aus.
 6. **Tunnel** nur bei Bedarf: In der Verwaltungsseite „Tunnel einrichten“ wählen und Adresse, Relay und Tunnel-Schlüssel an die Verwaltung geben. Sie trägt das unter „Zugang von außen › Tunnel“ ein.
+7. **KI-Modelle:** Die Liste der Modelle mit Hardware-Bedarf (Arbeitsspeicher, Grafikspeicher, Kerne, Rolle tag/nacht/beide) liegt als `daten/modelle.json` in der Zentrale, Vorlage `modelle.example.json`. Die Kundenserver holen sie unter `/api/modelle` und wählen danach Tag- und Nachtmodell. Ein neues Modell trägt man hier ein, ohne Update. Über die Lizenz (`ki`: auto, cloud, aus) lässt sich die KI je Kunde steuern.
 
 ## Lizenz
 
@@ -95,7 +96,7 @@ Die Lizenz ist JSON (Kundennummer, Name, gebuchte Stufen, KI, Kanal, gültig bis
 
 ## Was ein Kundenserver meldet
 
-Kundennummer, Paketversion, Rechner (Betriebssystem, Prozessor, Kerne, Arbeitsspeicher, Plattenplatz des Datenordners, Laufzeit, KI-Stufe nach Hardware), Name der letzten Sicherung und ob es eine Zweitkopie gibt, Ergebnis der Nachtprüfung, Ergebnis des letzten Updates, Zugang von außen (Betriebsart, Resttage des Zertifikats, Tunnelzustand), Zahl der Mitarbeiter- und Portalzugänge, Zahl der Datensätze, welche Dienste eingerichtet sind (Mail, Postfach, KI).
+Kundennummer, Paketversion, Rechner (Betriebssystem, Prozessor, Kerne, Arbeitsspeicher, Plattenplatz des Datenordners, Laufzeit), KI (Quelle lokal/Cloud/aus, Tag- und Nachtmodell, Hardwareklasse, freie Rechenzeit tagsüber, Token je Sekunde je Modell, letzter Nachtlauf mit Zahl der Prüfungen und Funde, ohne Inhalte), Name der letzten Sicherung und ob es eine Zweitkopie gibt, Ergebnis der Nachtprüfung, Ergebnis des letzten Updates, Zugang von außen (Betriebsart, Resttage des Zertifikats, Tunnelzustand), Zahl der Mitarbeiter- und Portalzugänge, Zahl der Datensätze, welche Dienste eingerichtet sind (Mail, Postfach, KI).
 
 ## Befehle
 
