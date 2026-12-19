@@ -110,7 +110,18 @@ function create(o) {
   function status() {
     return { url: S.url, kunde: S.kunde, schluesselGesetzt: !!S.schluessel, an: S.an, letzte: ST.letzte, versuch: ST.versuch, fehler: ST.fehler, hinweise: ST.hinweise, nachricht: ST.nachricht, lizenz: lizenz(), naechste: (v => '0' + (4 + Math.floor(v / 60)) + ':' + String(v % 60).padStart(2, '0'))(versatzMin()), laeuft: !!laeuft };
   }
-  return { start, setzen, status, melden, vorschau, lizenz, gebucht, _intern: { faellig, kiStufe, versatzMin } };
+  /* Weitere Anfragen an die Zentrale mit derselben Anmeldung (Fernwartung) */
+  const bereit = () => !!(S.an && okUrl(S.url) && S.kunde && S.schluessel);
+  async function anfrage(pfad, body, ms) {
+    if (!bereit()) throw new Error('Zentrale nicht eingerichtet oder Meldung ausgeschaltet.');
+    let r;
+    try { r = await fetch(S.url.replace(/\/+$/, '') + pfad, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'HV ' + S.kunde + ' ' + S.schluessel }, body: JSON.stringify(body || {}), signal: AbortSignal.timeout(ms || 30000) }); }
+    catch (e) { throw new Error(e.name === 'TimeoutError' ? 'Zentrale antwortet nicht.' : 'Zentrale nicht erreichbar (' + ((e.cause && e.cause.code) || e.message) + ').'); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error((j.error && j.error.message) || ('Zentrale antwortet ' + r.status));
+    return j;
+  }
+  return { start, setzen, status, melden, vorschau, lizenz, gebucht, bereit, anfrage, kunde: () => S.kunde, schluesselDatei: PUB, _intern: { faellig, kiStufe, versatzMin } };
 }
 
 module.exports = { create, kiStufe, STUFEN };

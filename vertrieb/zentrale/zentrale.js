@@ -7,6 +7,8 @@
                               Antwort: signierte Lizenz, Hinweise, Nachricht
      GET  /updates/<datei>    Update-Pakete und signierte Manifeste aus dem Ordner releases (Release.ps1)
      GET  /api/modelle        Modellliste für die KI-Stufen (daten/modelle.json)
+     POST /api/fernwartung    Abfrage der Kundenserver alle zwei Minuten: Ergebnisse, Support-Sitzungen, Diagnose und
+                              Hilfe-Anfragen hinein; signierte Wartungsbefehle, Diagnose-Wunsch und Fälle hinaus
    Verwaltung (nur auf diesem Rechner, Port 7080, per SSH-Weiterleitung erreichbar): Kunden, Lizenzen, Meldungen mit
    Warnungen, Prüfberichte, Tunnel anlegen (schreibt relay.json, das Relay liest nach).
 
@@ -32,8 +34,8 @@ const writeJ = (f, v) => { fs.writeFileSync(f + '.tmp', JSON.stringify(v, null, 
 const C = Object.assign({}, DEF, readJ(FILE, {}));
 const rel = f => path.resolve(path.dirname(FILE), f);
 const DIR = rel(C.daten);
-const P = { kunden: path.join(DIR, 'kunden.json'), verwaltung: path.join(DIR, 'verwaltung.json'), modelle: path.join(DIR, 'modelle.json'), berichte: path.join(DIR, 'berichte'), meldungen: path.join(DIR, 'meldungen') };
-[DIR, P.berichte, P.meldungen].forEach(d => fs.mkdirSync(d, { recursive: true }));
+const P = { kunden: path.join(DIR, 'kunden.json'), verwaltung: path.join(DIR, 'verwaltung.json'), modelle: path.join(DIR, 'modelle.json'), berichte: path.join(DIR, 'berichte'), meldungen: path.join(DIR, 'meldungen'), faelle: path.join(DIR, 'faelle.json'), diagnosen: path.join(DIR, 'diagnosen') };
+[DIR, P.berichte, P.meldungen, P.diagnosen].forEach(d => fs.mkdirSync(d, { recursive: true }));
 const sha = s => crypto.createHash('sha256').update(String(s)).digest('hex');
 const gleich = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const neuerSchluessel = () => crypto.randomBytes(24).toString('base64url');
@@ -81,6 +83,67 @@ if (arg[0] === 'kunde-anlegen') {
 }
 if (arg[0] === 'kunden') { KUNDEN.forEach(k => console.log(k.nr + '  ' + k.kurz.padEnd(20) + (k.gesperrt ? 'GESPERRT ' : '') + k.name + '  · Lizenz bis ' + k.lizenz.bis + '  · letzte Meldung ' + (k.meldung ? k.meldung.eingang.slice(0, 16) : '–'))); process.exit(0); }
 if (arg[0]) { console.error('Unbekannter Befehl: ' + arg[0]); process.exit(1); }
+
+/* ---------- Fernwartung: Befehle, Diagnosen, Support-Sitzungen, Fälle ---------- */
+const BEFEHLE = { neustart: 'Dienst neu starten', update: 'Update jetzt holen', zurueck: 'Auf die vorige Version zurück', pruefen: 'Daten prüfen (Nachtprüfung)', sicherung: 'Sicherung jetzt' };
+const URSACHEN = { offen: 'noch offen', software: 'Softwarefehler (kostenlos)', bedienung: 'Bedienfehler', hardware: 'Hardware/Netz des Kunden', wunsch: 'Kundenwunsch' };
+let FAELLE = readJ(P.faelle, []);
+const saveFaelle = () => writeJ(P.faelle, FAELLE);
+const fern = k => (k.fern = k.fern || { befehle: [], sitzungen: [], diagnosen: [], wunsch: null, kontakt: '' });
+const stempel = () => new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+function befehlAnlegen(k, j) {
+  if (!BEFEHLE[j.befehl]) throw new Error('Unbekannter Befehl.');
+  if (!k.lizenz.stufen.wartung) throw new Error('Die Stufe Wartungsbefehle ist für diesen Kunden nicht gebucht.');
+  const key = lizenzKey(); if (!key) throw new Error('Ohne Lizenzschlüssel keine Befehle (node zentrale.js schluessel).');
+  const fall = String(j.fall || ''); if (fall && !FAELLE.some(x => x.nr === fall && x.kunde === k.nr)) throw new Error('Unbekannter Fall.');
+  const id = 'B' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), aus = new Date();
+  const d = { art: 'befehl', id, kunde: k.nr, befehl: j.befehl, fall, von: 'Hersteller', ausgestellt: aus.toISOString(), bis: new Date(aus.getTime() + 24 * 3600e3).toISOString() };
+  const daten = Buffer.from(JSON.stringify(d)).toString('base64url');
+  const b = { id, befehl: j.befehl, name: BEFEHLE[j.befehl], fall, ausgestellt: d.ausgestellt, bis: d.bis, status: 'neu', text: '', signiert: { daten, signatur: crypto.sign(null, Buffer.from(daten), key).toString('base64url') } };
+  fern(k).befehle.unshift(b); k.fern.befehle = k.fern.befehle.slice(0, 200); saveKunden(); log('Befehl ' + id + ' für ' + k.nr + ': ' + b.name);
+  return b;
+}
+function fallAnlegen(o) {
+  const n = 'F' + (FAELLE.reduce((m, x) => Math.max(m, +String(x.nr).slice(1) || 0), 1000) + 1);
+  const x = Object.assign({ nr: n, kunde: '', titel: '', beschreibung: '', kontakt: '', quelle: 'zentrale', anfrage: '', eroeffnet: new Date().toISOString(), erledigt: '', status: 'offen', ursache: 'offen', minuten: 0, text: '', notiz: '' }, o);
+  FAELLE.push(x); saveFaelle(); log('Fall ' + n + ' für ' + x.kunde + ': ' + x.titel); return x;
+}
+const fallFuerKunde = x => ({ nr: x.nr, titel: x.titel, status: x.status, ursache: x.ursache, minuten: x.minuten, text: x.text, eroeffnet: x.eroeffnet, erledigt: x.erledigt });
+const S500 = (v, n) => String(v == null ? '' : v).slice(0, n || 500);
+function fernAbfrage(k, d, ip) {
+  const fw = fern(k), quittiert = [];
+  fw.kontakt = new Date().toISOString(); fw.ip = ip; fw.version = S500(d.version, 40);
+  for (const e of (Array.isArray(d.ergebnisse) ? d.ergebnisse : []).slice(0, 100)) {
+    const b = fw.befehle.find(x => x.id === e.id); if (!b) continue;
+    const st = ['freigabe', 'laeuft', 'ok', 'fehler', 'abgelehnt'].includes(e.status) ? e.status : b.status;
+    if (st !== b.status) log('Befehl ' + b.id + ' (' + k.nr + ', ' + b.name + '): ' + st + (e.text ? ' – ' + S500(e.text, 160) : ''));
+    Object.assign(b, { status: st, text: S500(e.text), start: S500(e.start, 40), ende: S500(e.ende, 40) });
+  }
+  for (const e of (Array.isArray(d.sitzungen) ? d.sitzungen : []).slice(0, 20)) {
+    if (!/^[\w-]{4,40}$/.test(String(e.id || ''))) continue;
+    let s = fw.sitzungen.find(x => x.id === e.id); if (!s) { s = { id: e.id }; fw.sitzungen.unshift(s); log('Support-Sitzung ' + e.id + ' von ' + k.nr + ' freigegeben (' + S500(e.minuten, 4) + ' Min.)'); }
+    const url = /^https?:\/\/[^\s"'<>]+\/support\/[\w-]+$/.test(String(e.url || '')) ? e.url : '';
+    Object.assign(s, { fall: S500(e.fall, 20), rolle: S500(e.rolle, 20), minuten: +e.minuten || 0, start: S500(e.start, 40), bis: S500(e.bis, 40), status: S500(e.status, 20), angemeldet: S500(e.angemeldet, 40), ende: S500(e.ende, 40), grund: S500(e.grund, 200), ohneAdresse: !!e.ohneAdresse, url: e.status === 'offen' ? (url || s.url || '') : '' });
+  }
+  fw.sitzungen = fw.sitzungen.slice(0, 50);
+  if (d.diagnose && typeof d.diagnose === 'object') {
+    const id = k.nr + '-' + stempel() + '-' + crypto.randomBytes(2).toString('hex');
+    writeJ(path.join(P.diagnosen, id + '.json'), { id, kunde: k.nr, eingang: new Date().toISOString(), diagnose: d.diagnose });
+    fw.diagnosen.unshift({ id, zeit: new Date().toISOString(), anlass: S500(d.diagnose.anlass, 80) }); fw.diagnosen = fw.diagnosen.slice(0, 30);
+    if (!fw.wunsch || d.diagnose.wunsch === fw.wunsch.id || /vom Kunden/.test(d.diagnose.anlass || '')) fw.wunsch = null;
+    log('Diagnose von ' + k.nr + ' (' + S500(d.diagnose.anlass, 60) + ')');
+  }
+  for (const a of (Array.isArray(d.anfragen) ? d.anfragen : []).slice(0, 10)) {
+    if (!/^[\w-]{4,40}$/.test(String(a.id || ''))) continue;
+    if (!FAELLE.some(x => x.anfrage === a.id && x.kunde === k.nr)) fallAnlegen({ kunde: k.nr, titel: S500(a.text, 120).split('\n')[0], beschreibung: S500(a.text, 3000), kontakt: S500(a.kontakt, 200), quelle: 'anfrage', anfrage: a.id });
+    quittiert.push(a.id);
+  }
+  const jetzt = Date.now();
+  fw.befehle.forEach(b => { if (b.status === 'neu' && Date.parse(b.bis) < jetzt) { b.status = 'verfallen'; b.text = 'nicht abgeholt'; } });
+  const raus = fw.befehle.filter(b => b.status === 'neu' || b.status === 'abgeholt').map(b => { b.status = 'abgeholt'; b.abgeholt = b.abgeholt || new Date().toISOString(); return b.signiert; });
+  saveKunden();
+  return { ok: true, befehle: raus, diagnose: fw.wunsch, faelle: FAELLE.filter(x => x.kunde === k.nr).slice(-100).map(fallFuerKunde), quittiert };
+}
 
 /* ---------- Auswertung der Meldungen ---------- */
 function releases() { const r = {}; for (const k of ['stabil', 'test']) { const m = readJ(path.join(rel(C.releases), k + '.json'), null); if (m && m.version) r[k] = String(m.version); } return r; }
@@ -148,6 +211,12 @@ async function jsonKoerper(req, max) { try { return JSON.parse((await koerper(re
 const ipOf = req => String((req.socket._parent || req.socket).remoteAddress || '').replace(/^::ffff:/, '');
 
 /* ---------- Öffentlicher Teil ---------- */
+async function kundeAus(req, res) {
+  const a = /^HV\s+(\S+)\s+(\S+)$/.exec(String(req.headers.authorization || '')), k = a && KUNDEN.find(x => x.nr === a[1]);
+  if (!k || !gleich(k.schluessel, sha(a[2]))) { await new Promise(z => setTimeout(z, 500)); fail(res, 401, 'Kundennummer oder Schlüssel unbekannt.'); return null; }
+  if (k.gesperrt) { fail(res, 403, 'Dieser Zugang ist gesperrt. Bitte beim Hersteller melden.'); return null; }
+  return k;
+}
 const BER = [];
 async function oeffentlich(req, res) {
   const p = new URL(req.url, 'http://x').pathname, M = req.method;
@@ -164,10 +233,12 @@ async function oeffentlich(req, res) {
     log('Prüfbericht ' + id + ' von ' + ((b.absender && b.absender.firma) || 'ohne Namen') + ' (' + ipOf(req) + ')');
     return json(res, 200, { ok: true, nr: id });
   }
+  if (p === '/api/fernwartung' && M === 'POST') {
+    const k = await kundeAus(req, res); if (!k) return;
+    return json(res, 200, fernAbfrage(k, await jsonKoerper(req, 2e6), ipOf(req)));
+  }
   if (p === '/api/meldung' && M === 'POST') {
-    const a = /^HV\s+(\S+)\s+(\S+)$/.exec(String(req.headers.authorization || '')), k = a && KUNDEN.find(x => x.nr === a[1]);
-    if (!k || !gleich(k.schluessel, sha(a[2]))) { await new Promise(z => setTimeout(z, 500)); return fail(res, 401, 'Kundennummer oder Schlüssel unbekannt.'); }
-    if (k.gesperrt) return fail(res, 403, 'Dieser Zugang ist gesperrt. Bitte beim Hersteller melden.');
+    const k = await kundeAus(req, res); if (!k) return;
     const d = await jsonKoerper(req, 256e3);
     k.meldung = { eingang: new Date().toISOString(), ip: ipOf(req), daten: d };
     verlaufAnhaengen(k.nr, k.meldung); saveKunden();
@@ -198,6 +269,7 @@ const SEITE = `<!doctype html><meta charset="utf-8"><meta name="viewport" conten
 <h1>Zentrale <span class="mu" style="font-size:14px;font-weight:400"><a href="/logout">abmelden</a></span></h1><p class="mu" id="rel"></p>
 <h2>Kunden</h2><div id="kl">Lädt …</div>
 <details><summary><b>Neuer Kunde</b></summary><label>Kurzname (für die Tunnel-Adresse)<input id="n_kurz" placeholder="musterverwaltung"></label><label>Name der Verwaltung<input id="n_name"></label><label>Kontakt<input id="n_kontakt"></label><input type="hidden" id="n_bericht"><button onclick="neu()">Anlegen</button> <span id="n_r"></span></details>
+<h2>Fernwartung</h2><div id="fw">Lädt …</div>
 <h2>Prüfberichte</h2><div id="bl">Lädt …</div>
 <div id="dt" style="margin-top:28px"></div></main>
 <script>
@@ -208,7 +280,8 @@ let U=null;
 function stufen(s){return [['tunnel','T','Tunnel'],['wartung','W','Wartungsbefehle'],['support','S','Support-Sitzung']].map(x=>'<span title="'+x[2]+'" style="'+(s[x[0]]?'font-weight:700':'color:#bbb')+'">'+x[1]+'</span>').join(' ')}
 async function load(){U=await api('GET','/api/uebersicht');
  $('rel').innerHTML='Freigegeben: stabil '+E(U.releases.stabil||'–')+' · test '+E(U.releases.test||'–')+' · öffentlich unter '+E(U.url)+(U.lizenzSchluessel?'':' · <b style="color:#c62828">Lizenzschlüssel fehlt (node zentrale.js schluessel)</b>')+(U.relay?'':' · ohne Relay');
- $('kl').innerHTML=U.kunden.length?'<table><tr><th>Nr.</th><th>Verwaltung</th><th>Version</th><th>Letzte Meldung</th><th>Lizenz bis</th><th>Stufen</th><th>Zustand</th></tr>'+U.kunden.map(k=>'<tr class="z" data-nr="'+E(k.nr)+'"><td>'+E(k.nr)+'</td><td>'+E(k.name)+'</td><td>'+E(k.version||'–')+'</td><td>'+dt(k.letzte)+'</td><td>'+E(k.bis)+'</td><td>'+stufen(k.stufen)+'</td><td>'+(k.warnungen.length?k.warnungen.map(w=>'<span style="color:'+AMP[w[0]]+'">● '+E(w[1])+'</span>').join('<br>'):'<span style="color:#2e7d32">● alles gut</span>')+'</td></tr>').join('')+'</table>':'<p class="mu">Noch keine Kunden.</p>';
+ $('kl').innerHTML=U.kunden.length?'<table><tr><th>Nr.</th><th>Verwaltung</th><th>Version</th><th>Letzte Meldung</th><th>Lizenz bis</th><th>Stufen</th><th>Zustand</th></tr>'+U.kunden.map(k=>'<tr class="z" data-nr="'+E(k.nr)+'"><td>'+E(k.nr)+'</td><td>'+E(k.name)+'</td><td>'+E(k.version||'–')+'</td><td>'+dt(k.letzte)+(k.faelleOffen?'<br><b>'+k.faelleOffen+' Fall offen</b>':'')+'</td><td>'+E(k.bis)+'</td><td>'+stufen(k.stufen)+'</td><td>'+(k.warnungen.length?k.warnungen.map(w=>'<span style="color:'+AMP[w[0]]+'">● '+E(w[1])+'</span>').join('<br>'):'<span style="color:#2e7d32">● alles gut</span>')+'</td></tr>').join('')+'</table>':'<p class="mu">Noch keine Kunden.</p>';
+ fwUebersicht();
  $('bl').innerHTML=U.berichte.length?'<table><tr><th>Eingang</th><th>Verwaltung</th><th>Rechner</th><th>Server</th><th>Zugang von außen</th><th>KI</th><th></th></tr>'+U.berichte.map(b=>'<tr><td>'+dt(b.eingang)+'</td><td>'+E(b.firma||'–')+(b.kontakt?'<br><span class="mu">'+E(b.kontakt)+'</span>':'')+'</td><td>'+E(b.rechner)+'</td><td>'+E(b.server)+'</td><td>'+E(b.zugang)+'</td><td>'+E(b.ki)+'</td><td><button class="s" data-b="'+E(b.id)+'">Ansehen</button><button class="s" data-neu="'+E(b.id)+'">Als Kunde</button></td></tr>').join('')+'</table>':'<p class="mu">Noch keine Prüfberichte.</p>'}
 document.addEventListener('click',e=>{const t=e.target.closest('[data-nr],[data-b],[data-neu]');if(!t)return;if(t.dataset.b)return zeigBericht(t.dataset.b);if(t.dataset.neu)return neuAus(t.dataset.neu);if(t.dataset.nr)return zeigKunde(t.dataset.nr)});
 function zugangstext(r){return '<div class="box">Für die Verwaltung (Benutzer und Server › Zentrale und Lizenz):<br>Adresse der Zentrale: <code>'+E(r.url)+'</code><br>Kundennummer: <code>'+E(r.nr)+'</code><br>Schlüssel: <code>'+E(r.schluessel)+'</code><br><span class="mu">Der Schlüssel ist nur jetzt sichtbar; gespeichert wird nur sein Hash.</span></div>'}
@@ -224,11 +297,29 @@ async function zeigKunde(nr){const k=await api('GET','/api/kunde/'+encodeURIComp
  '<label>'+ck('k_gesperrt',k.gesperrt)+' gesperrt (Meldungen und Tunnel werden abgewiesen)</label>'+
  '<button id="k_sp">Speichern</button> <button class="s" id="k_sl">Neuer Schlüssel</button> <button class="s" id="k_tu">'+(k.tunnelHost?'Neuer Tunnel-Schlüssel':'Tunnel einrichten')+'</button><div id="k_r"></div>'+
  '<h3>Letzte Meldungen</h3>'+(k.verlauf.length?'<table><tr><th>Eingang</th><th>Version</th><th>Sicherung</th><th>Update</th><th>Zugang</th><th>Platte frei</th><th>KI-Stufe</th></tr>'+k.verlauf.map(m=>{const d=m.daten||{},r=d.rechner||{};return '<tr><td>'+dt(m.eingang)+'</td><td>'+E(d.version)+'</td><td>'+E(d.sicherung&&d.sicherung.letzte)+'</td><td>'+E(d.update?d.update.ergebnis+' '+(d.update.nach||''):'–')+'</td><td>'+E(d.zugang?d.zugang.modus+(d.zugang.zertTage!=null?' · Zert. '+d.zugang.zertTage+' T.':''):'–')+'</td><td>'+E(r.platte?r.platte.freiGB+' von '+r.platte.gesamtGB+' GB':'–')+'</td><td>'+E(r.kiStufe)+'</td></tr>'}).join('')+'</table>':'<p class="mu">Noch keine Meldung.</p>')+
- (k.meldung?'<details><summary>Letzte Meldung vollständig</summary><pre>'+E(JSON.stringify(k.meldung.daten,null,1))+'</pre></details>':'');
+ (k.meldung?'<details><summary>Letzte Meldung vollständig</summary><pre>'+E(JSON.stringify(k.meldung.daten,null,1))+'</pre></details>':'')+fwKunde(k);
  $('k_sp').onclick=async()=>{try{await api('PUT','/api/kunde/'+encodeURIComponent(nr),{name:$('k_name').value,kontakt:$('k_kontakt').value,nachricht:$('k_nachricht').value,notiz:$('k_notiz').value,gesperrt:$('k_gesperrt').checked,lizenz:{stufen:{tunnel:$('k_tunnel').checked,wartung:$('k_wartung').checked,support:$('k_support').checked},ki:$('k_ki').value,kanal:$('k_kanal').value,bis:$('k_bis').value}});$('k_r').innerHTML='<p>✓ gespeichert – die Verwaltung bekommt die neue Lizenz mit der nächsten Meldung.</p>';load()}catch(e){$('k_r').textContent=e.message}};
  $('k_sl').onclick=async()=>{if(!confirm('Neuen Schlüssel erzeugen? Der alte gilt sofort nicht mehr; die Verwaltung muss den neuen eintragen.'))return;try{$('k_r').innerHTML=zugangstext(await api('POST','/api/kunde/'+encodeURIComponent(nr)+'/schluessel'))}catch(e){$('k_r').textContent=e.message}};
  $('k_tu').onclick=async()=>{try{const r=await api('POST','/api/kunde/'+encodeURIComponent(nr)+'/tunnel');$('k_r').innerHTML='<div class="box">In der Software unter <b>Zugang von außen › Tunnel</b> eintragen:<br>Adresse: <code>'+E(r.host)+'</code><br>Relay der Zentrale: <code>'+E(r.relay)+'</code><br>Zugangsschlüssel: <code>'+E(r.token)+'</code><br><span class="mu">Nur jetzt sichtbar. Die Stufe Tunnel ist damit gebucht.</span></div>';load()}catch(e){$('k_r').textContent=e.message}};
- $('dt').scrollIntoView()}
+ fwKnoepfe(k);$('dt').scrollIntoView()}
+const BST={neu:'bereit',abgeholt:'abgeholt',freigabe:'wartet auf Freigabe beim Kunden',laeuft:'läuft',ok:'erledigt',fehler:'Fehler',abgelehnt:'abgelehnt',verfallen:'verfallen'};
+function fwUebersicht(){const f=U.faelle,s=U.sitzungen,a=U.abrechnung;
+ $('fw').innerHTML=(s.length?'<div class="box"><b>Offene Support-Sitzungen</b><br>'+s.map(x=>E(x.kunde+' · '+x.name)+' bis '+dt(x.bis)+(x.fall?' · Fall '+E(x.fall):'')+' · '+(x.url?'<a href="'+E(x.url)+'" target="_blank" rel="noopener">Sitzung öffnen</a> (PIN vom Kunden am Telefon)':'<span style="color:#c62828">ohne Adresse von außen</span>')).join('<br>')+'</div>':'')+
+ '<h3>Offene Fälle</h3>'+(f.length?'<table><tr><th>Fall</th><th>Kunde</th><th>Thema</th><th>Eröffnet</th><th>Quelle</th></tr>'+f.map(x=>'<tr class="z" data-nr="'+E(x.kunde)+'"><td>'+E(x.nr)+'</td><td>'+E(x.kunde+' '+x.name)+'</td><td>'+E(x.titel)+'</td><td>'+dt(x.eroeffnet)+'</td><td>'+(x.quelle=='anfrage'?'Anfrage des Kunden':'Zentrale')+'</td></tr>').join('')+'</table>':'<p class="mu">Keine offenen Fälle.</p>')+
+ (a.length?'<details><summary>Abrechnung (erledigte kostenpflichtige Fälle je Monat)</summary><table><tr><th>Monat</th><th>Kunde</th><th>Fälle</th><th>Minuten</th></tr>'+a.map(x=>'<tr><td>'+E(x.monat)+'</td><td>'+E(x.kunde)+'</td><td>'+x.faelle+'</td><td>'+x.minuten+'</td></tr>').join('')+'</table></details>':'')}
+function fwKunde(k){const fw=k.fern||{befehle:[],sitzungen:[],diagnosen:[]},S=k.lizenz.stufen,of=k.faelle.filter(x=>x.status=='offen'),U2=k.ursachen;
+ return '<h3>Fernwartung</h3><p class="mu">Letzte Abfrage des Servers: '+dt(fw.kontakt)+(fw.version?' · Version '+E(fw.version):'')+'</p>'+
+ '<p><b>Ferndiagnose</b> (Grundpreis) <button class="s" id="f_dia">Diagnose anfordern</button>'+(fw.wunsch?' <span class="mu">angefordert '+dt(fw.wunsch.zeit)+'</span>':'')+'</p>'+(fw.diagnosen.length?'<p>'+fw.diagnosen.slice(0,8).map(d=>'<button class="s" data-dia="'+E(d.id)+'">'+dt(d.zeit)+' · '+E(d.anlass)+'</button>').join(' ')+'</p>':'')+
+ '<p><b>Wartungsbefehl</b>'+(S.wartung?'':' <span class="mu">(Stufe nicht gebucht)</span>')+'</p><div class="g"><select id="f_bef"'+(S.wartung?'':' disabled')+' style="display:inline-block;width:auto">'+Object.entries(k.befehlNamen).map(b=>'<option value="'+b[0]+'">'+E(b[1])+'</option>').join('')+'</select> <select id="f_bfall" style="display:inline-block;width:auto"><option value="">ohne Fall</option>'+of.map(x=>'<option>'+E(x.nr)+'</option>').join('')+'</select> <button id="f_bs"'+(S.wartung?'':' disabled')+'>Befehl senden</button></div>'+
+ (fw.befehle.length?'<table><tr><th>Ausgestellt</th><th>Befehl</th><th>Fall</th><th>Stand</th><th>Ergebnis</th></tr>'+fw.befehle.slice(0,15).map(b=>'<tr><td>'+dt(b.ausgestellt)+'</td><td>'+E(b.name)+'</td><td>'+E(b.fall||'–')+'</td><td>'+E(BST[b.status]||b.status)+'</td><td class="mu">'+E(b.text)+'</td></tr>').join('')+'</table>':'')+
+ '<p><b>Support-Sitzungen</b>'+(S.support?'':' <span class="mu">(Stufe nicht gebucht)</span>')+' <span class="mu">– gibt der Kunde frei; der Link erscheint hier, die PIN nennt er am Telefon.</span></p>'+(fw.sitzungen.length?'<table><tr><th>Freigegeben</th><th>bis</th><th>Fall</th><th>Rechte</th><th>Stand</th><th></th></tr>'+fw.sitzungen.slice(0,10).map(s=>'<tr><td>'+dt(s.start)+'</td><td>'+dt(s.bis)+'</td><td>'+E(s.fall||'–')+'</td><td>'+E(s.rolle)+'</td><td>'+E(s.status)+(s.angemeldet?' · angemeldet '+dt(s.angemeldet):'')+(s.grund?' · '+E(s.grund):'')+'</td><td>'+(s.status=='offen'&&s.url?'<a href="'+E(s.url)+'" target="_blank" rel="noopener">öffnen</a>':s.status=='offen'&&s.ohneAdresse?'<span style="color:#c62828">ohne Adresse von außen</span>':'')+'</td></tr>').join('')+'</table>':'<p class="mu">Keine.</p>')+
+ '<h3>Fälle</h3><div class="g"><input id="f_neu" placeholder="Thema des neuen Falls" style="display:inline-block;width:60%"> <button class="s" id="f_na">Fall anlegen</button></div>'+(k.faelle.length?'<table><tr><th>Fall</th><th>Thema / Text an den Kunden</th><th>Ursache</th><th>Min.</th><th>Stand</th><th></th></tr>'+k.faelle.map(x=>'<tr data-fall="'+E(x.nr)+'"><td>'+E(x.nr)+'<br><span class="mu">'+dt(x.eroeffnet)+'</span></td><td><input data-f="titel" value="'+E(x.titel)+'">'+(x.beschreibung?'<div class="mu">'+E(x.beschreibung)+(x.kontakt?'<br>Rückruf: '+E(x.kontakt):'')+'</div>':'')+'<textarea data-f="text" rows="2" placeholder="Text für den Kunden">'+E(x.text)+'</textarea><textarea data-f="notiz" rows="1" placeholder="Notiz (nur hier)">'+E(x.notiz)+'</textarea></td><td><select data-f="ursache">'+Object.entries(U2).map(u=>'<option value="'+u[0]+'"'+(x.ursache==u[0]?' selected':'')+'>'+E(u[1])+'</option>').join('')+'</select></td><td><input data-f="minuten" type="number" min="0" value="'+E(x.minuten)+'" style="width:70px"></td><td><select data-f="status"><option'+(x.status=='offen'?' selected':'')+'>offen</option><option'+(x.status=='erledigt'?' selected':'')+'>erledigt</option></select></td><td><button class="s" data-fs="'+E(x.nr)+'">Speichern</button></td></tr>').join('')+'</table>':'<p class="mu">Noch keine Fälle.</p>')+'<div id="f_r"></div>'}
+function fwKnoepfe(k){const nr=k.nr,r=t=>$('f_r').innerHTML='<p>'+E(t)+'</p>',neu=()=>zeigKunde(nr);
+ $('f_dia').onclick=async()=>{try{await api('POST','/api/kunde/'+nr+'/diagnose');r('Diagnose angefordert – kommt mit der nächsten Abfrage des Servers (höchstens zwei Minuten).');neu()}catch(e){r(e.message)}};
+ $('f_bs').onclick=async()=>{const b=$('f_bef');if(!confirm('Befehl „'+b.options[b.selectedIndex].text+'“ an '+nr+' senden? Der Kunde sieht ihn.'))return;try{await api('POST','/api/kunde/'+nr+'/befehl',{befehl:b.value,fall:$('f_bfall').value});neu()}catch(e){r(e.message)}};
+ $('f_na').onclick=async()=>{try{await api('POST','/api/fall',{kunde:nr,titel:$('f_neu').value});neu();load()}catch(e){r(e.message)}};
+ document.querySelectorAll('[data-dia]').forEach(b=>b.onclick=async()=>{const d=await api('GET','/api/diagnose/'+b.dataset.dia);$('f_r').innerHTML='<pre>'+E(JSON.stringify(d.diagnose,null,1))+'</pre>'});
+ document.querySelectorAll('[data-fs]').forEach(b=>b.onclick=async()=>{const tr=b.closest('tr'),v={};tr.querySelectorAll('[data-f]').forEach(i=>v[i.dataset.f]=i.value);try{await api('PUT','/api/fall/'+b.dataset.fs,v);r('Fall '+b.dataset.fs+' gespeichert.');load()}catch(e){r(e.message)}})}
 async function zeigBericht(id){const b=await api('GET','/api/bericht/'+encodeURIComponent(id)),d=b.bericht||{},e=d.einstufung||{},r=d.rechner||{},a=d.absender||{};
  $('dt').innerHTML='<h2>Prüfbericht '+E(id)+'</h2><p>'+E(a.firma||'ohne Namen')+(a.kontakt?' · '+E(a.kontakt):'')+' · Rechner '+E(r.name)+' · '+E(r.os)+' · eingegangen '+dt(b.eingang)+'</p><p><b>Als Server:</b> '+E(e.server)+'<br><b>Zugang von außen:</b> '+E(e.zugang)+'<br><b>KI:</b> '+E(e.ki)+'</p>'+
  '<table><tr><th>Bereich</th><th>Punkt</th><th>Wert</th><th>Hinweis</th></tr>'+(d.ergebnisse||[]).map(x=>'<tr><td>'+E(x.bereich)+'</td><td>'+E(x.punkt)+'</td><td style="color:'+(x.status=='problem'?AMP.rot:x.status=='hinweis'?AMP.gelb:'#2e7d32')+'">'+E(x.wert)+'</td><td class="mu">'+E(x.text)+'</td></tr>').join('')+'</table><details><summary>Vollständig</summary><pre>'+E(JSON.stringify(d,null,1))+'</pre></details>';$('dt').scrollIntoView()}
@@ -236,6 +327,12 @@ async function neuAus(id){const b=await api('GET','/api/bericht/'+encodeURICompo
 async function neu(){try{const r=await api('POST','/api/kunde',{kurz:$('n_kurz').value,name:$('n_name').value,kontakt:$('n_kontakt').value,bericht:$('n_bericht').value});$('n_r').innerHTML=zugangstext(r);['n_kurz','n_name','n_kontakt','n_bericht'].forEach(i=>$(i).value='');load()}catch(e){$('n_r').textContent=e.message}}
 load().catch(e=>$('kl').textContent=e.message);setInterval(()=>load().catch(()=>{}),60000);
 </script>`;
+/* Abrechnung: kostenpflichtige Fälle je Kunde und Monat (Ursache nicht Softwarefehler) */
+function abrechnung() {
+  const r = {};
+  for (const x of FAELLE) if (x.status === 'erledigt' && x.ursache !== 'software' && x.ursache !== 'offen') { const key = x.kunde + ' ' + String(x.erledigt).slice(0, 7); (r[key] = r[key] || { kunde: x.kunde, monat: String(x.erledigt).slice(0, 7), faelle: 0, minuten: 0 }); r[key].faelle++; r[key].minuten += +x.minuten || 0; }
+  return Object.values(r).sort((a, b) => b.monat.localeCompare(a.monat) || a.kunde.localeCompare(b.kunde)).slice(0, 60);
+}
 function berichtListe() {
   return fs.readdirSync(P.berichte).filter(f => /\.json$/.test(f)).sort().reverse().slice(0, 100).map(f => {
     const b = readJ(path.join(P.berichte, f), {}), d = b.bericht || {}, e = d.einstufung || {}, a = d.absender || {};
@@ -262,18 +359,44 @@ async function verwaltung(req, res) {
     const rl = releases();
     return json(res, 200, {
       url: basisUrl(), releases: rl, lizenzSchluessel: !!lizenzKey(), relay: fs.existsSync(rel(C.relay)),
-      kunden: KUNDEN.map(k => ({ nr: k.nr, name: k.name, version: k.meldung && k.meldung.daten && k.meldung.daten.version, letzte: k.meldung && k.meldung.eingang, bis: k.lizenz.bis, stufen: k.lizenz.stufen, warnungen: warnungen(k, rl) }))
+      kunden: KUNDEN.map(k => ({ nr: k.nr, name: k.name, faelleOffen: FAELLE.filter(x => x.kunde === k.nr && x.status === 'offen').length, kontakt: k.fern && k.fern.kontakt, version: k.meldung && k.meldung.daten && k.meldung.daten.version, letzte: k.meldung && k.meldung.eingang, bis: k.lizenz.bis, stufen: k.lizenz.stufen, warnungen: warnungen(k, rl) }))
         .sort((a, b) => (b.warnungen.some(w => w[0] === 'rot') - a.warnungen.some(w => w[0] === 'rot')) || a.nr.localeCompare(b.nr)),
-      berichte: berichtListe()
+      berichte: berichtListe(),
+      faelle: FAELLE.filter(x => x.status === 'offen').map(x => Object.assign({ name: (KUNDEN.find(k => k.nr === x.kunde) || {}).name || '' }, x)),
+      sitzungen: KUNDEN.flatMap(k => ((k.fern && k.fern.sitzungen) || []).filter(s => s.status === 'offen').map(s => Object.assign({ kunde: k.nr, name: k.name }, s))),
+      abrechnung: abrechnung()
     });
   }
   let m;
   if ((m = /^\/api\/bericht\/([\w-]+)$/.exec(p)) && M === 'GET') { const b = readJ(path.join(P.berichte, m[1] + '.json'), null); return b ? json(res, 200, b) : fail(res, 404, 'Nicht gefunden.'); }
   if (p === '/api/kunde' && M === 'POST') { try { return json(res, 200, kundeAnlegen(await jsonKoerper(req, 16384))); } catch (e) { return fail(res, e.status || 400, e.message); } }
+  if ((m = /^\/api\/diagnose\/([\w-]+)$/.exec(p)) && M === 'GET') { const d = readJ(path.join(P.diagnosen, m[1] + '.json'), null); return d ? json(res, 200, d) : fail(res, 404, 'Nicht gefunden.'); }
+  if (p === '/api/fall' && M === 'POST') {
+    try { const j = await jsonKoerper(req, 16384), k = KUNDEN.find(x => x.nr === j.kunde); if (!k) throw new Error('Unbekannter Kunde.'); if (!String(j.titel || '').trim()) throw new Error('Thema fehlt.');
+      return json(res, 200, fallAnlegen({ kunde: k.nr, titel: S500(j.titel, 200).trim() })); } catch (e) { return fail(res, e.status || 400, e.message); }
+  }
+  if ((m = /^\/api\/fall\/(F\d+)$/.exec(p)) && M === 'PUT') {
+    const x = FAELLE.find(y => y.nr === m[1]); if (!x) return fail(res, 404, 'Unbekannter Fall.');
+    try { const j = await jsonKoerper(req, 16384);
+      if (j.ursache !== undefined) { if (!URSACHEN[j.ursache]) throw new Error('Unbekannte Ursache.'); x.ursache = j.ursache; }
+      if (j.status !== undefined) { if (!['offen', 'erledigt'].includes(j.status)) throw new Error('Stand: offen oder erledigt.'); if (j.status === 'erledigt' && x.ursache === 'offen') throw new Error('Vor dem Abschluss bitte die Ursache festlegen.'); x.erledigt = j.status === 'erledigt' ? (x.erledigt || new Date().toISOString()) : ''; x.status = j.status; }
+      if (j.minuten !== undefined) x.minuten = Math.max(0, Math.min(100000, Math.round(+j.minuten || 0)));
+      ['titel', 'text', 'notiz'].forEach(f => { if (j[f] !== undefined) x[f] = S500(j[f], 2000); });
+      saveFaelle(); log('Fall ' + x.nr + ': ' + x.status + ', ' + x.ursache + ', ' + x.minuten + ' Min.'); return json(res, 200, x);
+    } catch (e) { return fail(res, e.status || 400, e.message); }
+  }
+  if ((m = /^\/api\/kunde\/(K\d+)\/(befehl|diagnose)$/.exec(p)) && M === 'POST') {
+    const k = KUNDEN.find(x => x.nr === m[1]); if (!k) return fail(res, 404, 'Unbekannter Kunde.');
+    try {
+      if (m[2] === 'befehl') return json(res, 200, Object.assign({}, befehlAnlegen(k, await jsonKoerper(req, 4096)), { signiert: undefined }));
+      fern(k).wunsch = { id: 'D' + Date.now().toString(36), zeit: new Date().toISOString() }; saveKunden(); log('Diagnose bei ' + k.nr + ' angefordert');
+      return json(res, 200, { ok: true });
+    } catch (e) { return fail(res, e.status || 400, e.message); }
+  }
   if ((m = /^\/api\/kunde\/(K\d+)(\/schluessel|\/tunnel)?$/.exec(p))) {
     const k = KUNDEN.find(x => x.nr === m[1]); if (!k) return fail(res, 404, 'Unbekannter Kunde.');
     try {
-      if (!m[2] && M === 'GET') { const o = Object.assign({}, k, { verlauf: verlauf(k.nr, 20) }); delete o.schluessel; return json(res, 200, o); }
+      if (!m[2] && M === 'GET') { const o = Object.assign({}, k, { verlauf: verlauf(k.nr, 20), faelle: FAELLE.filter(x => x.kunde === k.nr).slice(-50).reverse(), befehlNamen: BEFEHLE, ursachen: URSACHEN }); delete o.schluessel; if (o.fern) o.fern = Object.assign({}, o.fern, { befehle: o.fern.befehle.map(b => { const c = Object.assign({}, b); delete c.signiert; return c; }) }); return json(res, 200, o); }
       if (!m[2] && M === 'PUT') {
         const j = await jsonKoerper(req, 32768), L = j.lizenz || {};
         if (L.kanal && !['stabil', 'test'].includes(L.kanal)) throw new Error('Kanal: stabil oder test.');

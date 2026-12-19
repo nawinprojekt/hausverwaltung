@@ -10,9 +10,11 @@
     Update.ps1 -Pruefen        nur nachsehen
     Update.ps1 -Paket x.zip    aus einer Datei einspielen (Manifest x.json daneben), z. B. ohne Internet
     Update.ps1 -Zurueck        auf die letzte gesicherte Version zurück
+    Update.ps1 -Auftrag        Wartungsauftrag der Fernwartung ausführen (protokoll\wartung-auftrag.json, schreibt
+                               das Ergebnis nach protokoll\wartung-ergebnis.json; ruft die Aufgabe „Wartung“ auf)
     -Erzwingen (auch gleiche oder ältere Version), -OhneSignatur (nur zum Testen ohne Schlüssel)
 #>
-param([string]$Paket = '', [switch]$Pruefen, [switch]$Zurueck, [switch]$Erzwingen, [switch]$OhneSignatur)
+param([string]$Paket = '', [switch]$Pruefen, [switch]$Zurueck, [switch]$Erzwingen, [switch]$OhneSignatur, [switch]$Auftrag)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -67,6 +69,26 @@ function Tauschen($vonOrdner) {
   if (Test-Path $Alt) { Remove-Item $Alt -Recurse -Force }
   Rename-Item $App $Alt
   Rename-Item $vonOrdner $App
+}
+
+# ---------------- Wartungsauftrag der Fernwartung ----------------
+# Der Server (Dienstkonto ohne Adminrechte) legt den Auftrag als Datei ab; die Aufgabe „Wartung“ (SYSTEM) sieht alle
+# fünf Minuten nach und ruft dieses Skript. Erlaubt sind nur Update und Rückfall; das Update prüft wie immer die Signatur.
+if ($Auftrag) {
+  $AuftragDatei = Join-Path $Root 'protokoll\wartung-auftrag.json'; $ErgebnisDatei = Join-Path $Root 'protokoll\wartung-ergebnis.json'
+  if (-not (Test-Path $AuftragDatei)) { exit 0 }
+  $a = $null; try { $a = Get-Content $AuftragDatei -Raw | ConvertFrom-Json } catch {}
+  Remove-Item $AuftragDatei -Force -ErrorAction SilentlyContinue
+  if (-not $a -or @('update', 'zurueck') -notcontains [string]$a.befehl -or [string]$a.id -notmatch '^[\w-]{4,40}$') { Schreib "Wartungsauftrag unlesbar oder nicht erlaubt – verworfen." Yellow; exit 1 }
+  Schreib ("Wartungsauftrag " + $a.id + ": " + $a.befehl)
+  $vorher = (Get-Date).AddSeconds(-2)
+  $arg = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $MyInvocation.MyCommand.Path); if ($a.befehl -eq 'zurueck') { $arg += '-Zurueck' }
+  & powershell.exe @arg | Out-Null; $code = $LASTEXITCODE
+  $st = $null; try { if ((Get-Item $StatusDatei).LastWriteTime -ge $vorher) { $st = Get-Content $StatusDatei -Raw | ConvertFrom-Json } } catch {}
+  $text = if ($st) { ([string]$st.ergebnis + ' ' + [string]$st.von + ' -> ' + [string]$st.nach + ' ' + [string]$st.meldung).Trim() } else { 'siehe protokoll\update.log' }
+  [ordered]@{ id = [string]$a.id; ok = ($code -eq 0); text = ('Ergebnis: ' + $text + ' (Code ' + $code + ')'); ende = (Get-Date).ToString('o') } | ConvertTo-Json | Out-File $ErgebnisDatei -Encoding utf8
+  Schreib ("Wartungsauftrag " + $a.id + " beendet (Code " + $code + ").")
+  exit $code
 }
 
 # ---------------- Zurück ----------------

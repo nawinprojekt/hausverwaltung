@@ -15,6 +15,7 @@ $ErrorActionPreference = 'Stop'
 $DienstName = 'HausverwaltungMitWissen'
 $Anzeige = 'Hausverwaltung mit Wissen'
 $Aufgabe = 'Hausverwaltung mit Wissen - Update'
+$AufgabeW = 'Hausverwaltung mit Wissen - Wartung'
 $Hier = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Paket = Join-Path $Hier 'paket'
 $Admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -33,6 +34,7 @@ if ($Entfernen) {
   $d = Get-Service -Name $DienstName -ErrorAction SilentlyContinue
   if ($d) { if ($d.Status -ne 'Stopped') { Stop-Service $DienstName -Force; Sag "Dienst gestoppt." }; & sc.exe delete $DienstName | Out-Null; Sag "Dienst entfernt." } else { Sag "Kein Dienst vorhanden." }
   Unregister-ScheduledTask -TaskName $Aufgabe -Confirm:$false -ErrorAction SilentlyContinue
+  Unregister-ScheduledTask -TaskName $AufgabeW -Confirm:$false -ErrorAction SilentlyContinue
   & netsh advfirewall firewall delete rule name="$Anzeige" | Out-Null
   Sag "Aufgabe und Firewall-Regel entfernt. Die Daten unter $Ziel\daten bleiben erhalten." Green
   Ende 0
@@ -141,6 +143,14 @@ $trg = New-ScheduledTaskTrigger -Daily -At $zeit
 $set = New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 2)
 Register-ScheduledTask -TaskName $Aufgabe -Action $akt -Trigger $trg -Settings $set -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
 Sag ("Aufgabe '" + $Aufgabe + "' täglich um " + $zeit + " Uhr" + $(if ($Quelle) { " von $Quelle" } else { ' (Adresse fehlt noch: in config.json unter update.quelle eintragen)' }) + '.')
+
+# Wartungsaufträge der Fernwartung (Update, Rückfall): alle 5 Minuten nachsehen, ob der Server einen abgelegt hat.
+# cmd prüft nur, ob die Datei da ist – PowerShell startet nur dann.
+$aktW = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument ('/c if exist "' + (Join-Path $Ziel 'protokoll\wartung-auftrag.json') + '" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $Ziel 'werkzeug\Update.ps1') + '" -Auftrag')
+$trgW = New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Minutes 5)
+$setW = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 2)
+Register-ScheduledTask -TaskName $AufgabeW -Action $aktW -Trigger $trgW -Settings $setW -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+Sag ("Aufgabe '" + $AufgabeW + "' sieht alle 5 Minuten nach Wartungsaufträgen der Fernwartung.")
 
 # ---------------- Start ----------------
 Schritt "Start"

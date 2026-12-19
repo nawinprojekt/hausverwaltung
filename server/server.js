@@ -24,6 +24,7 @@ const PWA = require('./pwa.js');
 const Zugang = require('./zugang.js');
 const Meldung = require('./meldung.js');
 const Ki = require('./ki.js');
+const Fern = require('./fernwartung.js');
 
 const VERSION = '1.0';
 const DIR = __dirname;
@@ -63,7 +64,8 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 function readJson(f, def) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return def; } }
 function writeAtomic(f, data) { const t = f + '.' + rnd(4) + '.tmp'; fs.writeFileSync(t, data); fs.renameSync(t, f); }
 const writeJson = (f, v) => writeAtomic(f, JSON.stringify(v, null, 1));
-function log(msg) { console.log(new Date().toISOString() + ' ' + msg); }
+const LOGBUF = []; // letzte Zeilen für die Ferndiagnose, falls es kein Dienstprotokoll gibt
+function log(msg) { const z = new Date().toISOString() + ' ' + msg; console.log(z); LOGBUF.push(z); if (LOGBUF.length > 400) LOGBUF.shift(); }
 function audit(who, act, detail) {
   try { fs.appendFileSync(P.audit, JSON.stringify({ t: new Date().toISOString(), who: who || '', act, d: detail || '' }) + '\n'); } catch (e) { /* Protokoll darf den Betrieb nicht stören */ }
 }
@@ -169,6 +171,7 @@ function userOf(req) {
   if (!s || s.exp < Date.now()) { if (s) { SESS.delete(k); saveSess(); } return null; }
   const u = USERS.find(x => x.id === s.uid && !x.disabled);
   if (!u) return null;
+  if (u.support) { if (!(Date.parse(u.support.bis) > Date.now())) return null; req.hvSess = s; return u; }
   if (s.exp - Date.now() < (CFG.sessionDays - 1) * 864e5) { s.exp = Date.now() + CFG.sessionDays * 864e5; saveSess(); }
   req.hvSess = s;
   return u;
@@ -268,7 +271,7 @@ ${needTotp(u) ? '<p class="w"><b>Bitte zuerst die Zwei-Faktor-Anmeldung einricht
 ${adm ? `<h3 style="margin-top:28px">Benutzer</h3><div id="ul">…</div>
 <h4>Neuer Benutzer</h4><label>Name<input id="nn"></label><label>Anmeldename<input id="nl"></label><label>Rolle<select id="nr"><option value="mitarbeiter">Mitarbeiter (lesen und schreiben)</option><option value="lesen">Nur lesen</option><option value="admin">Admin (alles, auch Einstellungen)</option></select></label>
 <button onclick="add()">Anlegen</button> <span id="ar"></span><p class="mu">Das Startpasswort wird einmal angezeigt. Gib es persönlich weiter; die Person ändert es danach hier selbst.<br>In der Software ordnet der Admin neue Personen anschließend unter Einstellungen › Mitarbeiter und Zugänge zu.</p>
-<h3 style="margin-top:28px">Zugang von außen</h3><p>Für Mitarbeiter unterwegs und das Portal der Mieter und Eigentümer: Adresse mit Zertifikat, per Portfreigabe oder Tunnel über die Zentrale. <a href="/zugang">Zugang von außen einrichten</a></p><h3 style="margin-top:28px">Zentrale und Lizenz</h3><p>Nächtliche Technik-Meldung an den Hersteller (ohne Kundendaten), Lizenz und gebuchte Stufen: <a href="/zentrale">Zentrale und Lizenz</a></p><h3 style="margin-top:28px">KI</h3><p>Tag- und Nachtmodell auf diesem Server, nach Hardware gewählt, oder Cloud-Anbindung: <a href="/ki">KI einrichten</a></p><h3 style="margin-top:28px">Bankzugänge</h3><p>Kontoumsätze automatisch per EBICS, FinTS oder finAPI abholen: <a href="/bank">Bankzugänge verwalten</a></p><h3 style="margin-top:28px">Immobilienportale</h3><p>Inserate mit einem Klick auf ImmoScout24, Immowelt und Kleinanzeigen veröffentlichen: <a href="/portale">Portalzugänge verwalten</a></p>
+<h3 style="margin-top:28px">Zugang von außen</h3><p>Für Mitarbeiter unterwegs und das Portal der Mieter und Eigentümer: Adresse mit Zertifikat, per Portfreigabe oder Tunnel über die Zentrale. <a href="/zugang">Zugang von außen einrichten</a></p><h3 style="margin-top:28px">Zentrale und Lizenz</h3><p>Nächtliche Technik-Meldung an den Hersteller (ohne Kundendaten), Lizenz und gebuchte Stufen: <a href="/zentrale">Zentrale und Lizenz</a></p><h3 style="margin-top:28px">Fernwartung</h3><p>Diagnose, Wartungsbefehle und Support-Sitzung des Herstellers, Fälle mit Ursache: <a href="/fernwartung">Fernwartung</a></p><h3 style="margin-top:28px">KI</h3><p>Tag- und Nachtmodell auf diesem Server, nach Hardware gewählt, oder Cloud-Anbindung: <a href="/ki">KI einrichten</a></p><h3 style="margin-top:28px">Bankzugänge</h3><p>Kontoumsätze automatisch per EBICS, FinTS oder finAPI abholen: <a href="/bank">Bankzugänge verwalten</a></p><h3 style="margin-top:28px">Immobilienportale</h3><p>Inserate mit einem Klick auf ImmoScout24, Immowelt und Kleinanzeigen veröffentlichen: <a href="/portale">Portalzugänge verwalten</a></p>
 <h3 style="margin-top:28px">Server</h3><div id="st">…</div><button onclick="run()">Fristen jetzt prüfen</button> <span id="rr"></span>
 <h3 style="margin-top:28px">Kalender abonnieren</h3><p>Diese Adresse in Outlook, Apple Kalender, Google Kalender oder Thunderbird als <b>Internetkalender abonnieren</b>. Sie enthält alle offenen Fristen, Termine und Eigentümerversammlungen und aktualisiert sich selbst.</p>
 <p><code id="ics">${esc((base || '') + '/kalender/' + CAL_TOKEN + '.ics')}</code></p><p class="mu">Wer diese Adresse kennt, sieht die Termine. Nicht weitergeben.</p>` : ''}
@@ -891,6 +894,7 @@ let ZENTRALE = null;
 /* ---------------- KI-Stufen (server/ki.js): Modelle auf diesem Server, sonst Cloud ----------------
    Einstellungen: config.json "ki" (Schlüssel für die Cloud nur dort) und data/ki.json (Seite /ki, ohne Schlüssel). */
 let KI = null;
+let FERN = null;
 const KI_FELDER = ['modus', 'art', 'laufzeit', 'tagModell', 'nachtModell', 'vramGB', 'nachtVon', 'nachtBis', 'nachtMax'];
 const kiCfg = () => Object.assign({}, CFG.ki || {}, readJson(path.join(DATA, 'ki.json'), {}), { key: (CFG.ki && CFG.ki.key) || '' });
 function kiSetzen(j, wer) {
@@ -966,8 +970,88 @@ function zentraleBericht() {
     dienste: { mail: !!mailName(), postfach: !!(CFG.inbox && CFG.inbox.type && CFG.inbox.type !== 'aus'), ki: KI ? KI.bericht() : 'aus' }
   };
 }
+/* ---------------- Fernwartung (server/fernwartung.js): Diagnose, Wartungsbefehle, Support-Sitzung ---------------- */
+function supportAnlegen(o) {
+  return addUser('support-' + String(o.sid).toLowerCase(), o.name, o.rolle, genPw() + genPw(), { support: { sid: o.sid, bis: o.bis } });
+}
+function supportEntfernen(id) {
+  const i = USERS.findIndex(x => x.id === id && x.support);
+  if (i >= 0) { USERS.splice(i, 1); saveUsers(); }
+  let n = 0; for (const [k, s] of SESS) if (s.uid === id) { SESS.delete(k); n++; }
+  if (n) saveSess();
+}
+/* Technikwerte für die Ferndiagnose: keine Namen, keine Inhalte */
+function fernDiagnose() {
+  const c = CFG, vs = ZENTRALE ? ZENTRALE.vorschau() : {};
+  let dateien = []; try { dateien = fs.readdirSync(DATA).slice(0, 80).map(n => { const st = fs.statSync(path.join(DATA, n)); return st.isDirectory() ? { n, ordner: true, eintraege: (() => { try { return fs.readdirSync(path.join(DATA, n)).length; } catch (e) { return null; } })() } : { n, kb: Math.round(st.size / 1024), geaendert: st.mtime.toISOString().slice(0, 16) }; }); } catch (e) { dateien = [{ fehler: e.message }]; }
+  return {
+    version: VERSION, rechner: vs.rechner || null, bericht: zentraleBericht(),
+    konfiguration: { port: c.port, host: c.host, publicUrl: c.publicUrl ? (/^https:/.test(c.publicUrl) ? 'https' : 'http') : 'leer', trustProxy: !!c.trustProxy, sessionDays: c.sessionDays, nightly: c.nightly, backupsKeep: c.backupsKeep, totpAdmin: !!c.totpAdmin, totpAussen: !!c.totpAussen, innenNetze: (c.innenNetze || []).length, mail: (c.mail && c.mail.type) || 'aus', postfach: (c.inbox && c.inbox.type) || 'aus', kiSchluessel: !!(c.ki && c.ki.key), zweitkopie: !!c.filesBackupDir, bankOrdner: !!c.bankDir, maxUploadMB: c.maxUploadMB },
+    prozess: { laufzeitMin: Math.round(process.uptime() / 60), speicherMB: Math.round(process.memoryUsage().rss / 2 ** 20), node: process.version, sitzungen: SESS.size, wartendePosteingang: INBOX.length },
+    dateien
+  };
+}
+function supportPage(msg, form) {
+  return page('Support-Sitzung – ' + CFG.name, `<h1>Support-Sitzung</h1><p class="mu">Anmeldung für den Support des Herstellers bei ${esc(CFG.name)}. Die PIN nennt die Verwaltung am Telefon. Die Sitzung ist befristet; jede Änderung steht im Änderungsprotokoll.</p>
+${msg ? '<p class="w">' + esc(msg) + '</p>' : ''}${form ? '<form method="post"><label>PIN<input name="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="6" autofocus></label><button>Anmelden</button></form>' : ''}`);
+}
+function fernwartungPage() {
+  return page('Fernwartung – ' + CFG.name, `<h1>Fernwartung</h1><p><a href="/">← zur Hausverwaltung</a> · <a href="/benutzer">Benutzer und Server</a> · <a href="/zentrale">Zentrale und Lizenz</a></p>
+<p class="mu">Der Hersteller hilft auf drei Wegen, immer über die Zentrale und nur so weit, wie Sie es hier erlauben. Dieser Server fragt die Zentrale alle zwei Minuten selbst; von außen wird nichts hereingeschoben. Gebuchte Stufen stehen in der Lizenz, nicht gebuchte sind ausgegraut.</p>
+<div id="kopf">Lädt …</div>
+<div class="blk" id="b_diag"><h3>1 · Ferndiagnose <span class="tag">im Grundpreis</span></h3>
+<p class="mu">Auf Anforderung schickt der Server Technikwerte (Version, Rechner, Konfiguration ohne Passwörter, Dateigrößen) und technische Protokollzeilen. E-Mail-Adressen, Kontonummern, Telefonnummern und Texte in Anführungszeichen werden vorher unkenntlich gemacht. Kundendaten werden nicht gesendet.</p>
+<div id="diag"></div>
+<label class="ck"><input type="checkbox" id="diagnoseAuto"> Diagnose automatisch senden, wenn die Zentrale darum bittet</label>
+<button class="s" id="b_vor">Was gesendet würde</button> <button class="s" id="b_send">Diagnose jetzt senden</button><pre id="vor" style="display:none"></pre></div>
+<div class="blk" id="b_wart"><h3>2 · Wartungsbefehle <span class="tag" id="t_wart"></span></h3>
+<p class="mu">Dienst neu starten, Update holen, auf die vorige Version zurück, Daten prüfen, Sicherung. Jeder Befehl ist von der Zentrale signiert, gilt 24 Stunden und läuft nur einmal. Sie sehen hier jeden Befehl mit Ergebnis.</p>
+<label>Befehle der Zentrale<select id="befehle"><option value="auto">automatisch ausführen (Sie sehen jeden Befehl hier)</option><option value="freigabe">erst nach Freigabe durch einen Admin</option><option value="aus">nicht annehmen</option></select></label>
+<div id="bef"></div></div>
+<div class="blk" id="b_sup"><h3>3 · Support-Sitzung <span class="tag" id="t_sup"></span></h3>
+<p class="mu">Der Support arbeitet in dieser Oberfläche mit, nur nach Ihrer Freigabe je Fall und zeitlich begrenzt. Angemeldet ist ein eigener Benutzer „Support Hersteller“; jede Änderung steht im Änderungsprotokoll. Benutzer, Zugänge, Zentrale und Fernwartung bleiben für ihn gesperrt. Nach Ablauf oder „Beenden“ wird er gelöscht. Bildschirmfernsteuerung gibt es nicht.</p>
+<div id="sup"></div></div>
+<div class="blk"><h3>Fälle</h3><p class="mu">Jeder Fall bekommt vom Hersteller eine Ursache: Softwarefehler sind kostenlos; Bedienfehler, Hardware oder Netz des Kunden und Kundenwünsche werden nach Aufwand berechnet.</p><div id="fae"></div>
+<h4>Hilfe anfordern</h4><label>Worum geht es?<textarea id="a_text" rows="3"></textarea></label><label>Rückruf an (Name, Telefon)<input id="a_kontakt"></label><button class="s" id="b_anf">An den Hersteller senden</button><div id="anf"></div></div>
+<button id="b_sp">Einstellungen speichern</button> <button class="s" id="b_ab">Zentrale jetzt fragen</button> <span id="sr"></span>
+<style>.blk{border:1px solid #e3e6ea;border-radius:10px;padding:4px 16px 12px;margin:16px 0}.blk.aus{opacity:.55}.tag{font-size:12px;font-weight:400;background:#eef2f7;border-radius:10px;padding:2px 8px}.ck{display:flex;gap:8px;align-items:center}.ck input{width:auto}.pin{font-size:30px;letter-spacing:6px;font-weight:700}.st_ok{color:#1e7d34}.st_fehler,.st_abgelehnt{color:#b3261e}.st_freigabe,.st_laeuft,.st_wartet{color:#b26a00}pre{background:#f6f7f9;padding:8px;font-size:12px;max-height:380px;overflow:auto}</style>
+<script>
+const H={'Content-Type':'application/json','X-HV':'1'},$=i=>document.getElementById(i),E=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(m,u,b){const r=await fetch(u,{method:m,headers:H,body:b?JSON.stringify(b):undefined});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error((j.error&&j.error.message)||r.status);return j}
+const dt=s=>s?new Date(s).toLocaleString('de-DE',{dateStyle:'short',timeStyle:'short'}):'–',ST={wartet:'wartet',freigabe:'wartet auf Freigabe',laeuft:'läuft',ok:'erledigt',fehler:'Fehler',abgelehnt:'abgelehnt'};
+let F=null;const sr=(t,w)=>$('sr').innerHTML='<span class="'+(w?'w':'ok')+'">'+E(t)+'</span>';
+function zeig(){const f=F,g=f.stufen;
+ $('kopf').innerHTML=(f.zentrale?'<p class="ok">Verbunden mit der Zentrale'+(f.letzte?' · zuletzt gefragt '+dt(f.letzte):'')+'</p>':'<p class="w">Keine Verbindung zur Zentrale eingerichtet (<a href="/zentrale">Zentrale und Lizenz</a>). Ohne sie ruht die Fernwartung.</p>')+(f.fehler?'<p class="w">Letzter Fehler: '+E(f.fehler)+'</p>':'')+(!f.schluessel?'<p class="w">Öffentlicher Schlüssel der Zentrale fehlt (server/lizenz-oeffentlich.pem): Wartungsbefehle werden abgelehnt.</p>':'');
+ $('diagnoseAuto').checked=!!f.einstellungen.diagnoseAuto;$('befehle').value=f.einstellungen.befehle;
+ $('diag').innerHTML=(f.wunsch?'<p class="w">Die Zentrale bittet um eine Diagnose (seit '+dt(f.wunsch.zeit)+'). „Diagnose jetzt senden“ schickt sie.</p>':'')+(f.diagnosen.length?'<p class="mu">Zuletzt gesendet: '+f.diagnosen.slice(0,5).map(d=>dt(d.zeit)+' ('+E(d.anlass)+')').join(' · ')+'</p>':'<p class="mu">Noch keine Diagnose gesendet.</p>');
+ $('b_wart').classList.toggle('aus',!g.wartung);$('t_wart').textContent=g.wartung?'gebucht':'nicht gebucht';
+ $('bef').innerHTML=(!f.setup?'<p class="mu">Ohne Setup (Dienst und Wartungsaufgabe) gehen Update und Rückfall nicht'+(f.dienst?'':', ohne Dienst-Wächter auch kein Neustart')+'.</p>':'')+(f.befehle.length?'<table><tr><th>Eingang</th><th>Befehl</th><th>Fall</th><th>Stand</th><th>Ergebnis</th><th></th></tr>'+f.befehle.map(b=>'<tr><td>'+dt(b.eingang)+'</td><td>'+E(b.name)+'</td><td>'+E(b.fall||'–')+'</td><td class="st_'+E(b.status)+'">'+E(ST[b.status]||b.status)+'</td><td class="mu">'+E(b.text)+(b.ende?'<br>'+dt(b.ende):'')+'</td><td>'+(b.status=='freigabe'?'<button class="s" data-fr="'+E(b.id)+'">Freigeben</button><button class="s" data-ab="'+E(b.id)+'">Ablehnen</button>':'')+'</td></tr>').join('')+'</table>':'<p class="mu">Noch keine Befehle.</p>');
+ $('b_sup').classList.toggle('aus',!g.support);$('t_sup').textContent=g.support?'gebucht':'nicht gebucht';
+ const o=f.sitzungen.find(s=>s.status=='offen'),off=f.faelle.filter(x=>x.status=='offen');let h='';
+ if(o)h+='<div class="blk" style="background:#fff8e6"><p><b>Support-Sitzung läuft</b> bis '+dt(o.bis)+' · Rechte: '+E(o.rolleText)+(o.fall?' · Fall '+E(o.fall):'')+' · '+(o.angemeldet?'Support angemeldet seit '+dt(o.angemeldet):'Support noch nicht angemeldet')+'</p><p>PIN für den Support (am Telefon nennen):<br><span class="pin">'+E(o.pin)+'</span></p>'+(o.ohneAdresse?'<p class="w">Dieser Server hat keine Adresse von außen (Zugang von außen). Der Support erreicht ihn so nicht.</p>':'')+(o.gemeldet?'<p class="mu">Link ist bei der Zentrale angekommen.</p>':'<p class="mu">Link geht mit der nächsten Abfrage an die Zentrale.</p>')+'<button data-end="'+E(o.id)+'">Sitzung beenden</button></div>';
+ else h+='<label>Fall<select id="s_fall"><option value="">ohne Fallnummer</option>'+off.map(x=>'<option value="'+E(x.nr)+'">'+E(x.nr+' · '+x.titel)+'</option>').join('')+'</select></label><label>Dauer<select id="s_min">'+f.dauer.map(m=>'<option value="'+m+'"'+(m==60?' selected':'')+'>'+(m<60?m+' Minuten':m/60+' Stunde'+(m>60?'n':''))+'</option>').join('')+'</select></label><label>Rechte<select id="s_rolle">'+Object.entries(f.rollen).map(r=>'<option value="'+r[0]+'">'+E(r[1])+'</option>').join('')+'</select></label>'+(/^https:/.test(f.basisUrl)?'':'<p class="w">Keine https-Adresse von außen'+(f.basisUrl?' ('+E(f.basisUrl)+')':'')+': Der Support erreicht den Server nur, wenn er unter „Zugang von außen“ erreichbar ist.</p>')+'<button id="b_frei"'+(g.support?'':' disabled')+'>Support-Sitzung freigeben</button>';
+ const alt=f.sitzungen.filter(s=>s.status!='offen');if(alt.length)h+='<p class="mu">Frühere Sitzungen: '+alt.slice(0,6).map(s=>dt(s.start)+' '+E(s.minuten)+' Min.'+(s.fall?' Fall '+E(s.fall):'')+' – '+E(s.status)+(s.angemeldet?', genutzt':', nicht genutzt')).join(' · ')+'</p>';
+ $('sup').innerHTML=h;if($('b_frei'))$('b_frei').onclick=frei;
+ const k=f.kosten;$('fae').innerHTML=f.faelle.length?'<table><tr><th>Fall</th><th>Thema</th><th>Stand</th><th>Ursache</th><th>Aufwand</th></tr>'+f.faelle.map(x=>{const fr=x.ursache=='software'||x.ursache=='offen';return '<tr><td>'+E(x.nr)+'<br><span class="mu">'+E((x.eroeffnet||'').slice(0,10))+'</span></td><td>'+E(x.titel)+(x.text?'<br><span class="mu">'+E(x.text)+'</span>':'')+'</td><td>'+E(x.status)+'</td><td>'+E(f.ursachen[x.ursache])+'<br><span class="'+(fr?'ok':'w')+'">'+(x.ursache=='offen'?'noch nicht eingestuft':fr?'kostenlos':'kostenpflichtig')+'</span></td><td>'+E(x.minuten)+' Min.</td></tr>'}).join('')+'</table><p class="mu">'+k.frei+' kostenlos, '+k.pflichtig+' kostenpflichtig ('+k.minutenPflichtig+' Minuten).</p>':'<p class="mu">Keine Fälle.</p>';
+ $('anf').innerHTML=f.anfragen.length?'<p class="mu">Ihre Anfragen: '+f.anfragen.slice(0,5).map(a=>dt(a.zeit)+' – '+(a.gemeldet?'beim Hersteller angekommen':'wird gesendet')).join(' · ')+'</p>':''}
+async function load(){try{F=await api('GET','/api/fernwartung');zeig()}catch(e){$('kopf').innerHTML='<p class="w">'+E(e.message)+'</p>'}}
+async function tu(f,t){sr(t||'…');try{const r=await f();sr((r&&r.text)||'erledigt')}catch(e){sr(e.message,1)}load()}
+async function frei(){await tu(async()=>{const r=await api('POST','/api/fernwartung/support',{fall:$('s_fall').value,minuten:+$('s_min').value,rolle:$('s_rolle').value});return{text:'Freigegeben bis '+dt(r.bis)+'. PIN: '+r.pin}})}
+document.addEventListener('click',e=>{const t=e.target.closest('[data-fr],[data-ab],[data-end]');if(!t)return;
+ if(t.dataset.fr)tu(()=>api('POST','/api/fernwartung/befehl/'+t.dataset.fr,{freigeben:true}).then(b=>({text:b.name+': '+(ST[b.status]||b.status)})),'führt aus …');
+ if(t.dataset.ab)tu(()=>api('POST','/api/fernwartung/befehl/'+t.dataset.ab,{freigeben:false}).then(()=>({text:'abgelehnt'})));
+ if(t.dataset.end&&confirm('Support-Sitzung jetzt beenden? Der Support wird sofort abgemeldet.'))tu(()=>api('DELETE','/api/fernwartung/support/'+t.dataset.end).then(()=>({text:'Sitzung beendet'})))});
+$('b_sp').onclick=()=>tu(()=>api('PUT','/api/fernwartung',{befehle:$('befehle').value,diagnoseAuto:$('diagnoseAuto').checked}).then(()=>({text:'gespeichert'})));
+$('b_ab').onclick=()=>tu(()=>api('POST','/api/fernwartung/abfrage'),'fragt …');
+$('b_send').onclick=()=>tu(()=>api('POST','/api/fernwartung/diagnose'),'sendet …');
+$('b_vor').onclick=async()=>{const p=$('vor');if(p.style.display=='block'){p.style.display='none';return}try{p.textContent=JSON.stringify(await api('GET','/api/fernwartung/vorschau'),null,1);p.style.display='block'}catch(e){sr(e.message,1)}};
+$('b_anf').onclick=()=>tu(()=>api('POST','/api/fernwartung/anfrage',{text:$('a_text').value,kontakt:$('a_kontakt').value}).then(()=>{$('a_text').value='';return{text:'Anfrage gesendet – der Hersteller legt einen Fall an.'}}));
+load();setInterval(()=>{if(!document.hidden)load()},30000);
+</script>`);
+}
+
 function zentralePage() {
-  return page('Zentrale und Lizenz – ' + CFG.name, `<h1>Zentrale und Lizenz</h1><p><a href="/">← zur Hausverwaltung</a> · <a href="/benutzer">Benutzer und Server</a></p>
+  return page('Zentrale und Lizenz – ' + CFG.name, `<h1>Zentrale und Lizenz</h1><p><a href="/">← zur Hausverwaltung</a> · <a href="/benutzer">Benutzer und Server</a> · <a href="/fernwartung">Fernwartung</a></p>
 <p class="mu">Einmal je Nacht meldet dieser Server der Zentrale des Herstellers seinen technischen Zustand (Ferndiagnose, im Grundpreis enthalten). Gemeldet werden nur Technikwerte – keine Namen, keine Adressen, keine Dokumente. Unten steht genau, was gesendet wird. Zurück kommt die Lizenz: Sie zeigt die gebuchten Zusatzstufen und sperrt nie den Zugriff auf die eigenen Daten.</p>
 <div id="st">Lädt …</div>
 <h3 style="margin-top:26px">Verbindung</h3>
@@ -1393,6 +1477,22 @@ async function handle(req, res) {
       return send(res, 302, '', 'text/plain', { Location: '/' });
     }
   }
+  { const m = /^\/support\/([A-Za-z0-9_-]{20,80})$/.exec(p);
+    if (m && FERN) {
+      const H8 = 'text/html; charset=utf-8', ip = ipOf(req);
+      if (M === 'GET') { const r = FERN.supportAnmelden(m[1]); return send(res, r.fehler ? 410 : 200, supportPage(r.fehler || '', !r.fehler), H8); }
+      if (M === 'POST') {
+        if (!sameOrigin(req)) return send(res, 403, 'Herkunft ungültig');
+        if (tooMany(ip)) return send(res, 429, supportPage('Zu viele Fehlversuche. Bitte 15 Minuten warten.', false), H8);
+        const f = await bodyForm(req), r = FERN.supportAnmelden(m[1], String(f.pin || ''));
+        if (!r.benutzer) { failTry(ip); return send(res, 401, supportPage(r.fehler, !!(r.sitzung && r.sitzung.status === 'offen')), H8); }
+        TRIES.delete(ip);
+        const tok = newSession(r.benutzer, true), s = SESS.get(sha(tok)); s.exp = Date.parse(r.sitzung.bis); saveSess();
+        setCookie(req, res, tok, Math.max(60, Math.floor((s.exp - Date.now()) / 1000)));
+        return send(res, 302, '', 'text/plain', { Location: '/' });
+      }
+    }
+  }
   if (p === '/login') {
     if (!USERS.length) return send(res, 302, '', 'text/plain', { Location: '/setup' });
     if (M === 'GET') return send(res, 200, loginPage(/[?&]aussen=1/.test(req.url) ? 'Zugriff von außerhalb des Büronetzes: Bitte neu anmelden, dann wird die zweite Stufe abgefragt.' : ''), 'text/html; charset=utf-8');
@@ -1410,7 +1510,7 @@ async function handle(req, res) {
         setCookie(req, res, newSession(u2, true), CFG.sessionDays * 86400);
         return send(res, 302, '', 'text/plain', { Location: u2.role === 'portal' ? '/portal' : '/' });
       }
-      const l0 = String(f.login || '').trim().toLowerCase(), u = USERS.find(x => (x.login === l0 || (x.mail && x.mail === l0)) && !x.disabled);
+      const l0 = String(f.login || '').trim().toLowerCase(), u = USERS.find(x => (x.login === l0 || (x.mail && x.mail === l0)) && !x.disabled && !x.support);
       if (!u || !checkPw(u, f.pw || '')) { failTry(ip); audit(l0.slice(0, 60), 'anmeldung fehlgeschlagen', ip); return send(res, 401, loginPage('Anmeldename oder Passwort falsch.', f.login), H8); }
       if (u.totpOn) { const pt = rnd(24); PEND.set(pt, { uid: u.id, exp: Date.now() + 5 * 60e3, n: 0 }); return send(res, 200, codePage(pt), H8); }
       if (aussenTf(u, ip)) {
@@ -1531,6 +1631,8 @@ async function handle(req, res) {
     return send(res, 302, '', 'text/plain', { Location: '/login?aussen=1' });
   }
 
+  /* Support-Sitzung: keine Benutzer, Zugänge, Fernwartung, Zentrale und keine dauerhaften Schlüssel */
+  if (u.support && /^\/(api\/)?(fernwartung|users|zentrale|zugang|password|extkey|totp|push|benutzer)(\/|$)/.test(p)) return p.startsWith('/api/') ? fail(res, 403, 'permission_denied', 'In der Support-Sitzung gesperrt.') : send(res, 403, 'In der Support-Sitzung gesperrt.');
   /* Mieter und Eigentümer: nur das Portal, nie die Verwaltungsdaten */
   if (u.role === 'portal') {
     if (p === '/portal' && M === 'GET') return send(res, 200, portalPage(u), 'text/html; charset=utf-8');
@@ -1615,6 +1717,7 @@ async function handle(req, res) {
   if (p === '/bank' && M === 'GET') return u.role === 'admin' ? send(res, 200, bankPage(), 'text/html; charset=utf-8') : send(res, 403, 'Nur für Admins.');
   if (p === '/portale' && M === 'GET') return u.role === 'admin' ? send(res, 200, portalePage(), 'text/html; charset=utf-8') : send(res, 403, 'Nur für Admins.');
   if (p === '/zugang' && M === 'GET') return u.role === 'admin' ? send(res, 200, zugangPage(), 'text/html; charset=utf-8') : send(res, 403, 'Nur für Admins.');
+  if (p === '/fernwartung' && M === 'GET') return u.role === 'admin' ? send(res, 200, fernwartungPage(), 'text/html; charset=utf-8') : send(res, 403, 'Nur für Admins.');
   if (p === '/ki' && M === 'GET') return u.role === 'admin' ? send(res, 200, kiPage(), 'text/html; charset=utf-8') : send(res, 403, 'Nur für Admins.');
   if (p === '/zentrale' && M === 'GET') return u.role === 'admin' ? send(res, 200, zentralePage(), 'text/html; charset=utf-8') : send(res, 403, 'Nur für Admins.');
   const bbm = /^\/bank\/brief\/([a-f0-9]{12})$/.exec(p);
@@ -1734,6 +1837,22 @@ async function handle(req, res) {
   if (p === '/api/pruefen' && M === 'POST') return json(res, 200, await nightlyCheck('manuell'));
   /* Bankzugänge */
   /* Immobilienportale: Zugänge (nur Admin) und Veröffentlichen (alle, die schreiben dürfen) */
+  if (p === '/api/fernwartung' || p.startsWith('/api/fernwartung/')) {
+    if (!FERN) return fail(res, 503, 'unavailable', 'Die Fernwartung ist in diesem Modus nicht aktiv.');
+    let m;
+    try {
+      if (p === '/api/fernwartung' && M === 'GET') return json(res, 200, FERN.status());
+      if (p === '/api/fernwartung' && M === 'PUT') return json(res, 200, FERN.setzen(await bodyJson(req, 4096), u.name));
+      if (p === '/api/fernwartung/vorschau' && M === 'GET') return json(res, 200, FERN.diagnose('Vorschau'));
+      if (p === '/api/fernwartung/diagnose' && M === 'POST') { await FERN.diagnoseSenden(u.name); return json(res, 200, { text: 'Diagnose an die Zentrale gesendet.' }); }
+      if (p === '/api/fernwartung/abfrage' && M === 'POST') { const r = await FERN.abfrage(); return json(res, 200, { text: 'Zentrale gefragt' + (r && r.neueBefehle ? ', ' + r.neueBefehle + ' neue Befehle' : '') + '.' }); }
+      if ((m = /^\/api\/fernwartung\/befehl\/([\w-]+)$/.exec(p)) && M === 'POST') { const j = await bodyJson(req, 1024); return json(res, 200, await FERN.entscheiden(m[1], !!j.freigeben, u.name)); }
+      if (p === '/api/fernwartung/support' && M === 'POST') return json(res, 200, FERN.supportFreigeben(await bodyJson(req, 2048), u.name));
+      if ((m = /^\/api\/fernwartung\/support\/([\w-]+)$/.exec(p)) && M === 'DELETE') return json(res, 200, FERN.beenden(m[1], u.name, 'beendet', 'vom Kunden beendet'));
+      if (p === '/api/fernwartung/anfrage' && M === 'POST') return json(res, 200, FERN.anfrage(await bodyJson(req, 8192), u.name));
+    } catch (e) { return fail(res, 400, 'fernwartung', e.message); }
+    return fail(res, 405, 'method', 'Methode nicht erlaubt.');
+  }
   if (p === '/api/ki' || p.startsWith('/api/ki/')) {
     if (!KI) return fail(res, 503, 'unavailable', 'Die KI ist in diesem Modus nicht aktiv.');
     try {
@@ -1889,6 +2008,17 @@ async function cli(a) {
     daten: () => Core.docsToD(store),
     hinweis: x => { inboxAdd([Object.assign({ quelle: 'hinweis', datum: today(), von: '', name: 'KI-Nachtprüfung' }, x)]); scheduleInbox(1000); } });
   KI.start();
+  FERN = Fern.create({ dataDir: DATA, log, audit, version: VERSION, root: path.join(__dirname, '..', '..'), schluesselDatei: ZENTRALE.schluesselDatei,
+    zentrale: { bereit: () => ZENTRALE.bereit(), kunde: () => ZENTRALE.kunde(), gebucht: k => ZENTRALE.gebucht(k), anfrage: (pf, b) => ZENTRALE.anfrage(pf, b) },
+    diagnose: fernDiagnose, protokoll: () => LOGBUF.slice(),
+    aktionen: {
+      pruefen: async () => { const r = await nightlyCheck('fernwartung'); return { ok: !!r.ok, text: r.ok ? 'Prüfung ohne Fehler (' + r.dauer + '), ' + (r.neu || 0) + ' neue Fristen.' : 'Fehler: ' + r.fehler }; },
+      sicherung: async () => { backup(); try { filesBackup(); } catch (e) { return 'Sicherung ' + readJson(P.status, {}).backup + ' geschrieben, Zweitkopie fehlgeschlagen: ' + e.message; } return 'Sicherung ' + readJson(P.status, {}).backup + ' geschrieben' + (CFG.filesBackupDir ? ', Zweitkopie aktualisiert.' : '.'); }
+    },
+    support: { basisUrl: () => String(CFG.publicUrl || '').replace(/\/+$/, ''), benutzer: id => USERS.find(x => x.id === id && x.support), anlegen: supportAnlegen, entfernen: supportEntfernen,
+      reste: aktiv => USERS.filter(x => x.support && !aktiv.includes(x.id)).map(x => x.id).forEach(supportEntfernen) },
+    hinweis: x => { inboxAdd([Object.assign({ quelle: 'hinweis', datum: today(), von: '', name: 'Fernwartung' }, x)]); scheduleInbox(1000); } });
+  FERN.start();
   server.requestTimeout = 0; // große Videos und Live-Verbindungen
   server.headersTimeout = 60000;
   server.listen(CFG.port, CFG.host, () => {

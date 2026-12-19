@@ -21,6 +21,7 @@ Standard: Installation nach `C:\Hausverwaltung`, Port 8080, erreichbar im Haus u
 | Dauerbetrieb | Kein Ruhezustand und kein Standby im Netzbetrieb |
 | Virenschutz | Installationsordner als Ausnahme bei Windows Defender; bei anderem Virenschutz von Hand eintragen |
 | Update | Aufgabe „Hausverwaltung mit Wissen - Update“, täglich 03:30–03:59 Uhr (Minute zufällig), als SYSTEM, nur mit Netz |
+| Wartung | Aufgabe „Hausverwaltung mit Wissen - Wartung“, alle 5 Minuten als SYSTEM. Sie tut nur etwas, wenn die Fernwartung einen Auftrag (`protokoll\wartung-auftrag.json`, Update oder Rückfall) abgelegt hat, und ruft dann `Update.ps1 -Auftrag` auf. |
 
 Setup noch einmal laufen lassen bringt die Software auf die Paketversion und lässt Daten und Konfiguration in Ruhe. `Setup.cmd -Entfernen` entfernt Dienst, Aufgabe und Firewall-Regel; die Daten bleiben.
 
@@ -36,7 +37,7 @@ Setup noch einmal laufen lassen bringt die Software auf die Paketversion und lä
 6. Dienst anhalten, Ordner tauschen, Dienst starten, bis zu 90 Sekunden auf `/health` warten.
 7. Antwortet der Server nicht, wird **zurückgenommen**: alte Software zurück, Dienst starten, fehlgeschlagenes Paket liegt unter `sicherung\app-fehler-<Version>`.
 
-Jeder Lauf schreibt nach `protokoll\update.log` und das Ergebnis nach `protokoll\update-status.json` (für den Nachtstatus an die Zentrale, kommt mit dem Baustein Zentrale). Von Hand als Administrator: `Update.ps1 -Pruefen` (nur nachsehen), `Update.ps1` (einspielen), `Update.ps1 -Zurueck` (letzte gesicherte Version zurück), `Update.ps1 -Paket C:\x\hausverwaltung-….zip` (aus Datei, zum Beispiel ohne Internet; das Manifest `….json` liegt daneben).
+Jeder Lauf schreibt nach `protokoll\update.log` und das Ergebnis nach `protokoll\update-status.json` (für den Nachtstatus an die Zentrale, kommt mit dem Baustein Zentrale). Von Hand als Administrator: `Update.ps1 -Pruefen` (nur nachsehen), `Update.ps1` (einspielen), `Update.ps1 -Zurueck` (letzte gesicherte Version zurück), `Update.ps1 -Paket C:\x\hausverwaltung-….zip` (aus Datei, zum Beispiel ohne Internet; das Manifest `….json` liegt daneben). `Update.ps1 -Auftrag` führt einen Auftrag der Fernwartung aus (nur Update oder Rückfall), löscht ihn und schreibt das Ergebnis nach `protokoll\wartung-ergebnis.json`; der Server meldet es der Zentrale.
 
 ## Für den Hersteller
 
