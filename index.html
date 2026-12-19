@@ -9163,6 +9163,306 @@ function ptExtHint(){return `<div class="hint" style="white-space:normal"><b>Ohn
 {const _pf=pfOpen;pfOpen=function(id){_pf.apply(this,arguments);const c=document.querySelector('#mo .card');if(!c||!ptSrv())return;const p=c.querySelectorAll('p'),l=p[p.length-1];if(l)l.insertAdjacentHTML('beforebegin',ptExtHint())}}
 SCH.Vermarktung=(SCH.Vermarktung||'')+' Browser-Erweiterung: füllt Inserate auf ImmoScout24, Immowelt und Kleinanzeigen ohne Portalvertrag aus und meldet sie zurück.';
 /* ===================== ENDE BROWSER-ERWEITERUNG ===================== */
+/* ===================== ASSISTENT: Wie mache ich …? (Schritt für Schritt in der Oberfläche) =====================
+   Kein Browser-Zusatz: eine Hilfeschicht über der Software. Ein Ring mit Pfeil zeigt auf den echten Knopf, daneben steht,
+   was er tut; geklickt wird selbst (oder „Für mich klicken“). Katalog HIW: kuratierte Wege mit Schritten:
+     {a:'Finanzen'}                    Bereich in der linken Leiste
+     {a:'Finanzen',l:'Sollstellung'}   Unterpunkt (der Teil wird gesucht; p:'Abrechnungen' grenzt ein, wenn nötig)
+     {b:'Miet-Soll erzeugen'}          Knopf oder Link im Inhalt (Text fängt so an); o:1 = darf fehlen
+     {h:'Kontoauszug einlesen'}        Abschnitt mit dieser Überschrift (Formular, Datei), nur mit „Weiter“
+     {q:'#gs_b'}                       beliebiges Element (Rundgang), nur mit „Weiter“
+     s: Erklärung zum Schritt. e am Weg: Abschluss.
+   Dazu ein Weg je Unterpunkt (automatisch aus der Navigation). Freitext: Stichwortsuche über Titel und Stichwörter;
+   ein Tagmodell kann sich über window.hvKiWeg(frage, wege) → id einklinken (Baustein KI-Stufen).
+   Erklärungen beim Zeigen (HIE je Unterpunkt, HIK je Knopf), abschaltbar im Assistenten. */
+const HIW=[
+{id:'rundgang',t:'Rundgang: So ist die Software aufgebaut',k:'rundgang einstieg anfang überblick erste schritte aufbau neu hilfe orientierung',st:[
+ {a:'Tickets',l:'Heute',s:'Wir fangen bei Tickets › Heute an. Hier siehst du jeden Morgen, was zu tun ist: offene Rechnungen, Rückstände, Fristen, Wiedervorlagen.'},
+ {q:'#rl-nav,#nav',s:'Links stehen die Bereiche: Verträge, Tickets, Objekte, Vermietung, Finanzen, Dienstleister, Büro, Firma, Wissen. Ein Klick öffnet den Bereich.'},
+ {q:'#sn-l,#m .sub',s:'Daneben stehen die Unterpunkte des Bereichs. Rote Zahlen zeigen, wo etwas zu tun ist.'},
+ {q:'#m h2',s:'Hier steht, wo du gerade bist. Das kleine Symbol neben der Überschrift blendet eine kurze Erklärung zum Bereich ein oder aus.'},
+ {q:'#hdme .nt',s:'„+ Ticket“ legt jederzeit ein neues Ticket an, egal wo du gerade bist.'},
+ {q:'#gs_b',s:'Die Suche (Strg+K) findet Mieter, Objekte, Rechnungen, Tickets und Seiten. Sie zeigt auch passende Anleitungen.'},
+ {q:'#hi_b',s:'Und hier findest du mich wieder. Frag einfach „Wie mache ich …?“, zum Beispiel „Mahnung schicken“ oder „Nebenkostenabrechnung“. Die Taste ? öffnet mich auch.'}],
+ e:'Das war der Rundgang. Wenn du über Bereiche und Knöpfe fährst, erscheint eine kurze Erklärung (abschaltbar im Assistenten).'},
+{id:'heute',t:'Was ist heute zu tun?',k:'heute tagesübersicht aufgaben morgens todo erledigen offen überfällig dashboard cockpit',st:[
+ {a:'Tickets',l:'Heute',s:'Tickets › Heute sammelt alles, was ansteht: offene Rechnungen, Zahler im Rückstand, Mahnläufe, Posteingang, überfällige Wiedervorlagen und Fristen.'}],
+ e:'Ein Klick auf eine Kachel führt direkt zu den Vorgängen dahinter.'},
+{id:'ticket',t:'Neues Ticket anlegen',k:'ticket aufgabe vorgang anlegen erfassen wiedervorlage notiz anliegen',st:[
+ {q:'#hdme .nt',s:'Oben in der Kopfzeile: „+ Ticket“. Das geht aus jedem Bereich. Klick darauf.',c:1}],
+ e:'Im Fenster trägst du Objekt, Betreff und Fälligkeit ein. Das Ticket steht danach unter Tickets › Liste und, wenn fällig, unter Heute.'},
+{id:'fristen',t:'Fristen und Wiedervorlagen prüfen',k:'fristen wiedervorlage frist automatik prüfen kalender termine ablauf verjährung wartung',st:[
+ {a:'Tickets',l:'Fristen-Automatik',s:'Die Fristen-Automatik legt fehlende Wiedervorlagen selbst an: Verträge, Versicherungen, Wartungen, rechtliche Fristen.'},
+ {b:'Jetzt prüfen',s:'„Jetzt prüfen“ startet die Prüfung sofort (sonst läuft sie jede Nacht).'}],
+ e:'Neue Fristen erscheinen als Tickets. Den Kalender kannst du in Outlook oder Google abonnieren (weiter unten auf derselben Seite).'},
+{id:'sollstellung',t:'Monatsmieten anfordern (Sollstellung)',k:'sollstellung miete soll monat mieten anfordern hausgeld fällig monatslauf buchen',st:[
+ {a:'Finanzen',l:'Sollstellung',s:'Unter Finanzen › Mieten & Bank › Sollstellung steht, was diesen Monat fällig ist.'},
+ {b:'Miet-Soll erzeugen',s:'„Miet-Soll erzeugen“ legt für alle Mietverhältnisse die Monatsmiete an (für WEG daneben „Hausgeld-Soll erzeugen“).'}],
+ e:'Danach kannst du die Mieten per Lastschrift einziehen oder auf den Kontoauszug warten.'},
+{id:'lastschrift',t:'Mieten per Lastschrift einziehen',k:'lastschrift einzug sepa abbuchen mieten einziehen bankeinzug mandat datei',st:[
+ {a:'Finanzen',l:'Lastschriften',s:'Lastschriften erzeugen eine SEPA-Datei für dein Online-Banking. Geld fließt erst, wenn du sie bei der Bank freigibst.'},
+ {h:'Lastschrift-Einzug erstellen',s:'In diesem Abschnitt stellst du den Einzug zusammen: Datum wählen, Mieter mit Mandat sind dabei.'},
+ {b:'SEPA-Datei erzeugen',o:1,s:'Dann die SEPA-Datei erzeugen und im Online-Banking hochladen.'}],
+ e:'Mandate (Unterschrift des Mieters) verwaltest du unter Mieten & Bank › Mandate.'},
+{id:'kontoauszug',t:'Kontoauszug einlesen und Zahlungen zuordnen',k:'kontoauszug bank zahlung eingang zuordnen abgleich camt mt940 csv einlesen buchen umsatz',st:[
+ {a:'Finanzen',l:'Kontoauszug',s:'Der Kontoauszug zeigt, was eingegangen ist. Die Software ordnet Zahlungen den Mietern und Rechnungen zu.'},
+ {h:'Kontoauszug einlesen',s:'Datei aus dem Online-Banking (CSV, CAMT oder MT940) auswählen. Mit Bankanbindung kommen die Umsätze von selbst.'},
+ {b:'Alle Vorschläge übernehmen',o:1,s:'Passen die Vorschläge, übernimmst du sie mit einem Klick. Einzelne prüfst du mit „Übernehmen“ oder „Verwerfen“.'}],
+ e:'Was du einmal zuordnest, merkt sich die Software (Gelernte Zuordnungen).'},
+{id:'mahnen',t:'Mahnungen verschicken',k:'mahnung mahnen mahnlauf rückstand zahlungserinnerung säumig schulden offen forderung',st:[
+ {a:'Finanzen',l:'Mahnwesen',s:'Im Mahnwesen siehst du, wer im Rückstand ist.'},
+ {h:'Mahnlauf automatisch starten',s:'Hier schaltest du den automatischen Mahnlauf ein und legst Karenztage und Mindestbetrag fest. Er erstellt Erinnerung und Mahnungen in Stufen, mit Fristen und Mahngebühren.'},
+ {b:'Zum Mahnlauf',o:1,s:'Darunter stehen die laufenden Mahnläufe. „Zum Mahnlauf“ öffnet einen mit allen Schreiben.'}],
+ e:'Die Schreiben liegen danach unter Büro › Schreiben zur Freigabe. Für Ratenzahlungen gibt es Mieten & Bank › Ratenzahlung.'},
+{id:'ueberweisung',t:'Rechnungen bezahlen (Sammelüberweisung)',k:'überweisung bezahlen rechnung zahlen sammelüberweisung sepa handwerker überweisen',st:[
+ {a:'Finanzen',l:'Überweisungen',s:'Freigegebene Rechnungen bezahlst du gesammelt per SEPA-Datei.'},
+ {h:'Sammelüberweisung erstellen',s:'In diesem Abschnitt stehen die freigegebenen Rechnungen. Ausführungsdatum wählen.'},
+ {b:'SEPA-Datei erzeugen',o:1,s:'Dann die SEPA-Datei erzeugen und im Online-Banking hochladen.'}],
+ e:'Die Datei lädst du im Online-Banking hoch. Danach „Als gebucht markieren“.'},
+{id:'rechnung',t:'Handwerkerrechnung prüfen und freigeben',k:'rechnung prüfen freigeben eingangsrechnung handwerker beleg kontieren konto zuordnen',st:[
+ {a:'Dienstleister',l:'Rechnungen',s:'Hier landen die Eingangsrechnungen. Die Software ordnet sie Objekt und Konto zu.'},
+ {h:'🔴 Bitte prüfen',o:1,s:'Rot markierte Rechnungen brauchen deinen Blick: Objekt, Konto oder Betrag sind unsicher.'},
+ {h:'🟢 Automatisch zugeordnet',o:1,s:'Grün: sicher zugeordnet. „Alle bestätigen“ übernimmt sie.'},
+ {b:'Sammelfreigabe',o:1,s:'Markierte Rechnungen mit Konto gibst du gesammelt frei.'}],
+ e:'Freigegebene Rechnungen bezahlst du unter Finanzen › Überweisungen.'},
+{id:'auftrag',t:'Schaden aufnehmen und Handwerker beauftragen',k:'schaden reparatur handwerker beauftragen auftrag defekt meldung kaputt instandsetzung',st:[
+ {a:'Tickets',l:'Schäden',s:'Unter Tickets › Schäden erfasst du Schadensmeldungen.'},
+ {b:'Ticket+Auftrag',o:1,s:'„Ticket+Auftrag“ legt das Ticket an und schreibt gleich den Auftrag an den Handwerker.'}],
+ e:'Den Auftrag verfolgst du unter Dienstleister › Einsätze; die Rechnung kommt unter Dienstleister › Rechnungen an.'},
+{id:'bka',t:'Betriebskostenabrechnung erstellen',k:'betriebskosten nebenkosten abrechnung nebenkostenabrechnung bka jahresabrechnung umlage mieter nachzahlung guthaben',st:[
+ {a:'Finanzen',l:'Betriebskosten',s:'Finanzen › Abrechnungen › Betriebskosten: Abrechnung je Objekt und Jahr, mit Fristen.'},
+ {h:'Abrechnung erstellen',s:'Hier stehen die Objekte mit offenen Abrechnungsjahren.'},
+ {b:'Abrechnung beginnen',o:1,s:'„Abrechnung beginnen“ beim Objekt führt Schritt für Schritt durch Kosten, Umlageschlüssel und Ergebnis je Mieter.'}],
+ e:'Die Schreiben an die Mieter erzeugst du am Ende der Abrechnung. Frist: 12 Monate nach Ende des Abrechnungszeitraums.'},
+{id:'heizkosten',t:'Heizkostenabrechnung vom Messdienst einlesen',k:'heizkosten messdienst ista techem minol brunata kalo einlesen heizung abrechnung',st:[
+ {a:'Finanzen',l:'Heizkosten',s:'Hier kommen die Abrechnungen der Messdienste an.'},
+ {h:'Abrechnungen einlesen',s:'Datei des Messdienstes auswählen. Die Werte fließen in die Betriebskostenabrechnung.'}]},
+{id:'hausgeld',t:'Hausgeldabrechnung (WEG) erstellen',k:'hausgeld weg jahresabrechnung eigentümer einzelabrechnung wirtschaftsplan',st:[
+ {a:'Finanzen',l:'Hausgeld-Abrechnung',s:'Jahresabrechnung der Gemeinschaft mit Einzelabrechnung je Eigentümer.'},
+ {b:'Beschlussvorlage erzeugen',o:1,s:'Die Beschlussvorlage für die Eigentümerversammlung entsteht mit einem Klick.'}]},
+{id:'neuvermietung',t:'Wohnung neu vermieten',k:'neuvermietung vermieten leerstand nachmieter interessent wohnung frei mieter suchen',st:[
+ {a:'Vermietung',l:'Neuvermietung',s:'Die Neuvermietung führt als Kette vom Inserat über Besichtigung und Selbstauskunft bis zum Mietvertrag.'},
+ {b:'+ Neuvermietung starten',s:'Einheit wählen und die Kette starten.'}],
+ e:'Den Stand siehst du unter „Neuvermietung: laufende und abgeschlossene“.'},
+{id:'inserat',t:'Inserat auf den Portalen veröffentlichen',k:'inserat anzeige portal immoscout immowelt kleinanzeigen veröffentlichen exposé online stellen',st:[
+ {a:'Vermietung',l:'Exposé',s:'Aus dem Exposé wird das Inserat.'},
+ {b:'Portale',o:1,s:'„Portale“ veröffentlicht oder deaktiviert das Inserat auf ImmoScout24, Immowelt, Kleinanzeigen und der eigenen Seite.'}],
+ e:'Ohne Portalvertrag füllt die Browser-Erweiterung die Formulare der Portale aus.'},
+{id:'kuendigung',t:'Kündigung eines Mieters erfassen',k:'kündigung kündigen mieter auszug ende mietverhältnis auszieht',st:[
+ {a:'Vermietung',l:'Kündigungen',s:'Eine Kündigung startet die Kette: Bestätigung, Übergabe, Kaution, Zählerstände, Schlüssel, Leerstand.'},
+ {b:'+ Kündigung erfassen',s:'Mieter wählen, Eingangsdatum eintragen. Die Software rechnet das Ende aus.'}]},
+{id:'mieterwechsel',t:'Mieterwechsel durchführen',k:'mieterwechsel auszug einzug übergabe nachmieter wechsel journal',st:[
+ {a:'Vermietung',l:'Mieterwechsel',s:'Das Journal zeigt je Einheit alle Wechsel. Von hier startest du Kündigung und Neuvermietung.'}]},
+{id:'mietvertrag',t:'Mietvertrag erstellen',k:'mietvertrag vertrag erstellen neuer mieter vertragsentwurf abschließen',st:[
+ {a:'Vermietung',l:'Mietverträge',s:'Unter Vermietung › Mietverträge stehen alle Verträge.'},
+ {b:'Mietvertrag erstellen',s:'Einheit wählen; Miete, Nebenkosten und Kaution kommen aus der Einheit.'}],
+ e:'Schneller am Telefon: Verträge › Anruf-Assistent.'},
+{id:'mieterhoehung',t:'Miete erhöhen',k:'mieterhöhung miete erhöhen mietspiegel vergleichsmiete index staffel anpassen',st:[
+ {a:'Vermietung',l:'Mieterhöhungen',s:'Mieterhöhung nach Mietspiegel mit Prüfung von Kappungsgrenze und Sperrfrist.'},
+ {b:'Prüfen und starten',o:1,s:'Prüfen und das Erhöhungsverlangen als Kette starten.'}],
+ e:'Wer erhöht werden kann, zeigt der Erhöhungs-Radar. Index- und Staffelmieten haben eigene Unterpunkte.'},
+{id:'kaution',t:'Kautionen verwalten',k:'kaution mietsicherheit kautionskonto rückzahlung abrechnen',st:[
+ {a:'Vermietung',l:'Kautionen',s:'Hier stehen alle Kautionen mit Stand und Rückzahlung.'}],
+ e:'Die Zuordnung zum Kautionskonto steht unter Finanzen › Mieten & Bank › Kautionskonto.'},
+{id:'objekt',t:'Neues Objekt anlegen',k:'objekt haus anlegen neu gebäude liegenschaft einheiten erfassen',st:[
+ {a:'Objekte',s:'Unter Objekte steht jedes Haus mit Einheiten, Mietern, Eigentümern, Technik und Unterlagen.'},
+ {b:'Hinzufügen',s:'Name und Art (Mietverwaltung oder WEG) eintragen. Einheiten und Mieter ergänzt du im Objekt.'}],
+ e:'Für eine Übernahme mit Unterlagen und Fristen gibt es Büro › Objektübernahme.'},
+{id:'uebernahme',t:'Neues Objekt übernehmen (mit Checkliste)',k:'übernahme objektübernahme neues objekt verwalterwechsel unterlagen übergabe',st:[
+ {a:'Büro',l:'Objektübernahme',s:'Die Übernahme-Kette führt durch Unterlagen, Konten, Verträge, Mieter und Fristen.'},
+ {b:'Kette starten',s:'Objekt wählen und starten.'}]},
+{id:'etv',t:'Eigentümerversammlung vorbereiten',k:'eigentümerversammlung etv versammlung einladung tagesordnung weg beschluss',st:[
+ {a:'Objekte',l:'Planung',s:'Eigentümerversammlungen planst du unter Objekte › Eigentümerversammlungen.'},
+ {b:'Einladung schreiben',o:1,s:'Tagesordnung prüfen und die Einladung erzeugen.'}],
+ e:'Während der Versammlung: „Durchführen“ (Anwesenheit, Abstimmungen, Protokoll). Beschlüsse landen in der Beschluss-Sammlung.'},
+{id:'schreiben',t:'Brief oder E-Mail schreiben',k:'brief schreiben schreiben anschreiben mail email serienbrief vorlage text',st:[
+ {a:'Büro',l:'Schreiben',s:'Unter Büro › Schreiben stehen alle Briefe und Mails mit Entwurf, Freigabe und Ablage.'},
+ {b:'Neues Schreiben',s:'Empfänger und Vorlage wählen. Platzhalter füllt die Software aus.'}],
+ e:'Viele Briefe an Mieter gibt es fertig unter Büro › Mieter-Schreiben, Rundschreiben unter Büro › Rundschreiben.'},
+{id:'anruf',t:'Anruf notieren',k:'anruf telefon notieren telefonnotiz rückruf protokoll gespräch',st:[
+ {a:'Büro',l:'Telefon',s:'Unter Büro › Telefon notierst du Anrufe und Rückrufe.'},
+ {b:'📞 Anruf erfassen',s:'Wer, worum, was zu tun ist. Daraus wird auf Wunsch ein Ticket.'}]},
+{id:'termin',t:'Termin eintragen',k:'termin kalender eintragen besprechung treffen raum buchen',st:[
+ {a:'Büro',l:'Termine',s:'Termine des Büros, auch mit Einladung und Übertragung in den Google-Kalender.'},
+ {b:'Hinzufügen',o:1,s:'Termin anlegen.'}]},
+{id:'posteingang',t:'Posteingang bearbeiten',k:'posteingang post eingang brief eingegangen scan portal nachricht',st:[
+ {a:'Büro',l:'Posteingang',s:'Alles, was hereinkommt: Portal, E-Mail, Scans. Offenes bearbeitest du hier oder machst ein Ticket daraus.'}]},
+{id:'sicherung',t:'Datensicherung herunterladen',k:'sicherung backup datensicherung sichern export wiederherstellen',st:[
+ {a:'Büro',l:'Datensicherung',s:'Die Sicherung enthält alle Daten als Datei. Auf dem Server sichert er zusätzlich jede Nacht.'},
+ {b:'Sicherung jetzt herunterladen',s:'Speichert eine Sicherung auf diesem Rechner.'}]},
+{id:'datev',t:'DATEV-Export für den Steuerberater',k:'datev steuerberater export buchungsstapel buchhaltung',st:[
+ {a:'Büro',l:'DATEV-Export',s:'Berater- und Mandantennummer eintragen (vom Steuerberater).'},
+ {b:'Buchungsstapel herunterladen',o:1,s:'Die Datei geht an den Steuerberater.'}]},
+{id:'zaehler',t:'Zählerstand eintragen',k:'zähler zählerstand ablesen strom wasser gas wärme messung stand',st:[
+ {a:'Büro',l:'Zähler',s:'Zählerstände je Objekt; sie fließen in die Abrechnungen und Übergaben.'},
+ {b:'+ Zählerstand erfassen',o:1,s:'Zähler wählen, Stand und Datum eintragen.'}],
+ e:'Eichfristen der Zähler stehen unter Büro › Eichfristen.'},
+{id:'schluessel',t:'Schlüssel ausgeben oder zurücknehmen',k:'schlüssel ausgeben rückgabe schließanlage transponder',st:[
+ {a:'Büro',l:'Schlüssel',s:'Wer welchen Schlüssel hat, je Objekt.'},
+ {b:'+ Schlüssel ausgeben',o:1,s:'Schlüssel, Empfänger und Datum eintragen. Die Rückgabe vermerkst du in der Liste.'}]},
+{id:'zeit',t:'Arbeitszeit eintragen',k:'arbeitszeit zeiterfassung stunden eintragen kommen gehen überstunden',st:[
+ {a:'Firma',l:'Arbeitszeit',s:'Arbeitszeit und Urlaub der Mitarbeiter.'},
+ {b:'Hinzufügen',o:1,s:'Zeit eintragen.'}],
+ e:'Überstunden stehen unter Arbeitszeit › Überstunden, der Export für die Lohnabrechnung unter Lohn-Export.'},
+{id:'urlaub',t:'Urlaub eintragen',k:'urlaub abwesenheit frei urlaubsantrag',st:[
+ {a:'Firma',l:'Urlaub',s:'Urlaub der Mitarbeiter.'},{b:'Hinzufügen',o:1,s:'Urlaub eintragen.'}]},
+{id:'honorar',t:'Honorarrechnungen an Eigentümer erzeugen',k:'honorar verwaltervergütung rechnung eigentümer honorarrechnung erechnung',st:[
+ {a:'Firma',l:'Honorarrechnungen',s:'Monatliche Honorarrechnungen aus den Verwaltungsverträgen, als E-Rechnung.'},
+ {b:'Jetzt erzeugen',o:1,s:'Erzeugt die Rechnungen des Monats.'}]},
+{id:'verwaltervertrag',t:'Verwaltervertrag mit Eigentümern erstellen',k:'verwaltervertrag verwaltungsvertrag weg vertrag eigentümer angebot mandat neuer kunde',st:[
+ {a:'Firma',l:'WEG',s:'Verträge mit Eigentümern: WEG, Sondereigentum (SEV) und Mietverwaltung.'},
+ {b:'Vertrag erstellen',o:1,s:'Daten eintragen; der Vertrag entsteht aus den Klauseln.'}]},
+{id:'bonus',t:'Bonus nach Umsatz je Arbeitsstunde verteilen',k:'bonus kennzahl umsatz arbeitsstunde mitarbeiter leistung prämie',st:[
+ {a:'Firma',l:'Kennzahlen',s:'Kennzahl je Mitarbeiter: Honorar der betreuten Einheiten plus Sonderhonorare geteilt durch die gebuchten Stunden. Darunter verteilst du ein Bonusbudget nach diesem Anteil.'}]},
+{id:'wissen',t:'Rechtsfrage nachschlagen',k:'recht gesetz nachschlagen wissen bgb weg paragraph frage rechner',st:[
+ {a:'Wissen',l:'Nachschlagen',s:'Fachwissen zu Mietrecht, WEG, Kosten und Kündigung, mit Paragrafen.'}],
+ e:'Unter Wissen › Rechner gibt es Rechner für Kündigungsfristen, Mieterhöhung, Kaution und mehr.'},
+{id:'ki',t:'KI-Assistent nutzen',k:'ki künstliche intelligenz assistent claude auftrag automatisch',st:[
+ {a:'Büro',l:'KI-Assistent',s:'Aufträge an die KI im Klartext. Sie schlägt vor; ein Mensch bestätigt. Alles steht im Protokoll.'}]},
+{id:'farben',t:'Farben und Darstellung ändern',k:'farben farbe dunkel hell design aussehen theme',st:[
+ {q:'#rl-foot a',s:'Unten links: „Farben“ öffnet das Farbschema.',c:1}]},
+{id:'einstellungen',t:'Firmendaten, Logo und Einstellungen',k:'einstellungen firma logo briefkopf bank konto daten admin konfiguration',adm:1,st:[
+ {q:'#rl-foot a[title="Einstellungen"],header .gear[title="Einstellungen"]',s:'Die Einstellungen (Zahnrad) sieht nur der Admin. Klick darauf.',c:1}],
+ e:'Dort stehen Firmendaten, Briefkopf, Bankverbindungen, Rechte der Mitarbeiter und Automatiken.'}];
+
+/* Erklärungen beim Zeigen: Unterpunkte (Beschriftung im Menü) und Knöpfe (Anfang der Beschriftung) */
+const HIE={'Anruf-Assistent':'Jemand ruft an: freie Einheit anklicken, der Mietvertrag entsteht als Entwurf.','Entwürfe':'Angefangene Verträge, die noch nicht abgeschlossen sind.','Enden bald':'Mietverträge und Verwalterverträge, die in den nächsten 6 Monaten enden.',
+Heute:'Was heute ansteht: Rechnungen, Rückstände, Mahnläufe, Posteingang, Wiedervorlagen, Fristen.',Kalender:'Wiedervorlagen und Termine als Monat, Woche oder Arbeitswoche.',Liste:'Alle Tickets mit Filter.','Aufträge':'Aufträge an Handwerker und ihr Stand.','Fristen-Automatik':'Legt fehlende Wiedervorlagen selbst an: Verträge, Versicherungen, Wartung, rechtliche Fristen.','Schäden':'Schadensmeldungen erfassen und gleich beauftragen.',Wiederkehrend:'Tickets, die regelmäßig wiederkommen, z. B. Wartungen.','Reaktionszeiten':'Wie schnell auf Anliegen reagiert werden muss, und wo es zu lange dauert.',
+Planung:'Eigentümerversammlungen planen: Termin, Ort, Einladung.',Tagesordnung:'Tagesordnungspunkte der Versammlung.','Beschluss-Sammlung':'Alle Beschlüsse der Gemeinschaft (Pflicht nach § 24 WEG).',Protokoll:'Versammlung durchführen und Protokoll schreiben.',Abstimmungen:'Umlaufbeschlüsse ohne Versammlung.','Eigentümerwechsel':'Verkauf einer Wohnung: Abrechnung, Stammdaten, Mitteilungen.',
+Neuvermietung:'Vom Inserat bis zum Mietvertrag als geführte Kette.',Inserate:'Anzeigen für freie Wohnungen.',Anfragen:'Interessenten aus Portalen und E-Mail, mit Antwortvorschlägen.',Besichtigungen:'Termine mit Interessenten.','Exposé':'Beschreibung der Wohnung; daraus wird das Inserat.',Portale:'ImmoScout24, Immowelt, Kleinanzeigen und eigene Website.',Selbstauskunft:'Angaben der Bewerber mit Auswahlkriterium.','Mietverträge':'Alle Mietverträge; neue erstellen, Kündigung erfassen.','Kündigungen':'Kündigungen mit allen Schritten bis zur Übergabe.',Mieterwechsel:'Journal je Einheit: wer wann ein- und ausgezogen ist.','Mieterhöhungen':'Erhöhung nach Mietspiegel mit Prüfung.',Kautionen:'Kautionen mit Stand und Rückzahlung.','Übergaben':'Wohnungsübergaben mit Protokoll, Zählern und Schlüsseln.','Erhöhungs-Radar':'Wer eine Mieterhöhung bekommen kann, und ab wann.',
+'Übersicht':'Monatslauf: Sollstellung, Lastschrift, Kontoauszug, Mahnung, Rechnungen zahlen – Schritt für Schritt.',Sollstellung:'Was diesen Monat fällig ist (Miete, Hausgeld).',Lastschriften:'SEPA-Datei für den Einzug der Mieten.','Überweisungen':'SEPA-Sammelüberweisung für freigegebene Rechnungen.',Kontoauszug:'Eingänge einlesen und Mietern und Rechnungen zuordnen.',Mahnwesen:'Wer im Rückstand ist, und Mahnläufe.',Ratenzahlung:'Ratenvereinbarungen mit Mietern.',Mandate:'SEPA-Lastschriftmandate der Mieter.',Verzugszinsen:'Zinsen für verspätete Zahlungen berechnen.',Kautionskonto:'Kautionen den Kautionskonten zuordnen.',Bankanbindung:'Kontoumsätze automatisch per FinTS, EBICS oder finAPI.',
+Betriebskosten:'Betriebskostenabrechnung je Objekt und Jahr.',Heizkosten:'Abrechnungen der Messdienste einlesen.','Hausgeld-Abrechnung':'Jahresabrechnung der WEG mit Einzelabrechnungen.',Nebenkostenabrechnung:'Abrechnung je Mieter mit Schreiben.',
+Handwerker:'Kartei der Handwerker und Firmen.','Einsätze':'Wer wann wo arbeitet.',Rechnungen:'Eingangsrechnungen prüfen, zuordnen, freigeben.','Mail-Eingang':'E-Mails der Dienstleister.',Hausmeister:'Aufgaben und Rundgänge des Hausmeisters.',Angebotsvergleich:'Angebote nebeneinander vergleichen.',
+Schreiben:'Briefe und Mails mit Entwurf, Freigabe und Ablage.',Akten:'Akten je Mieter, Eigentümer, Objekt, Dienstleister.',Postausgang:'Was verschickt wurde.',Termine:'Termine des Büros.','Räume':'Besprechungsräume buchen.',Telefon:'Anrufe notieren, Rückrufe.',Anrufliste:'Alle notierten Anrufe.','KI-Assistent':'Aufträge an die KI; sie schlägt vor, ein Mensch bestätigt.',Posteingang:'Was hereinkommt: Portal, E-Mail, Scans.',Datensicherung:'Sicherung herunterladen oder einspielen.','DATEV-Export':'Buchungsstapel für den Steuerberater.',Rundschreiben:'Ein Schreiben an viele Mieter oder Eigentümer.','Mieter-Schreiben':'Häufige Briefe an Mieter mit einem Klick.','Änderungen':'Wer was wann geändert hat; Papierkorb.',Objektübernahme:'Neues Objekt mit Checkliste übernehmen.',Jahresplaner:'Alle Fristen des Jahres auf einen Blick.',Vorlagen:'Textbausteine für Briefe und Mails (nur Admin).',
+WEG:'Verwalterverträge für Gemeinschaften.',Mietverwaltung:'Verträge für Sondereigentum und Mietverwaltung.',Klauseln:'Bausteine für Verwalterverträge.',Warteliste:'Interessenten für die Verwaltung.','Laufende Verträge':'Alle laufenden Verwalterverträge.',Honorarrechnungen:'Monatliche Honorarrechnungen an Eigentümer.','Kosten & Erlöse':'Einnahmen und Ausgaben der eigenen Verwaltung.',Organigramm:'Wer wem zugeordnet ist.',Sitzplan:'Wer in welchem Raum sitzt.',Mitarbeiter:'Honorar gegen Gehalt je Mitarbeiter.',Kennzahlen:'Umsatz je Arbeitsstunde und Bonusverteilung.',Arbeitszeit:'Arbeitszeit eintragen.',Urlaub:'Urlaub eintragen.','Lohn-Export':'Stunden für die Lohnabrechnung.','Überstunden':'Überstundenkonto: auszahlen oder abfeiern.',
+'Zähler':'Zählerstände je Objekt erfassen.','Schlüssel':'Schlüsselausgabe und Rückgabe.',Eichfristen:'Wann Zähler getauscht oder geeicht werden müssen.','Jahresende':'Was zum Jahreswechsel erledigt sein muss.',Forderungen:'Verjährung offener Forderungen und Mahnantrag.',Rechtsfälle:'Laufende Rechtsfälle.','Fristen & Verträge':'Alle Fristen und Verträge auf einen Blick.',Begehung:'Begehungsprotokoll mit Mängeln.','Eigentümerbericht':'Monatsbericht an Eigentümer.',GoBD:'Festschreibung und Verfahrensdokumentation.',Nachschlagen:'Fachwissen mit Paragrafen.',Rechner:'Kündigungsfrist, Mieterhöhung, Kaution, Wohnfläche und mehr.',Lernen:'Fragen zum Üben.'};
+const HIK=[['Miet-Soll erzeugen','Legt für alle Mietverhältnisse die Miete dieses Monats an.'],['Hausgeld-Soll erzeugen','Legt das Hausgeld dieses Monats für alle WEG-Einheiten an.'],['Kontoauszug einlesen','Datei aus dem Online-Banking (CSV, CAMT, MT940) einlesen.'],['Alle Vorschläge übernehmen','Übernimmt alle vorgeschlagenen Zuordnungen des Kontoauszugs.'],['Mahnlauf automatisch starten','Erstellt Erinnerungen und Mahnungen nach Stufen und Fristen.'],['Lastschrift-Einzug erstellen','Stellt den Einzug der Mieten zusammen.'],['SEPA-Datei erzeugen','Datei für das Online-Banking. Geld fließt erst nach Freigabe bei der Bank.'],['Sammelüberweisung erstellen','Bezahlt freigegebene Rechnungen gesammelt.'],['Abrechnung erstellen','Startet die Abrechnung Schritt für Schritt.'],['Abrechnungen einlesen','Liest Abrechnungen der Messdienste ein.'],['Jetzt prüfen','Prüft Fristen und legt fehlende Wiedervorlagen an.'],['+ Neuvermietung starten','Startet die Kette vom Inserat bis zum Mietvertrag.'],['+ Kündigung erfassen','Erfasst eine Kündigung und startet die Kette bis zur Übergabe.'],['Mietvertrag erstellen','Neuer Mietvertrag aus den Daten der Einheit.'],['Neues Schreiben','Brief oder Mail aus einer Vorlage.'],['📞 Anruf erfassen','Anruf notieren, auf Wunsch als Ticket.'],['Sicherung jetzt herunterladen','Speichert alle Daten als Datei auf diesem Rechner.'],['Abrechnung beginnen','Führt Schritt für Schritt durch die Abrechnung dieses Objekts.'],['Zum Mahnlauf','Öffnet den Mahnlauf mit allen Schreiben und Fristen.'],['Kette starten','Startet einen geführten Ablauf mit allen Schritten.'],['Ticket+Auftrag','Ticket anlegen und gleich den Handwerker beauftragen.'],['Einladung schreiben','Einladung zur Eigentümerversammlung mit Tagesordnung.'],['Durchführen','Versammlung live: Anwesenheit, Abstimmungen, Protokoll.'],['Jetzt erzeugen','Erzeugt die Rechnungen dieses Monats.'],['Buchungsstapel herunterladen','DATEV-Datei für den Steuerberater.'],['Prüfen und starten','Prüft die Mieterhöhung und startet das Schreiben.'],['Erhöhung vorbereiten','Bereitet das Erhöhungsverlangen vor.'],['Bonusbudget verteilen','Verteilt einen Betrag nach Umsatz je Arbeitsstunde.']];
+
+const HISTOP=new Set('wie wo was wann mache macht machen ich man kann können eine einen einem einer ein der die das den dem des und oder zu zum zur für fuer mit im in ins am an auf ist sind wird werden bitte hilfe ich mich mir mein meine soll will gibt es ab bei von vom nach finde finden geht gehe tun'.split(' '));
+const hiNorm=s=>String(s||'').toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/[^a-z0-9]+/g,' ').trim();
+const hiTok=s=>hiNorm(s).split(' ').filter(w=>w.length>1&&!HISTOP.has(w));
+const hiEnt=t=>GR[t]?gList(t).map(e=>e[0]):(SU[t]||[]);
+const hiArea=a=>{const x=navAll().find(n=>n.n==a);return x?{n:x.n,p:x.p.filter(t=>T.includes(t)&&(t!='ETV'||navShow(t)))}:null};
+/* Schritt → Teil und Unterpunkt (null, wenn es ihn hier nicht gibt, z. B. fehlende Rechte) */
+function hiPart(st){const ar=hiArea(st.a);if(!ar||!ar.p.length)return null;if(st.l==null)return{t:ar.p[0],l:null};
+ for(const t of ar.p){if(st.p&&navName(t)!=st.p&&t!=st.p)continue;if(hiEnt(t).includes(st.l))return{t,l:st.l};if(navName(t)==st.l&&!hiEnt(t).length)return{t,l:null}}return null}
+function hiWege(){const out=[],adm=adminOK();
+ HIW.forEach(w=>{if(w.adm&&!adm)return;if(w.st.some(s=>s.a&&!hiPart(s)))return;out.push(Object.assign({kur:1},w))});
+ navAll().forEach(a=>{(hiArea(a.n)||{p:[]}).p.forEach(t=>{const es=hiEnt(t);(es.length?es:[null]).forEach(l=>{const nm=l||navName(t);
+  out.push({id:'n:'+t+'|'+(l||''),t:a.n+(navName(t)!=a.n?' › '+navName(t):'')+(l?' › '+l:''),k:[a.n,navName(t),l||'',HIE[l]||''].join(' '),st:[{a:a.n,l:l||(es.length?null:navName(t)),p:navName(t),s:HIE[nm]||((NP[t]||[])[1])||a.d||''}]})})})});
+ return out}
+/* Stichwortsuche: je Suchwort die beste Übereinstimmung (gleich, Wortanfang, enthalten) in Titel und Stichwörtern eines Weges;
+   Wörter, die in vielen Wegen vorkommen („eintragen“, „Mieter“), zählen weniger (IDF). Kuratierte Anleitungen leicht bevorzugt. */
+function hiSuche(q,n){const qt=hiTok(q);if(!qt.length)return[];const ws=hiWege(),N=ws.length,df=qt.map(()=>0);
+ const m=ws.map(w=>{const tw=hiTok(w.t),kw=tw.concat(hiTok(w.k));return qt.map((x,i)=>{let b=0;kw.forEach(y=>{let v=0;if(y==x)v=3;else if((x.length>=4&&y.startsWith(x))||(y.length>=4&&x.startsWith(y)))v=2;else if(x.length>=5&&y.includes(x))v=1.5;else if(y.length>=5&&x.includes(y))v=1;if(v&&tw.includes(y))v+=.5;if(v>b)b=v});if(b)df[i]++;return b})});
+ const idf=df.map(d=>Math.log((N+1)/(d+1)));let r=ws.map((w,j)=>({w,sc:m[j].reduce((s,b,i)=>s+b*idf[i],0)*(w.kur?1.2:1)})).filter(x=>x.sc>0);
+ const top=r.reduce((a,x)=>Math.max(a,x.sc),0);if(top<2)return[];
+ return r.filter(x=>x.sc>=top*.4).sort((a,b)=>b.sc-a.sc).slice(0,n||8).map(x=>x.w)}
+
+/* ---------- Ablauf ---------- */
+const HIA={w:null,i:0,el:null,tm:null,clk:0,seit:0,scr:-1,st0:-1,da:false,res:[]};
+/* Beschriftung ohne rote Zahl */
+const hiLbl=e=>{const s=e.querySelector&&e.querySelector('span');if(s)return s.textContent.trim();let t='';(e.childNodes||[]).forEach(n=>{if(!(n.classList&&n.classList.contains('bd')))t+=n.textContent});return t.trim()};
+const hiVis=e=>{if(!e||!e.getBoundingClientRect)return false;const r=e.getBoundingClientRect();if(!(r.width>0&&r.height>0))return false;const cs=getComputedStyle(e);return cs.visibility!='hidden'&&cs.display!='none'};
+function hiIst(st){if(st.b||st.q||!st.a)return false;const p=hiPart(st);if(!p||S.set)return false;if(st.l==null){const o=navOf(S.t);return !!o&&o.n==st.a}
+ if(S.t!=p.t)return false;return p.l==null||(GR[p.t]?gCur(p.t)[0]==p.l:S.s[p.t]==p.l)}
+function hiGo(st){const p=hiPart(st);if(!p)return;S.set=false;S.o=null;if(st.l==null)return navGo(st.a);if(p.l==null)return navP(p.t);if(GR[p.t])return goT(p.t,p.l);S.t=p.t;S.s[p.t]=p.l;R()}
+function hiFindTxt(scope,txt){const n=hiNorm(txt);let best=null;for(const sc of scope){if(!sc)continue;for(const e of sc.querySelectorAll('button,a,summary,label,.btn')){if(!hiVis(e))continue;const x=hiNorm(e.textContent);if(!x)continue;if(x==n||x.startsWith(n))return e;if(!best&&x.includes(n))best=e}}return best}
+function hiEl(st){const vis=l=>Array.from(l).find(hiVis)||null;
+ if(st.q)return vis(document.querySelectorAll(st.q));
+ if(st.h){const n=hiNorm(st.h),x=Array.from(document.querySelectorAll('#m h3,#m h4,#m summary')).find(e=>hiVis(e)&&hiNorm(e.textContent).startsWith(n));return x?(x.closest('.card')||x):null}
+ if(st.b){const m=$('mo'),dlg=m&&m.innerHTML?m:null;return hiFindTxt([dlg,$('m'),document.querySelector('header')],st.b)}
+ const p=hiPart(st);if(!p)return null;
+ if(st.l==null)return vis(Array.from(document.querySelectorAll('#rl-nav a,#nav button')).filter(e=>hiLbl(e)==st.a));
+ const c=[];document.querySelectorAll('#sn-l a').forEach(e=>{if(p.l!=null?(e.dataset.t==p.t&&e.dataset.l==p.l):(e.textContent.trim().startsWith(navName(p.t))))c.push(e)});
+ document.querySelectorAll('#m .prts button').forEach(e=>{if(e.dataset.k==p.t&&(p.l==null||S.t!=p.t))c.push(e)});
+ if(p.l!=null)document.querySelectorAll('#m .sub button').forEach(e=>{if(hiLbl(e)==p.l)c.push(e)});
+ const v=vis(c);if(v)return v;
+ /* Unterpunkt in einem anderen Bereich: erst den Bereich zeigen */
+ const o=navOf(S.t);if(!o||o.n!=st.a||S.set)return hiEl({a:st.a});return null}
+function hiTxt(st){if(st.s&&(st.b||st.q||st.h))return st.s;const p=st.a?hiPart(st):null;
+ const wo=st.l==null?`Klicke links auf <b>${esc(st.a)}</b>.`:`Klicke im Menü auf <b>${esc(st.l)}</b>${p&&navName(p.t)!=st.a?` (unter ${esc(navName(p.t))})`:''}.`;
+ const o=navOf(S.t);return (st.l!=null&&(!o||o.n!=st.a||S.set)?`Öffne links <b>${esc(st.a)}</b>, dann ${wo.charAt(0).toLowerCase()+wo.slice(1)}`:wo)+(st.s?`<br><span class="hi_s">${esc(st.s)}</span>`:'')}
+function hiStart(id){const w=hiWege().find(x=>x.id==id)||HIW.find(x=>x.id==id);if(!w)return;try{$('mo').innerHTML=''}catch(e){}
+ HIA.w=w;HIA.i=0;HIA.clk=0;HIA.seit=Date.now();HIA.scr=-1;HIA.st0=-1;clearInterval(HIA.tm);HIA.tm=setInterval(hiTick,250);hiTick();try{localStorage.setItem('hv2hi1','1')}catch(e){}}
+function hiEnd(){clearInterval(HIA.tm);HIA.tm=null;HIA.w=null;HIA.el=null;['hi_p','hi_r','hi_a'].forEach(i=>{const e=$(i);if(e)e.style.display='none'})}
+function hiNext(){HIA.i++;HIA.clk=0;HIA.seit=Date.now();HIA.scr=-1;HIA.el=null;hiTick()}
+function hiForMe(){const w=HIA.w;if(!w)return;const st=w.st[HIA.i];if(!st)return hiEnd();if(st.a&&!st.b&&!st.q){hiGo(st);return hiTick()}const e=hiEl(st);if(e){HIA.clk=1;e.click();setTimeout(hiNext,350)}}
+function hiTick(){const w=HIA.w;if(!w)return;let st=w.st[HIA.i];
+ /* Navigationsschritt: erledigt, sobald man dort ist; war man schon dort, bleibt die Erklärung mit „Weiter“ stehen */
+ if(st&&HIA.st0!=HIA.i){HIA.st0=HIA.i;HIA.da=hiIst(st)}
+ if(st&&st.a&&!HIA.da&&hiIst(st))return hiNext();
+ if(st&&HIA.clk){HIA.clk=0;return setTimeout(hiNext,300)}
+ const p=$('hi_p');if(!p)return;
+ if(!st){hiRing(null);p.innerHTML=`<div class="hi_h">Assistent · fertig</div><div class="hi_t">${esc(w.t)}</div><div>${w.e?esc(w.e):'Geschafft.'}</div><div class="hi_f"><button class="btn p" onclick="hiEnd()">Fertig</button><button class="btn" onclick="hiOpen()">Weitere Frage</button></div>`;clearInterval(HIA.tm);HIA.tm=null;return}
+ const el=hiEl(st);HIA.el=el;
+ if(!el&&st.o&&Date.now()-HIA.seit>1800)return hiNext();
+ hiRing(el);if(el&&HIA.scr!=HIA.i){HIA.scr=HIA.i;const r=el.getBoundingClientRect();if(r.bottom<0||r.top>innerHeight||(r.height<innerHeight*.6&&(r.top<0||r.bottom>innerHeight)))try{el.scrollIntoView({block:'center',behavior:'smooth'})}catch(e){el.scrollIntoView()}}
+ const nav=st.a&&!st.b&&!st.q,da=nav&&HIA.da,html=`<div class="hi_h">Assistent · Schritt ${HIA.i+1} von ${w.st.length}</div><div class="hi_t">${esc(w.t)}</div><div>${da?`Du bist schon hier.${st.s?`<br><span class="hi_s">${esc(st.s)}</span>`:''}`:hiTxt(st)}</div>`+
+  (!el&&!da?`<p class="hi_s">${nav?'Ich finde den Eintrag gerade nicht auf dem Bildschirm (bei schmalem Fenster steckt das Menü oben links).':'Den Knopf gibt es hier gerade nicht – vielleicht erst nach einer Auswahl oder weil nichts ansteht.'}</p>`:'')+
+  `<div class="hi_f">${da||st.h||(st.q&&!st.c)?`<button class="btn p" onclick="hiNext()">Weiter</button>`:(nav||el)?`<button class="btn p" onclick="hiForMe()">Für mich klicken</button>`:''}${!da&&(st.b||(st.q&&st.c&&!el))?`<button class="btn" onclick="hiNext()">Überspringen</button>`:''}<button class="btn" onclick="hiEnd()">Beenden</button></div>`;
+ if(p.dataset.h!=html){p.innerHTML=html;p.dataset.h=html}p.style.display='block'}
+function hiRing(el){const r=$('hi_r'),a=$('hi_a');if(!r||!a)return;if(!el){r.style.display=a.style.display='none';return}
+ const b=el.getBoundingClientRect(),pad=4;Object.assign(r.style,{display:'block',left:b.left-pad+'px',top:b.top-pad+'px',width:b.width+pad*2+'px',height:b.height+pad*2+'px'});
+ let d,x,y;if(b.right+64<innerWidth){d='l';x=b.right+10;y=b.top+b.height/2-22}else if(b.left>64){d='r';x=b.left-54;y=b.top+b.height/2-22}else{d='u';x=b.left+b.width/2-22;y=b.bottom+8}
+ a.className='hi_'+d;Object.assign(a.style,{display:'block',left:x+'px',top:y+'px'})}
+/* ein Klick auf das gezeigte Element zählt als erledigt (Knöpfe und Rundgang-Schritte mit c) */
+document.addEventListener('click',e=>{if(!HIA.w||!HIA.el)return;const st=HIA.w.st[HIA.i];if(!st||!(st.b||st.c))return;if(HIA.el.contains(e.target))HIA.clk=1},true);
+
+/* ---------- Fenster „Wie mache ich …?“ ---------- */
+function hiOpen(){hiEnd();const l=hiWege().filter(w=>w.kur);
+ mo('Wie mache ich …?',`<input id="hi_q" placeholder="z. B. Mahnung schicken, Nebenkostenabrechnung, Kontoauszug" style="width:100%!important;max-width:none!important;box-sizing:border-box;font-size:16px;padding:8px" oninput="hiRes()" onkeydown="if(event.key=='Enter'){const f=document.querySelector('#hi_res .cl');if(f)f.click()}"><div id="hi_res" style="max-height:46vh;overflow:auto;margin-top:8px"></div>
+<details style="margin-top:10px"><summary><b>Alle Anleitungen</b> (${l.length})</summary>${l.map(w=>`<div class="cl" style="padding:5px 8px;cursor:pointer" onclick="hiStart('${w.id}')">${esc(w.t)}</div>`).join('')}</details>
+<p class="f" style="margin-top:10px;gap:14px;align-items:center"><button class="btn" onclick="hiStart('rundgang')">Rundgang (1 Minute)</button><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" ${hiHovOn()?'checked':''} onchange="hiHovSet(this.checked)" style="width:auto"> Erklärungen beim Zeigen mit der Maus</label></p>`);
+ try{moWide()}catch(e){}setTimeout(()=>{const i=$('hi_q');if(i)i.focus();hiRes()},30)}
+function hiRes(){const b=$('hi_res'),i=$('hi_q');if(!b||!i)return;const q=i.value;
+ if(hiTok(q).length==0){b.innerHTML='<p class="mu">Beschreib in eigenen Worten, was du tun willst. Ich zeige dir Schritt für Schritt den Weg in der Software.</p>';return}
+ const l=hiSuche(q,8);HIA.res=l;b.innerHTML=l.length?l.map((w,i)=>`<div class="cl" style="padding:7px 8px;border-bottom:1px solid var(--bd,#eee);cursor:pointer" onclick="hiStart(HIA.res[${i}].id)">${w.kur?'<span class="tag">Anleitung</span> ':''}<b>${esc(w.t)}</b></div>`).join(''):
+  '<p class="mu">Dazu finde ich keinen Weg. Versuch andere Wörter (z. B. „Miete“, „Rechnung“, „Kündigung“) oder öffne „Alle Anleitungen“.</p>'+(typeof window.hvKiWeg=='function'?'<p><button class="btn" onclick="hiKi()">KI fragen</button></p>':'')}
+async function hiKi(){const i=$('hi_q'),b=$('hi_res');if(!i||!b||typeof window.hvKiWeg!='function')return;b.innerHTML='<p class="mu">Die KI sucht den passenden Weg …</p>';
+ try{const ws=hiWege(),id=await window.hvKiWeg(i.value,ws.map(w=>({id:w.id,titel:w.t})));if(id&&ws.some(w=>w.id==id))return hiStart(id)}catch(e){}b.innerHTML='<p class="mu">Die KI hat keinen passenden Weg gefunden.</p>'}
+
+/* ---------- Erklärungen beim Zeigen ---------- */
+const hiHovOn=()=>{try{return localStorage.getItem('hv2hihov')!='0'}catch(e){return true}};
+function hiHovSet(on){try{localStorage.setItem('hv2hihov',on?'1':'0')}catch(e){}hiTip(null)}
+function hiTipTxt(e){if(!e||!e.closest)return null;let x;
+ if((x=e.closest('#rl-nav a,#nav button'))){const n=hiLbl(x),a=navAll().find(v=>v.n==n);return a&&a.d?[x,a.d]:null}
+ if((x=e.closest('#sn-l a'))){const l=x.dataset.l,t=x.dataset.t;if(l&&HIE[l])return[x,HIE[l]];const nm=x.textContent.trim();for(const k in NP)if(nm.startsWith(NP[k][0]))return[x,NP[k][1]];return null}
+ if((x=e.closest('#m .prts button'))){const t=x.dataset.k;return NP[t]?[x,NP[t][1]]:null}
+ if((x=e.closest('#m .sub button'))){const l=hiLbl(x);return HIE[l]?[x,HIE[l]]:null}
+ if((x=e.closest('#m button,#m .btn,#hdme button'))){const n=hiNorm(x.textContent);if(!n)return null;const k=HIK.find(v=>n.startsWith(hiNorm(v[0])));return k?[x,k[1]]:null}
+ return null}
+let HITm=null,HITel=null;
+function hiTip(ev){const tt=$('hi_tt');if(!tt)return;clearTimeout(HITm);if(HITel&&HITel.dataset&&HITel.dataset.hiTitle!=null){HITel.title=HITel.dataset.hiTitle;delete HITel.dataset.hiTitle}HITel=null;
+ tt.style.display='none';if(!ev||!hiHovOn()||HIA.w)return;const r=hiTipTxt(ev.target);if(!r)return;const[el,txt]=r;HITel=el;
+ HITm=setTimeout(()=>{if(el.title){el.dataset.hiTitle=el.title;el.title=''}tt.textContent=txt;tt.style.display='block';const b=el.getBoundingClientRect(),w=tt.offsetWidth,h=tt.offsetHeight;
+  let x=b.right+10,y=b.top;if(x+w>innerWidth-8){x=Math.max(8,Math.min(b.left,innerWidth-w-8));y=b.bottom+8}if(y+h>innerHeight-8)y=Math.max(8,b.top-h-8);tt.style.left=x+'px';tt.style.top=y+'px'},700)}
+{let last=null;document.addEventListener('mouseover',e=>{if(matchMedia&&matchMedia('(pointer:coarse)').matches)return;const r=hiTipTxt(e.target),el=r&&r[0];if(el===last)return;last=el;hiTip(el?e:null)});
+ document.addEventListener('mousedown',()=>{last=null;hiTip(null)},true)}
+
+/* ---------- Einbau: Knopf in der Kopfzeile, Taste ?, Treffer in der Suche, Hinweis beim ersten Start ---------- */
+document.head.insertAdjacentHTML('beforeend',`<style>
+#hi_r{position:fixed;z-index:99990;pointer-events:none;border:3px solid #f59e0b;border-radius:10px;box-shadow:0 0 0 4px rgba(245,158,11,.28),0 0 0 9999px rgba(0,0,0,.22);transition:left .15s,top .15s,width .15s,height .15s;display:none}
+#hi_a{position:fixed;z-index:99991;pointer-events:none;width:44px;height:44px;display:none;color:#f59e0b}
+#hi_a svg{width:44px;height:44px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.4))}
+#hi_a.hi_l svg{animation:hiL .9s ease-in-out infinite}#hi_a.hi_r svg{transform:rotate(180deg);animation:hiR .9s ease-in-out infinite}#hi_a.hi_u svg{transform:rotate(90deg);animation:hiU .9s ease-in-out infinite}
+@keyframes hiL{50%{transform:translateX(8px)}}@keyframes hiR{50%{transform:rotate(180deg) translateX(8px)}}@keyframes hiU{50%{transform:rotate(90deg) translateX(8px)}}
+#hi_p{position:fixed;z-index:99992;right:18px;bottom:18px;width:370px;max-width:calc(100vw - 24px);background:var(--card,#fff);color:var(--tx,#161c28);border:1px solid var(--bd,#dde1e8);border-left:4px solid #f59e0b;border-radius:12px;box-shadow:0 14px 36px rgba(0,0,0,.3);padding:14px 16px;font-size:14px;line-height:1.45;display:none}
+#hi_p .hi_h{font-size:12px;color:var(--mu,#667);margin-bottom:2px}#hi_p .hi_t{font-weight:600;margin-bottom:6px}#hi_p .hi_s{color:var(--mu,#667);font-size:13px}#hi_p .hi_f{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+#hi_tt{position:fixed;z-index:99993;max-width:300px;background:#111827;color:#f9fafb;font-size:13px;line-height:1.4;padding:8px 10px;border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.3);pointer-events:none;display:none}
+#hi_b{font-weight:700;min-width:30px}
+@media (max-width:640px){#hi_p{left:12px;right:12px;bottom:76px;width:auto}#hi_b{display:none}}
+@media print{#hi_p,#hi_r,#hi_a,#hi_tt{display:none!important}}</style>`);
+document.body.insertAdjacentHTML('beforeend','<div id="hi_r"></div><div id="hi_a"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 12l8-7v4h10v6H11v4z"/></svg></div><div id="hi_p" role="dialog" aria-live="polite"></div><div id="hi_tt" role="tooltip"></div>');
+{const _dcHi=deco;deco=function(){_dcHi.apply(this,arguments);const w=$('hdme');if(w&&!$('hi_b')){const g=$('gs_b');const h='<button class="gear" id="hi_b" onclick="hiOpen()" title="Assistent: Wie mache ich …? (Taste ?)" aria-label="Assistent">?</button>';if(g)g.insertAdjacentHTML('afterend',h);else w.insertAdjacentHTML('afterbegin',h)}}}
+document.addEventListener('keydown',e=>{const tg=(e.target||{}).tagName||'';if(e.key=='Escape'&&HIA.w){hiEnd();return}
+ if(e.key=='?'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!/INPUT|TEXTAREA|SELECT/.test(tg)&&!(e.target&&e.target.isContentEditable)){e.preventDefault();hiOpen()}});
+{const _gsHi=gsRender;gsRender=function(){_gsHi.apply(this,arguments);const b=$('gs_r'),i=$('gs_q');if(!b||!i||i.value.trim().length<3)return;const l=hiSuche(i.value,3).filter(w=>w.kur);if(!l.length)return;
+ b.insertAdjacentHTML('beforeend','<div class="mu" style="margin:10px 0 4px">Wie mache ich das?</div>'+l.map(w=>`<div class="cl" style="padding:6px 8px;border-bottom:1px solid var(--line,#eee);cursor:pointer" onclick="hiStart('${w.id}')"><span class="tag">Anleitung</span> <b>${esc(w.t)}</b></div>`).join(''))}}
+/* einmal je Browser: Angebot für den Rundgang (nicht im Hausmeister-Modus, nicht im Portal) */
+setTimeout(()=>{try{if(localStorage.getItem('hv2hi1')||!shellOn()||HIA.w)return;const p=$('hi_p');if(!p)return;
+ p.innerHTML='<div class="hi_h">Assistent</div><div class="hi_t">Neu hier?</div><div>Ich zeige dir in einer Minute, wo was ist. Später findest du mich oben unter <b>?</b> – frag einfach „Wie mache ich …?“.</div><div class="hi_f"><button class="btn p" onclick="hiStart(\'rundgang\')">Rundgang starten</button><button class="btn" onclick="localStorage.setItem(\'hv2hi1\',\'1\');hiEnd()">Nicht jetzt</button></div>';p.style.display='block'}catch(e){}},2500);
+/* ===================== ENDE ASSISTENT ===================== */
 if(!D.seed1){D.seed1=1;L('objekte').push({id:uid(),name:'Musterstraße 1',art:'WEG',eig:'WEG Musterstraße 1'});['Max Mustermann','Max Musterfrau'].forEach(n=>L('zugaenge').push({id:uid(),name:n,rolle:'Eigentümer',obj:'Musterstraße 1'}));sv()}
 R();
 </script>

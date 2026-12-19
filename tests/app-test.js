@@ -726,6 +726,28 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ev(`D.expose=L('expose').filter(x=>x.id!='ex26');D.posteingang=L('posteingang').filter(p=>!/Immowelt: 2-Zimmer/.test(p.betr||''))`);
     ok(ev('L("expose").some(x=>x.id=="ex26")') === false, 'Aufräumen');
   }
+  /* 27. Assistent: Katalog, Stichwortsuche, Wege */
+  {
+    const kat = ev('JSON.stringify({n:HIW.length,ids:HIW.map(w=>w.id),dupl:HIW.length-new Set(HIW.map(w=>w.id)).size,leer:HIW.filter(w=>!w.t||!w.st.length).length})');
+    const K = JSON.parse(kat);
+    ok(K.n >= 30 && K.dupl === 0 && K.leer === 0, 'Assistent: Katalog mit eindeutigen, vollständigen Wegen', K);
+    const unauf = ev('JSON.stringify(hiWege().filter(w=>w.st.some(s=>s.a&&!hiPart(s))).map(w=>w.id))');
+    ok(unauf === '[]', 'Assistent: jeder Navigationsschritt führt zu einem vorhandenen Bereich und Unterpunkt', unauf);
+    const fehlt = ev('JSON.stringify(HIW.filter(w=>!w.adm&&!hiWege().some(x=>x.id==w.id)).map(w=>w.id))');
+    ok(fehlt === '[]', 'Assistent: alle Anleitungen sind für den Admin erreichbar', fehlt);
+    const such = q => ev(`(hiSuche(${JSON.stringify(q)},3)[0]||{}).id`);
+    const fall = [['Wie verschicke ich eine Mahnung?','mahnen'],['Nebenkostenabrechnung machen','bka'],['Kontoauszug einlesen','kontoauszug'],['wo trage ich einen Zählerstand ein','zaehler'],['neuen Mieter suchen','neuvermietung'],['Backup','sicherung'],['Miete per Lastschrift abbuchen','lastschrift'],['Kündigung eines Mieters','kuendigung']];
+    const fx = fall.filter(([q, id]) => such(q) !== id).map(([q, id]) => q + ' → ' + such(q) + ' statt ' + id);
+    ok(fx.length === 0, 'Assistent: Freitext findet die passende Anleitung', fx);
+    ok(ev('hiSuche("xyz quatsch").length') === 0 && ev('hiSuche("wie mache ich").length') === 0, 'Assistent: Unsinn und reine Füllwörter finden nichts');
+    ev(`S.t='Wissen';S.s.Wissen='Nachschlagen';S.set=false;S.o=null;R();hiGo({a:'Finanzen',l:'Mahnwesen'})`);
+    ok(ev('S.t') === 'Zahlungen' && ev('S.s.Zahlungen') === 'Mahnwesen' && ev('hiIst({a:"Finanzen",l:"Mahnwesen"})') === true, 'Assistent: „Für mich klicken“ öffnet Bereich und Unterpunkt', [ev('S.t'), ev('S.s.Zahlungen')]);
+    ev(`hiGo({a:'Vermietung',l:'Kündigungen'})`);
+    ok(ev('S.t') === 'Vermarktung' && ev('gCur("Vermarktung")[0]') === 'Kündigungen', 'Assistent: Unterpunkte in Gruppen werden ebenso angesteuert', [ev('S.t'), ev('gCur("Vermarktung")[0]')]);
+    const op = ev('(()=>{try{hiOpen();hiStart("mahnen");const r=HIA.w&&HIA.w.id;hiEnd();return r}catch(e){return "Fehler: "+e.message}})()');
+    ok(op === 'mahnen', 'Assistent: Fenster „Wie mache ich …?“ und Start eines Weges ohne Fehler', op);
+    ev(`document.getElementById('mo').innerHTML='';hiEnd();S.t='Tickets';R()`);
+  }
   ok(errors.length === 0, 'Keine Fehler in der Konsole', errors.slice(0, 5));
   timers.forEach(h => clearTimeout(h));
   done();
