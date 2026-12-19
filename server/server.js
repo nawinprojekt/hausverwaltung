@@ -21,6 +21,7 @@ const Core = require('./core.js');
 const Bank = require('./bank.js');
 const Portale = require('./portale.js');
 const PWA = require('./pwa.js');
+const Zugang = require('./zugang.js');
 
 const VERSION = '1.0';
 const DIR = __dirname;
@@ -174,7 +175,11 @@ const isHttps = req => !!req.socket.encrypted || (CFG.trustProxy && /https/i.tes
 function setCookie(req, res, v, maxAge) {
   res.setHeader('Set-Cookie', 'hv_s=' + encodeURIComponent(v) + '; Path=/; HttpOnly; SameSite=Strict' + (isHttps(req) ? '; Secure' : '') + '; Max-Age=' + maxAge);
 }
-const ipOf = req => (CFG.trustProxy && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress || '';
+/* Über den Tunnel der Zentrale kommt jede Verbindung von außen; meldet das Relay eine private Adresse, gilt sie trotzdem als außen */
+const ipOf = req => {
+  if (req.hvTunnel) { const ip = String(req.hvIp || '').replace(/^::ffff:/i, ''); return /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|::1$|f[cd]|fe[89ab])/i.test(ip) || !ip ? 'tunnel:' + ip : ip; }
+  return (CFG.trustProxy && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress || '';
+};
 /* Innen oder außen? Privat- und Loopback-Adressen gelten als Büronetz, dazu die Netze aus innenNetze (IP, Präfix "203.0.113." oder CIDR "203.0.113.0/24").
    Von außen braucht jeder Mitarbeiter die zweite Anmeldestufe (totpAussen): Code aus der Authenticator-App oder, ohne App, Code per E-Mail. */
 const ip4 = s => { const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(s); return m && m.slice(1).every(x => +x < 256) ? (((+m[1]) << 24) | ((+m[2]) << 16) | ((+m[3]) << 8) | (+m[4])) >>> 0 : null; };
@@ -261,7 +266,7 @@ ${needTotp(u) ? '<p class="w"><b>Bitte zuerst die Zwei-Faktor-Anmeldung einricht
 ${adm ? `<h3 style="margin-top:28px">Benutzer</h3><div id="ul">…</div>
 <h4>Neuer Benutzer</h4><label>Name<input id="nn"></label><label>Anmeldename<input id="nl"></label><label>Rolle<select id="nr"><option value="mitarbeiter">Mitarbeiter (lesen und schreiben)</option><option value="lesen">Nur lesen</option><option value="admin">Admin (alles, auch Einstellungen)</option></select></label>
 <button onclick="add()">Anlegen</button> <span id="ar"></span><p class="mu">Das Startpasswort wird einmal angezeigt. Gib es persönlich weiter; die Person ändert es danach hier selbst.<br>In der Software ordnet der Admin neue Personen anschließend unter Einstellungen › Mitarbeiter und Zugänge zu.</p>
-<h3 style="margin-top:28px">Bankzugänge</h3><p>Kontoumsätze automatisch per EBICS, FinTS oder finAPI abholen: <a href="/bank">Bankzugänge verwalten</a></p><h3 style="margin-top:28px">Immobilienportale</h3><p>Inserate mit einem Klick auf ImmoScout24, Immowelt und Kleinanzeigen veröffentlichen: <a href="/portale">Portalzugänge verwalten</a></p>
+<h3 style="margin-top:28px">Zugang von außen</h3><p>Für Mitarbeiter unterwegs und das Portal der Mieter und Eigentümer: Adresse mit Zertifikat, per Portfreigabe oder Tunnel über die Zentrale. <a href="/zugang">Zugang von außen einrichten</a></p><h3 style="margin-top:28px">Bankzugänge</h3><p>Kontoumsätze automatisch per EBICS, FinTS oder finAPI abholen: <a href="/bank">Bankzugänge verwalten</a></p><h3 style="margin-top:28px">Immobilienportale</h3><p>Inserate mit einem Klick auf ImmoScout24, Immowelt und Kleinanzeigen veröffentlichen: <a href="/portale">Portalzugänge verwalten</a></p>
 <h3 style="margin-top:28px">Server</h3><div id="st">…</div><button onclick="run()">Fristen jetzt prüfen</button> <span id="rr"></span>
 <h3 style="margin-top:28px">Kalender abonnieren</h3><p>Diese Adresse in Outlook, Apple Kalender, Google Kalender oder Thunderbird als <b>Internetkalender abonnieren</b>. Sie enthält alle offenen Fristen, Termine und Eigentümerversammlungen und aktualisiert sich selbst.</p>
 <p><code id="ics">${esc((base || '') + '/kalender/' + CAL_TOKEN + '.ics')}</code></p><p class="mu">Wer diese Adresse kennt, sieht die Termine. Nicht weitergeben.</p>` : ''}
@@ -838,6 +843,47 @@ const BANK = Bank.create({
   }
 });
 const PORTALE = Portale.create({ file: path.join(DATA, 'portale.json'), secret: SECRET.portalKey, log });
+/* Zugang von außen (direkt mit Portfreigabe oder Tunnel über die Zentrale), Zertifikat von Let's Encrypt – siehe zugang.js */
+let ZUGANG = null;
+function zugangPage() {
+  return page('Zugang von außen – ' + CFG.name, `<h1>Zugang von außen</h1><p><a href="/">← zur Hausverwaltung</a> · <a href="/benutzer">Benutzer und Server</a></p>
+<p class="mu">Damit Mitarbeiter unterwegs und Mieter und Eigentümer im Portal die Software erreichen, braucht der Server eine Adresse im Internet mit Zertifikat (https). Im Büro bleibt alles wie bisher. Von außen gilt die zweite Anmeldestufe für alle Mitarbeiter.</p>
+<div id="st">Lädt …</div>
+<h3 style="margin-top:26px">Einstellungen</h3>
+<label>Betriebsart<select id="modus" onchange="zeig()"><option value="aus">Aus – nur im Büronetz</option><option value="direkt">Direkt – Portfreigabe im Router (eigene Adresse)</option><option value="tunnel">Tunnel über die Zentrale (ohne Portfreigabe)</option></select></label>
+<div id="f_dom"><label>Adresse (Domain)<input id="domain" placeholder="verwaltung.meinefirma.de"></label><p class="mu" id="h_dom"></p>
+<label>E-Mail für Hinweise von Let's Encrypt (freiwillig)<input id="mail" type="email"></label>
+<label>Zertifizierungsstelle<select id="ca"><option value="live">Let's Encrypt</option><option value="test">Let's Encrypt Test (zum Ausprobieren, Browser warnt)</option></select></label></div>
+<div id="f_dir"><label>Port für https<input id="httpsPort" inputmode="numeric"></label><label>Port für http (Prüfung des Zertifikats, Umleitung)<input id="httpPort" inputmode="numeric"></label>
+<label>DynDNS-Adresse (freiwillig, wenn der Router das nicht selbst macht; &lt;ipaddr&gt; wird ersetzt)<input id="dyndns" placeholder="https://benutzer:passwort@dyndns.anbieter.de/update?hostname=…&amp;myip=&lt;ipaddr&gt;"></label></div>
+<div id="f_tun"><label>Relay der Zentrale<input id="relay" placeholder="relay.zentrale.de:7443"></label><label>Zugangsschlüssel (von der Zentrale; leer lassen, um den gespeicherten zu behalten)<input id="token" type="password" autocomplete="off"></label></div>
+<button onclick="sp()">Speichern und anwenden</button> <span id="sr"></span>
+<div id="anl" style="margin-top:26px"></div>
+<script>
+const H={'Content-Type':'application/json','X-HV':'1'},$=i=>document.getElementById(i),E=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function api(m,u,b){const r=await fetch(u,{method:m,headers:H,body:b?JSON.stringify(b):undefined});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error((j.error&&j.error.message)||r.status);return j}
+let Z=null;const LAN=${JSON.stringify(lanAdressen())};
+function zeig(){const m=$('modus').value;$('f_dom').style.display=m=='aus'?'none':'';$('f_dir').style.display=m=='direkt'?'':'none';$('f_tun').style.display=m=='tunnel'?'':'none';
+ $('h_dom').textContent=m=='direkt'?'Beim Domain-Anbieter einen A-Eintrag auf die öffentliche Adresse des Büros setzen (oder einen DynDNS-Namen verwenden, z. B. von MyFRITZ!).':m=='tunnel'?'Die Adresse bekommst du von der Zentrale (z. B. musterverwaltung.hv-zentrale.de) oder du setzt bei deiner eigenen Domain einen CNAME auf das Relay.':'';anl()}
+function anl(){const m=$('modus').value;if(m!='direkt'){$('anl').innerHTML=m=='tunnel'?'<h3>So funktioniert der Tunnel</h3><p>Dieser Server baut selbst eine Verbindung zur Zentrale auf; im Router ist nichts freizugeben. Die Zentrale reicht nur verschlüsselte Verbindungen durch und sieht keine Inhalte – der Schlüssel des Zertifikats liegt nur auf diesem Server.</p>':'';return}
+ const ip=LAN[0]||'(Adresse dieses Rechners)',hp=$('httpsPort').value||443,pp=$('httpPort').value||80;
+ $('anl').innerHTML='<h3>Einrichtung im Router</h3><p>Zwei Portfreigaben auf diesen Rechner (<b>'+E(ip)+'</b>):</p><table><tr><th>von außen</th><th>an</th><th>Protokoll</th></tr><tr><td>443</td><td>'+E(ip)+' Port '+E(hp)+'</td><td>TCP</td></tr><tr><td>80</td><td>'+E(ip)+' Port '+E(pp)+'</td><td>TCP</td></tr></table>'+
+ '<p><b>FRITZ!Box:</b> Internet › Freigaben › Portfreigaben › Gerät für Freigaben hinzufügen › diesen Rechner wählen › Neue Freigabe › Portfreigabe › Andere Anwendung, Protokoll TCP, Port 443 (und ebenso 80). Unter „Internet › MyFRITZ!-Konto“ gibt es einen kostenlosen Namen, der der wechselnden Adresse folgt.</p>'+
+ '<p><b>Speedport und andere:</b> unter „Portfreigabe“ oder „Port-Weiterleitung“ dieselben zwei Einträge.</p><p class="mu">Die Windows-Firewall lässt 80 und 443 bereits zu (Setup). Der Rechner sollte im Router eine feste Adresse haben („immer dieselbe IPv4-Adresse zuweisen“).</p>'}
+function st(){const s=Z,c=s.cert,t=s.tunnel;let h='';
+ h+=s.modus=='aus'?'<p>Zugang von außen ist <b>aus</b>.</p>':'<p>Betriebsart <b>'+(s.modus=='direkt'?'direkt':'Tunnel')+'</b> für <b>'+E(s.domain)+'</b>'+(s.url?' – erreichbar unter <a href="'+E(s.url)+'" target="_blank">'+E(s.url)+'</a>':'')+'</p>';
+ if(c)h+='<p class="'+(s.certPasst&&c.tage>14?'ok':'w')+'">Zertifikat für '+E(c.namen.join(', '))+' von '+E(c.aussteller)+', gültig bis '+new Date(c.bis).toLocaleDateString('de-DE')+' ('+c.tage+' Tage). Erneuerung automatisch 30 Tage vorher.</p>';else if(s.modus!='aus')h+='<p class="w">Noch kein Zertifikat.</p>';
+ if(s.laeuft)h+='<p>Zertifikat wird gerade bestellt …</p>';if(s.fehler)h+='<p class="w">Letzter Fehler: '+E(s.fehler)+'</p>';
+ if(s.modus=='direkt')h+='<p class="mu">Lauscht: '+E(s.lauscht.join(', ')||'nichts')+(s.dyndns?' · DynDNS: '+E(s.dyndnsStand.ip||'–')+(s.dyndnsStand.fehler?' <span class="w">'+E(s.dyndnsStand.fehler)+'</span>':''):'')+'</p>';
+ if(s.modus=='tunnel')h+='<p class="'+(t.st=='verbunden'?'ok':'w')+'">Tunnel: '+E(t.st)+(t.seit?' seit '+new Date(t.seit).toLocaleString('de-DE'):'')+(t.fehler?' – '+E(t.fehler):'')+'</p>';
+ if(s.modus!='aus')h+='<button class="s" onclick="best()">Zertifikat jetzt holen</button> <span id="br"></span>';$('st').innerHTML=h}
+async function load(){try{Z=await api('GET','/api/zugang');['modus','domain','mail','ca','httpsPort','httpPort','relay','dyndns'].forEach(k=>{if($(k))$(k).value=Z[k]==null?'':Z[k]});$('token').placeholder=Z.tokenGesetzt?'gespeichert':'';st();zeig()}catch(e){$('st').innerHTML='<p class="w">'+E(e.message)+'</p>'}}
+async function sp(){const j={};['modus','domain','mail','ca','httpsPort','httpPort','relay','token','dyndns'].forEach(k=>j[k]=$(k).value);if(Z&&Z.dyndns&&j.dyndns==Z.dyndns)delete j.dyndns;$('sr').textContent='…';try{Z=await api('PUT','/api/zugang',j);$('sr').innerHTML='<span class="ok">✓ gespeichert</span>';$('token').value='';st();setTimeout(load,4000)}catch(e){$('sr').innerHTML='<span class="w">'+E(e.message)+'</span>'}}
+async function best(){$('br').textContent='bestellt … (bis zu einer Minute)';try{await api('POST','/api/zugang/zertifikat');$('br').innerHTML='<span class="ok">✓ ausgestellt</span>'}catch(e){$('br').innerHTML='<span class="w">'+E(e.message)+'</span>'}load()}
+['httpsPort','httpPort'].forEach(k=>$(k).addEventListener('input',anl));load();
+</script>`);
+}
+const lanAdressen = () => Object.values(os.networkInterfaces()).flat().filter(a => a && a.family === 'IPv4' && !a.internal && !/^169\.254\./.test(a.address)).map(a => a.address);
 
 /* ---------------- Browser-Erweiterung (extension/): Ausfüllhilfe für die Portale ----------------
    Angemeldet mit einem Erweiterungsschlüssel je Benutzer (Kopf X-HV-Ext), freigegeben für chrome-extension:// und moz-extension://.
@@ -1458,6 +1504,7 @@ async function handle(req, res) {
   if (p === '/benutzer' && M === 'GET') return send(res, 200, usersPage(u), 'text/html; charset=utf-8');
   if (p === '/bank' && M === 'GET') return u.role === 'admin' ? send(res, 200, bankPage(), 'text/html; charset=utf-8') : send(res, 403, 'Nur für Admins.');
   if (p === '/portale' && M === 'GET') return u.role === 'admin' ? send(res, 200, portalePage(), 'text/html; charset=utf-8') : send(res, 403, 'Nur für Admins.');
+  if (p === '/zugang' && M === 'GET') return u.role === 'admin' ? send(res, 200, zugangPage(), 'text/html; charset=utf-8') : send(res, 403, 'Nur für Admins.');
   const bbm = /^\/bank\/brief\/([a-f0-9]{12})$/.exec(p);
   if (bbm && M === 'GET') {
     if (u.role !== 'admin') return send(res, 403, 'Nur für Admins.');
@@ -1566,6 +1613,16 @@ async function handle(req, res) {
   if (p === '/api/pruefen' && M === 'POST') return json(res, 200, await nightlyCheck('manuell'));
   /* Bankzugänge */
   /* Immobilienportale: Zugänge (nur Admin) und Veröffentlichen (alle, die schreiben dürfen) */
+  if (p === '/api/zugang' || p === '/api/zugang/zertifikat') {
+    if (!admin) return fail(res, 403, 'forbidden', 'Nur für Admins.');
+    if (!ZUGANG) return fail(res, 503, 'unavailable', 'Zugang von außen ist in diesem Modus nicht aktiv.');
+    if (p === '/api/zugang' && M === 'GET') return json(res, 200, ZUGANG.status());
+    try {
+      if (p === '/api/zugang' && M === 'PUT') return json(res, 200, await ZUGANG.setzen(await bodyJson(req, 16384), u.name));
+      if (p === '/api/zugang/zertifikat' && M === 'POST') { await ZUGANG.bestellen(u.name); return json(res, 200, ZUGANG.status()); }
+    } catch (e) { return fail(res, 400, 'zugang', e.message); }
+    return fail(res, 405, 'method', 'Methode nicht erlaubt.');
+  }
   if (p.startsWith('/api/portale')) {
     try {
       if (p === '/api/portale' && M === 'GET') { const l = PORTALE.list(); return json(res, 200, admin ? l : { konten: l.konten, inserate: l.inserate, log: [] }); }
@@ -1669,12 +1726,17 @@ async function cli(a) {
 
 (async () => {
   if (await cli(process.argv.slice(2))) { clearTimeout(sessT); writeJson(P.sessions, Object.fromEntries(SESS)); return; }
-  const server = http.createServer((req, res) => {
+  const serve = (req, res) => {
     handle(req, res).catch(e => {
       if (!res.headersSent) fail(res, e.status || 500, e.status === 413 ? 'too_large' : 'internal', e.status ? e.message : 'Interner Fehler');
       if (!e.status) log('Fehler bei ' + req.method + ' ' + req.url.split('?')[0] + ': ' + (e.stack || e.message));
     });
-  });
+  };
+  const server = http.createServer(serve);
+  /* Zugang von außen: eigene https-Verbindungen (Portfreigabe oder Tunnel), gleiche Verarbeitung; publicUrl folgt der Adresse, wenn sie in config.json leer ist */
+  ZUGANG = Zugang.create({ dataDir: DATA, log, audit, handler: serve });
+  { let pub = CFG.publicUrl || ''; Object.defineProperty(CFG, 'publicUrl', { get: () => pub || ZUGANG.url(), set: v => { pub = v; }, enumerable: true, configurable: true }); }
+  ZUGANG.start();
   server.requestTimeout = 0; // große Videos und Live-Verbindungen
   server.headersTimeout = 60000;
   server.listen(CFG.port, CFG.host, () => {

@@ -330,6 +330,16 @@ Nicht jede Verwaltung hat einen API- oder FTP-Vertrag mit den Portalen. Dafür g
 
 Anmeldung der Erweiterung: Unter `…/benutzer` › **Browser-Erweiterung** erzeugt jeder Mitarbeiter einen Erweiterungsschlüssel (einmal sichtbar, der Server speichert nur den Hash) und trägt ihn mit der Server-Adresse in der Erweiterung ein. Die Routen `/api/ext/…` sind für Aufrufe aus Erweiterungen per CORS freigegeben; alles Weitere steht in `extension/LIESMICH.md`.
 
+## 17. Zugang von außen: eigene Adresse oder Tunnel
+
+Unter `…/zugang` (Admin, verlinkt auf „Benutzer und Server“) wird der Server von außen erreichbar, mit eigenem Zertifikat von Let's Encrypt. Im Büro bleibt der bisherige Port. Die Einstellungen liegen in `data/zugang.json`, Schlüssel und Zertifikat in `data/zugang/`.
+
+- **Direkt:** Der Router leitet Port 443 und 80 auf den Server (Portfreigabe, die Seite zeigt die Anleitung für FRITZ!Box und andere mit der Adresse des Rechners). Der Server lauscht auf beiden Ports. Port 80 beantwortet nur die Prüfung von Let's Encrypt und leitet sonst auf https um. Wechselt die Adresse des Anschlusses, hält der Router einen DynDNS-Namen aktuell (zum Beispiel MyFRITZ!). Kann er das nicht, ruft der Server eine DynDNS-Update-Adresse selbst auf, sobald sich die Adresse ändert.
+- **Tunnel:** Für Anschlüsse ohne eigene Adresse oder ohne Zugriff auf den Router. Der Server baut eine ausgehende Verbindung zum Relay der Zentrale auf (`vertrieb/zentrale`). Das Relay reicht verschlüsselte Verbindungen nur durch und sieht keine Inhalte. Alle Verbindungen über den Tunnel gelten als „von außen“.
+- **Zertifikat:** ACME-Client ohne Fremdpakete (Prüfung über http-01). Bestellt wird beim Einschalten, erneuert 30 Tage vor Ablauf, nach einem Fehler höchstens alle 6 Stunden ein neuer Versuch. Auf der Seite stehen Aussteller, Ablaufdatum und der letzte Fehler, dazu „Zertifikat jetzt holen“. Für Versuche gibt es „Let's Encrypt Test“; die Browser warnen dann.
+- **publicUrl:** Ist sie in `config.json` leer, gilt die Adresse mit gültigem Zertifikat (Links in E-Mails, Portal-Einladungen, Kalender).
+- **Sicherheit:** Von außen gilt die zweite Anmeldestufe (Abschnitt 8). Auf https setzt der Server `Strict-Transport-Security`, Cookies tragen `Secure`.
+
 ## Befehle
 
 ```

@@ -123,8 +123,8 @@ if (Get-Service -Name $DienstName -ErrorAction SilentlyContinue) {
 Sag "Dienst '$Anzeige' eingetragen (Konto LocalService, Start automatisch, Neustart bei Absturz)."
 
 & netsh advfirewall firewall delete rule name="$Anzeige" | Out-Null
-& netsh advfirewall firewall add rule name="$Anzeige" dir=in action=allow protocol=TCP localport=$Port profile=private,domain | Out-Null
-Sag "Firewall: Port $Port im privaten Netz und in der Domäne freigegeben."
+& netsh advfirewall firewall add rule name="$Anzeige" dir=in action=allow protocol=TCP localport="$Port,80,443" profile=private,domain | Out-Null
+Sag "Firewall: Port $Port (Büronetz) sowie 80 und 443 (Zugang von außen, nur wenn eingeschaltet) im privaten Netz und in der Domäne freigegeben."
 
 & powercfg /change standby-timeout-ac 0 | Out-Null
 & powercfg /change hibernate-timeout-ac 0 | Out-Null

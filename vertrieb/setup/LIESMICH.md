@@ -8,7 +8,7 @@ Das Setup richtet die Software auf dem Server der Verwaltung ein. Danach läuft 
 2. Doppelklick auf **Setup.cmd**. Windows fragt nach Adminrechten. Das Fenster zeigt jeden Schritt; am Ende steht die Adresse der Software und der **Einrichtungscode** für den ersten Admin. Der Browser öffnet die Einrichtungsseite.
 3. Im Browser den ersten Admin anlegen, dann Mitarbeiter unter „Benutzer und Server“.
 
-Standard: Installation nach `C:\Hausverwaltung`, Port 8080, erreichbar im Haus unter `http://<Rechnername oder Adresse>:8080/`. Zugang von außen und HTTPS kommen mit dem Baustein „Zugang von außen“.
+Standard: Installation nach `C:\Hausverwaltung`, Port 8080, erreichbar im Haus unter `http://<Rechnername oder Adresse>:8080/`. Zugang von außen mit HTTPS richtet der Admin danach im Browser unter „Benutzer und Server › Zugang von außen“ ein (Portfreigabe oder Tunnel); die Firewall lässt 80 und 443 dafür schon zu.
 
 ### Was das Setup einrichtet
 
