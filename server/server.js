@@ -981,6 +981,24 @@ function supportEntfernen(id) {
   if (n) saveSess();
 }
 /* Technikwerte für die Ferndiagnose: keine Namen, keine Inhalte */
+/* WBS-Regelwerk für die App: von der Zentrale (`<Zentrale>/wbs-regeln.json`), ohne Zentrale von der Adresse des Herstellers
+   oder aus config.json (wbsQuelle). Höchstens alle 6 Stunden neu geholt, sonst die Kopie in data/wbs-regeln.json. */
+const WBS_QUELLE = 'https://nawinprojekt.github.io/hausverwaltung/wbs-regeln.json';
+let WBS_HOLT = null;
+function wbsQuelle() { const z = (ZENTRALE && ZENTRALE.status().url) || CFG.zentrale || ''; return CFG.wbsQuelle || (z ? z.replace(/\/+$/, '') + '/wbs-regeln.json' : WBS_QUELLE); }
+function wbsRegeln() {
+  const f = path.join(DATA, 'wbs-regeln.json'), alt = readJson(f, null);
+  if (alt && Date.now() - (Date.parse(alt._geholt) || 0) < 6 * 3600e3) return Promise.resolve(alt);
+  if (!WBS_HOLT) WBS_HOLT = (async () => {
+    const q = wbsQuelle();
+    try {
+      const r = await fetch(q, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json(); if (!j || !j.laender || typeof j.laender !== 'object') throw new Error('Datei ist kein Regelwerk');
+      j._geholt = new Date().toISOString(); j._quelle = q; writeJson(f, j); return j;
+    } catch (e) { log('WBS-Regelwerk von ' + q + ': ' + e.message); return alt; } finally { WBS_HOLT = null; }
+  })();
+  return WBS_HOLT;
+}
 function fernDiagnose() {
   const c = CFG, vs = ZENTRALE ? ZENTRALE.vorschau() : {};
   let dateien = []; try { dateien = fs.readdirSync(DATA).slice(0, 80).map(n => { const st = fs.statSync(path.join(DATA, n)); return st.isDirectory() ? { n, ordner: true, eintraege: (() => { try { return fs.readdirSync(path.join(DATA, n)).length; } catch (e) { return null; } })() } : { n, kb: Math.round(st.size / 1024), geaendert: st.mtime.toISOString().slice(0, 16) }; }); } catch (e) { dateien = [{ fehler: e.message }]; }
@@ -1732,6 +1750,7 @@ async function handle(req, res) {
   const admin = u.role === 'admin';
 
   if (p === '/api/me') return json(res, 200, { id: u.id, name: u.name, role: u.role, isOwner: admin, canEdit: admin, canWrite: u.role !== 'lesen', totpOn: !!u.totpOn, innen: isInnen(ipOf(req)), aussenTf: !!CFG.totpAussen, extKey: !!u.extKey, extKeyAt: u.extKeyAt || '', mailCode: mailCodeOk() && !!(u.mail || addrOk(u.login)) });
+  if (p === '/api/wbs-regeln' && M === 'GET') { const j = await wbsRegeln(); return j ? json(res, 200, j) : fail(res, 502, 'wbs', 'Regelwerk nicht abrufbar (' + wbsQuelle() + ').'); }
   /* Web Push: Schlüssel holen, Gerät anmelden oder abmelden */
   if (p === '/api/push/key') return json(res, 200, { key: SECRET.vapid ? SECRET.vapid.pub : '', n: PUSH.filter(s => s.uid === u.id).length });
   if (p === '/api/push/subscribe' && M === 'POST') {

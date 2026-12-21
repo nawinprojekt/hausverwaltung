@@ -7,6 +7,7 @@
                               Antwort: signierte Lizenz, Hinweise, Nachricht
      GET  /updates/<datei>    Update-Pakete und signierte Manifeste aus dem Ordner releases (Release.ps1)
      GET  /api/modelle        Modellliste für die KI-Stufen (daten/modelle.json)
+     GET  /wbs-regeln.json    WBS-Regelwerk für die Kundenserver (daten/wbs-regeln.json, nachgeladen von wbsQuelle)
      POST /api/fernwartung    Abfrage der Kundenserver alle zwei Minuten: Ergebnisse, Support-Sitzungen, Diagnose und
                               Hilfe-Anfragen hinein; signierte Wartungsbefehle, Diagnose-Wunsch und Fälle hinaus
    Verwaltung (nur auf diesem Rechner, Port 7080, per SSH-Weiterleitung erreichbar): Kunden, Lizenzen, Meldungen mit
@@ -27,7 +28,7 @@ const FILE = process.env.HV_ZENTRALE || path.join(__dirname, 'zentrale.json');
 const DEF = {
   domain: '', mail: '', ca: 'live', caUrl: '', httpsPort: 443, aussenPort: 0, httpPort: 80, bind: '0.0.0.0',
   verwaltungPort: 7080, verwaltungBind: '127.0.0.1', daten: 'daten', releases: 'releases', relay: 'relay.json',
-  relayAdresse: '', tunnelDomain: '', berichteJeStunde: 30, lizenzSchluessel: 'lizenz-privat.pem', protokoll: 'zentrale.log'
+  relayAdresse: '', tunnelDomain: '', wbsQuelle: 'https://nawinprojekt.github.io/hausverwaltung/wbs-regeln.json', berichteJeStunde: 30, lizenzSchluessel: 'lizenz-privat.pem', protokoll: 'zentrale.log'
 };
 const readJ = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, '')); } catch (e) { return d; } };
 const writeJ = (f, v) => { fs.writeFileSync(f + '.tmp', JSON.stringify(v, null, 1)); fs.renameSync(f + '.tmp', f); };
@@ -39,6 +40,21 @@ const P = { kunden: path.join(DIR, 'kunden.json'), verwaltung: path.join(DIR, 'v
 const sha = s => crypto.createHash('sha256').update(String(s)).digest('hex');
 const gleich = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const neuerSchluessel = () => crypto.randomBytes(24).toString('base64url');
+/* WBS-Regelwerk für die Kundenserver: daten/wbs-regeln.json. Mit wbsQuelle (Vorgabe: die Adresse, auf die wbs-admin.html
+   veröffentlicht) holt die Zentrale die Datei höchstens alle 6 Stunden neu; mit wbsQuelle "" gilt nur die hinterlegte Datei. */
+let WBS_HOLT = null;
+function wbsRegeln() {
+  const f = path.join(rel(C.daten), 'wbs-regeln.json'), alt = readJ(f, null);
+  if (!C.wbsQuelle || (alt && Date.now() - (Date.parse(alt._geholt) || 0) < 6 * 3600e3)) return Promise.resolve(alt);
+  if (!WBS_HOLT) WBS_HOLT = (async () => {
+    try {
+      const r = await fetch(C.wbsQuelle, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json(); if (!j || !j.laender || typeof j.laender !== 'object') throw new Error('Datei ist kein Regelwerk');
+      j._geholt = new Date().toISOString(); writeJ(f, j); return j;
+    } catch (e) { log('WBS-Regelwerk von ' + C.wbsQuelle + ': ' + e.message); return alt; } finally { WBS_HOLT = null; }
+  })();
+  return WBS_HOLT;
+}
 function log(m) { const z = new Date().toISOString() + ' ' + m; console.log(z); try { fs.appendFileSync(rel(C.protokoll), z + '\n'); } catch (e) { /* egal */ } }
 
 /* ---------- Kunden ---------- */
@@ -257,6 +273,7 @@ async function oeffentlich(req, res) {
     return fs.createReadStream(f).pipe(res);
   }
   if (p === '/api/modelle' && M === 'GET') return json(res, 200, readJ(P.modelle, { modelle: [] }));
+  if (p === '/wbs-regeln.json' && M === 'GET') { const j = await wbsRegeln(); return j ? json(res, 200, j) : fail(res, 404, 'Kein WBS-Regelwerk hinterlegt.'); }
   return fail(res, 404, 'Nicht gefunden.');
 }
 

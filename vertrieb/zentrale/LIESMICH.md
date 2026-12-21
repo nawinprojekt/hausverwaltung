@@ -90,6 +90,7 @@ Danach `http://localhost:7080` öffnen und mit dem Anmeldeschlüssel anmelden. D
 5. **Updates:** Was `Release.ps1` erzeugt (`hausverwaltung-<Version>.zip`, `hausverwaltung-<Version>.json`, `stabil.json`, `test.json`), kommt in den Ordner `releases` neben `zentrale.js`. Erreichbar ist es unter `/updates/<Datei>`. Welchen Kanal ein Kunde bekommt, steht in seiner Lizenz. `Update.ps1` liest ihn aus.
 6. **Tunnel** nur bei Bedarf: In der Verwaltungsseite „Tunnel einrichten“ wählen und Adresse, Relay und Tunnel-Schlüssel an die Verwaltung geben. Sie trägt das unter „Zugang von außen › Tunnel“ ein.
 7. **KI-Modelle:** Die Liste der Modelle mit Hardware-Bedarf (Arbeitsspeicher, Grafikspeicher, Kerne, Rolle tag/nacht/beide) liegt als `daten/modelle.json` in der Zentrale, Vorlage `modelle.example.json`. Die Kundenserver holen sie unter `/api/modelle` und wählen danach Tag- und Nachtmodell. Ein neues Modell trägt man hier ein, ohne Update. Über die Lizenz (`ki`: auto, cloud, aus) lässt sich die KI je Kunde steuern.
+8. **WBS-Regelwerk:** Die Kundenserver holen die Einkommensgrenzen unter `/wbs-regeln.json`. Die Zentrale lädt die Datei höchstens alle 6 Stunden von `wbsQuelle` in `zentrale.json` nach (Vorgabe: die Adresse, auf die `wbs-admin.html` veröffentlicht) und hält sie in `daten/wbs-regeln.json`. Mit `"wbsQuelle": ""` gilt nur die dort hinterlegte Datei.
 
 ## Lizenz
 

@@ -1808,7 +1808,10 @@ select{max-width:260px}
  header{padding:0 12px}header::before{display:block;content:'◆ HV';line-height:52px}
  nav{flex-basis:calc(100% + 24px);margin:0 -12px;padding:0 6px}
  .hbtn.nt span{display:none}.hbtn.nt{width:38px;padding:0}
- .hme select{max-width:96px}
+ #hdme{gap:6px}
+ #hdme .hme{position:relative;width:38px;padding:0;justify-content:center;flex:none}
+ #hdme .hme select{position:absolute;inset:0;width:100%;max-width:none;height:100%;opacity:0}
+ #hdme .hme b{display:none}
  details.wd>summary .wtg{display:none}
  .sub{flex-wrap:nowrap;border-radius:999px;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 24px),transparent)}
 }
@@ -1859,6 +1862,7 @@ document.head.insertAdjacentHTML('beforeend',`<style>
 .hme b{font-weight:600;font-size:13.5px;color:var(--tx);padding:0 8px 0 2px;white-space:nowrap;max-width:150px;overflow:hidden;text-overflow:ellipsis}
 .chk{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--bd)}.chk:last-child{border:0}.chk>i{flex:none;width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-style:normal;font-size:13px;background:var(--bg);color:var(--mu);border:1px solid var(--bd)}.chk.ok>i{background:#22a06b;color:#fff;border-color:#22a06b}.chk>div{flex:1}.chk .mu{font-weight:400}.chk.ok{font-weight:400}.chk.ok b{color:#1e8e3e}
 @media(max-width:700px){.plst span{display:none}}
+@media(max-width:360px){#hdme{gap:3px}#hdme .plst{padding:0 4px!important}}
 </style>`);
 
 /* ---------- kleine Helfer: Dialog, Hinweis, Dateien ---------- */
@@ -8623,7 +8627,8 @@ const wbsCfg=()=>D.wbs||{};
    Jede Installation holt sie täglich ab und ersetzt damit ihre eingebauten Startwerte; ein selbst angepasstes Land bleibt vorrangig, bis es zurückgesetzt wird. */
 const WBS_URL='https://nawinprojekt.github.io/hausverwaltung/wbs-regeln.json';
 const wbsFeed=()=>D.wbsFeed||{};
-const wbsUrl=()=>String(D.wbsUrl||WBS_URL).trim();
+/* Mit eigenem Server fragt die App nur ihn; er holt die Datei bei der Zentrale des Herstellers */
+const wbsUrl=()=>String(D.wbsUrl||(window.HV_SERVER?'/api/wbs-regeln':WBS_URL)).trim();
 /* Startwert eines Landes: zentral geladen, sonst eingebaut */
 function wbsBase(l){const f=wbsFeed().laender;return (f&&f[l])||WBS0[l]||null}
 /* Datei prüfen und übernehmen. Ergebnis {ok, neu, meld} */
@@ -9486,7 +9491,7 @@ document.head.insertAdjacentHTML('beforeend',`<style>
 #hi_p .hi_h{font-size:12px;color:var(--mu,#667);margin-bottom:2px}#hi_p .hi_t{font-weight:600;margin-bottom:6px}#hi_p .hi_s{color:var(--mu,#667);font-size:13px}#hi_p .hi_f{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
 #hi_tt{position:fixed;z-index:99993;max-width:300px;background:#111827;color:#f9fafb;font-size:13px;line-height:1.4;padding:8px 10px;border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.3);pointer-events:none;display:none}
 #hi_b{font-weight:700;min-width:30px}
-@media (max-width:640px){#hi_p{left:12px;right:12px;bottom:76px;width:auto}#hi_b{display:none}}
+@media (max-width:640px){#hi_p{left:12px;right:12px;bottom:76px;width:auto}}
 @media print{#hi_p,#hi_r,#hi_a,#hi_tt{display:none!important}}</style>`);
 document.body.insertAdjacentHTML('beforeend','<div id="hi_r"></div><div id="hi_a"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 12l8-7v4h10v6H11v4z"/></svg></div><div id="hi_p" role="dialog" aria-live="polite"></div><div id="hi_tt" role="tooltip"></div>');
 {const _dcHi=deco;deco=function(){_dcHi.apply(this,arguments);const w=$('hdme');if(w&&!$('hi_b')){const g=$('gs_b');const h='<button class="gear" id="hi_b" onclick="hiOpen()" title="Assistent: Wie mache ich …? (Taste ?)" aria-label="Assistent">?</button>';if(g)g.insertAdjacentHTML('afterend',h);else w.insertAdjacentHTML('afterbegin',h)}}}
