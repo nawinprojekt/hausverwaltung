@@ -69,6 +69,7 @@ function create(o) {
         if (!r.ok) throw new Error((j.error && j.error.message) || ('Zentrale antwortet ' + r.status));
         ST.letzte = new Date().toISOString(); ST.fehler = ''; ST.hinweise = Array.isArray(j.hinweise) ? j.hinweise.slice(0, 10).map(String) : []; ST.nachricht = String(j.nachricht || '').slice(0, 2000);
         if (j.lizenz && j.lizenz.daten) ST.lizenz = { daten: String(j.lizenz.daten), signatur: String(j.lizenz.signatur || '') };
+        if (j.protokollAnker && o.anker) try { o.anker(j.protokollAnker); } catch (e) { log('Anker des Änderungsprotokolls: ' + e.message); }   // Stand, den die Zentrale bestätigt
         save(); if (wer) audit(wer, 'meldung an zentrale', S.url);
         log('Zentrale: Meldung angenommen' + (ST.lizenz ? ' · Lizenz ' + lizenz().zustand : ''));
         return status();

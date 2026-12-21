@@ -16,6 +16,7 @@ Standard: Installation nach `C:\Hausverwaltung`, Port 8080, erreichbar im Haus u
 |---|---|
 | Dateien | `app` (Software, versioniert), `runtime\node.exe`, `daten` (alle Daten und `config.json`), `dienst` (Wächter), `protokoll`, `sicherung`, `werkzeug` (Update, Setup, Quelltext des Wächters, öffentlicher Schlüssel) |
 | Konfiguration | `daten\config.json` mit Port, Datenordner, Netzen im Haus (für die Zwei-Faktor-Regel „nur von außen“), Update-Adresse und -Kanal. Eine vorhandene Konfiguration bleibt unverändert. |
+| Ordnerrechte | Der Installationsordner erbt keine Rechte mehr (unter `C:\` dürften sonst alle angemeldeten Benutzer Unterordner ändern). SYSTEM und Administratoren: Vollzugriff; Dienstkonto LocalService: lesen und ausführen, ändern nur in `daten` und `protokoll`; andere Benutzer: kein Zugriff. So kann ein übernommener Serverprozess weder `runtime\node.exe` noch `werkzeug\Update.ps1` austauschen, die nachts als SYSTEM laufen. |
 | Dienst | `HausverwaltungMitWissen` (Anzeige „Hausverwaltung mit Wissen“), Konto LocalService, Start automatisch, Neustart bei Absturz nach 5 s / 30 s / 60 s. Der Wächter `HvDienst.exe` wird beim Setup aus `HvDienst.cs` übersetzt (Compiler ist Teil von Windows) und startet den Server, schreibt sein Protokoll nach `protokoll\dienst.log` und startet ihn neu, wenn er endet. |
 | Firewall | Eingehend TCP auf dem Port, nur Profile „privat“ und „Domäne“ |
 | Dauerbetrieb | Kein Ruhezustand und kein Standby im Netzbetrieb |
@@ -36,6 +37,9 @@ Setup noch einmal laufen lassen bringt die Software auf die Paketversion und lä
 5. **Sichern:** bisherige Software nach `sicherung\app-<Version>`, die Stammdateien der Daten nach `sicherung\daten-vor-<Version>.zip`. Es bleiben je fünf.
 6. Dienst anhalten, Ordner tauschen, Dienst starten, bis zu 90 Sekunden auf `/health` warten.
 7. Antwortet der Server nicht, wird **zurückgenommen**: alte Software zurück, Dienst starten, fehlgeschlagenes Paket liegt unter `sicherung\app-fehler-<Version>`.
+8. Nach einem erfolgreichen Update ersetzt die im Paket mitgelieferte `werkzeug\Update.ps1` das Update-Skript selbst.
+
+**Laufzeit (node.exe):** Nennt das Manifest eine andere Node-Version als die installierte, wird `node-v….exe` geladen, gegen ihre eigene Signatur und SHA-256 geprüft und muss beim Aufruf mit `--version` die angekündigte Version melden. Sie wird zusammen mit der Software getauscht, oder allein, wenn die Software schon aktuell ist. Die bisherige liegt unter `sicherung\runtime-<Version>.exe` (es bleiben drei); antwortet der Server nicht, kommt sie zurück. Lässt sich die neue Laufzeit nicht laden, wird die Software trotzdem eingespielt und die bisherige Laufzeit behalten.
 
 Jeder Lauf schreibt nach `protokoll\update.log` und das Ergebnis nach `protokoll\update-status.json` (für den Nachtstatus an die Zentrale, kommt mit dem Baustein Zentrale). Von Hand als Administrator: `Update.ps1 -Pruefen` (nur nachsehen), `Update.ps1` (einspielen), `Update.ps1 -Zurueck` (letzte gesicherte Version zurück), `Update.ps1 -Paket C:\x\hausverwaltung-….zip` (aus Datei, zum Beispiel ohne Internet; das Manifest `….json` liegt daneben). `Update.ps1 -Auftrag` führt einen Auftrag der Fernwartung aus (nur Update oder Rückfall), löscht ihn und schreibt das Ergebnis nach `protokoll\wartung-ergebnis.json`; der Server meldet es der Zentrale.
 
@@ -43,7 +47,7 @@ Jeder Lauf schreibt nach `protokoll\update.log` und das Ergebnis nach `protokoll
 
 **Einmalig:** `Schluessel.ps1 -Ordner C:\sicher\hv-schluessel` erzeugt `privat.xml` (geheim, signiert jede Freigabe) und `oeffentlich.xml` (kommt ins Setup-Paket). Der geheime Schlüssel gehört nicht ins Repository und auf keinen Kundenrechner. Geht er verloren, nehmen die Kunden keine Updates mehr an, bis ein neues Setup mit neuem öffentlichen Schlüssel eingespielt wurde.
 
-**Laufzeit:** Von nodejs.org das Windows-Binary (`node-v…-win-x64.zip`) laden, die `node.exe` daraus einmal ablegen und bei `Release.ps1` mit `-Node` angeben. Sie landet im Setup-Paket; Updates tauschen nur die Software, nicht die Laufzeit.
+**Laufzeit:** Von nodejs.org das Windows-Binary (`node-v…-win-x64.zip`) laden, die `node.exe` daraus einmal ablegen und bei `Release.ps1` mit `-Node` angeben. Sie landet im Setup-Paket und als `node-v<Version>.exe` mit eigener Signatur neben dem Update-Paket. Bei einer Sicherheitslücke in Node genügt eine neue Freigabe mit der neuen `node.exe`; die Kunden tauschen sie nachts mit. Ohne `-Node` bleibt die Laufzeit beim Kunden, wie sie ist.
 
 **Freigabe bauen:**
 
@@ -53,6 +57,6 @@ Jeder Lauf schreibt nach `protokoll\update.log` und das Ergebnis nach `protokoll
 
 Ergebnis im Ordner `hausverwaltung-freigaben` neben dem Repository: `hausverwaltung-<Version>.zip` (Software ohne Konfiguration), `stabil.json` (signiertes Manifest), `hausverwaltung-<Version>.json` (dasselbe Manifest zum Mitgeben) und `setup-<Version>.zip` für Neukunden. Die Version ist `Jahr.Monat.Tag.Nummer`. Mit `-Kanal test` geht eine Version zuerst an Verwaltungen, die in `config.json` `update.kanal` auf `test` gesetzt haben.
 
-**Veröffentlichen:** `hausverwaltung-<Version>.zip` und `<Kanal>.json` auf die Update-Adresse laden (ein einfacher Webspace oder der Ordner `releases` der Zentrale, siehe `vertrieb/zentrale/LIESMICH.md`). Mit `Setup.cmd -Zentrale https://zentrale…` ist die Zentrale gleich als Update-Adresse eingetragen. Die Kunden holen nachts selbst. Niemand schiebt etwas in ein Kundennetz. Zurückziehen: das vorige Manifest wieder hochladen; die Kunden nehmen dann nichts Neues, bereits aktualisierte bleiben auf ihrer Version (zurück von Hand mit `-Zurueck`).
+**Veröffentlichen:** `hausverwaltung-<Version>.zip`, `<Kanal>.json` und, falls gebaut, `node-v<Version>.exe` auf die Update-Adresse laden (ein einfacher Webspace oder der Ordner `releases` der Zentrale, siehe `vertrieb/zentrale/LIESMICH.md`). Mit `Setup.cmd -Zentrale https://zentrale…` ist die Zentrale gleich als Update-Adresse eingetragen. Die Kunden holen nachts selbst. Niemand schiebt etwas in ein Kundennetz. Zurückziehen: das vorige Manifest wieder hochladen; die Kunden nehmen dann nichts Neues, bereits aktualisierte bleiben auf ihrer Version (zurück von Hand mit `-Zurueck`).
 
 **Zum Ausprobieren ohne Dienst** (ohne Adminrechte): `Setup.ps1 -NurDateien -Ziel C:\probe -Port 18081 -Node <node.exe>` legt alles an und übersetzt den Wächter; `C:\probe\dienst\HvDienst.exe C:\probe --konsole` lässt den Server im Fenster laufen. Update.ps1 erkennt den fehlenden Dienst und tauscht über den Wächter.

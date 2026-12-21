@@ -4,6 +4,9 @@
   Kanal aus der Lizenz der Zentrale, sonst config.json: update.kanal),
   prüft Signatur und Prüfsumme, sichert Software und Daten, tauscht die Software, prüft, ob der Server
   wieder antwortet, und nimmt das Update sonst zurück. Läuft als Aufgabe (SYSTEM) oder von Hand als Admin.
+  Nennt das Manifest eine andere Laufzeit (node.exe, eigene Signatur), wird sie mit getauscht, auch ohne neue
+  Software-Version, und bei einem Fehlschlag zurückgenommen. Nach einem erfolgreichen Update ersetzt die
+  mitgelieferte werkzeug\Update.ps1 dieses Skript.
 
   Aufruf von Hand (als Administrator):
     Update.ps1                 nachsehen und einspielen, wenn es eine neuere Version gibt
@@ -129,8 +132,55 @@ if (Test-Path $pub) {
 } elseif (-not $OhneSignatur) { Schreib "Kein öffentlicher Schlüssel (werkzeug\oeffentlich.xml) – ohne ihn wird nichts eingespielt (zum Testen: -OhneSignatur)." Red; exit 1 }
 else { Schreib "Ohne Signaturprüfung (nur zum Testen)." Yellow }
 
-if (-not $Erzwingen -and $Installiert -and -not (Neuer $m.version $Installiert)) { Schreib "Die installierte Version ist aktuell." Green; Status 'aktuell' $Installiert $m.version ''; exit 0 }
-if ($Pruefen) { Schreib ("Neue Version verfügbar: " + $m.version + $(if ($m.hinweise) { ' – ' + $m.hinweise } else { '' })) Green; Status 'verfuegbar' $Installiert $m.version ''; exit 0 }
+# ---------------- Laufzeit (node.exe) ----------------
+$NodeExe = Join-Path $Root 'runtime\node.exe'
+function NodeVersion($exe) { try { return ([string](& $exe --version)).Trim() } catch { return '' } }
+$LzIst = if (Test-Path $NodeExe) { NodeVersion $NodeExe } else { '' }
+$LzNeu = $null
+if ($m.laufzeit -and $m.laufzeit.version -and $m.laufzeit.sha256 -and $m.laufzeit.datei -and [string]$m.laufzeit.version -ne $LzIst -and (Test-Path $NodeExe)) {
+  if (Test-Path $pub) {
+    $lzOk = $false; try { $lzOk = $rsa.VerifyData([Text.Encoding]::UTF8.GetBytes('laufzeit' + "`n" + [string]$m.laufzeit.version + "`n" + [string]$m.laufzeit.sha256), 'SHA256', [Convert]::FromBase64String([string]$m.laufzeitSignatur)) } catch {}
+    if ($lzOk) { $LzNeu = $m.laufzeit } else { Schreib "Signatur der Laufzeit fehlt oder ist ungültig – die Laufzeit bleibt." Red }
+  } elseif ($OhneSignatur) { $LzNeu = $m.laufzeit }
+  if ($LzNeu) { Schreib ("Laufzeit: installiert " + $(if ($LzIst) { $LzIst } else { 'unbekannt' }) + ", freigegeben " + $LzNeu.version) }
+}
+function LaufzeitLaden() {
+  $ziel = Join-Path $Sich ('node-' + [string]$LzNeu.version + '.exe')
+  if ($Paket) { $q = Join-Path (Split-Path -Parent $Paket) ([string]$LzNeu.datei); if (-not (Test-Path $q)) { Schreib ("Laufzeit fehlt neben dem Paket: " + $q) Yellow; return $null }; Copy-Item $q $ziel -Force }
+  else {
+    $dl = if ([string]$LzNeu.datei -match '^https?://') { [string]$LzNeu.datei } else { $Quelle.TrimEnd('/') + '/' + [string]$LzNeu.datei }
+    Schreib ("Lade Laufzeit " + $dl)
+    try { Invoke-WebRequest -Uri $dl -OutFile $ziel -TimeoutSec 900 -Headers @{ 'User-Agent' = 'HV-Update/' + $Installiert } } catch { Schreib ("Laufzeit laden fehlgeschlagen: " + $_.Exception.Message) Red; return $null }
+  }
+  if ((Get-FileHash $ziel -Algorithm SHA256).Hash.ToLower() -ne ([string]$LzNeu.sha256).ToLower()) { Schreib "Prüfsumme der Laufzeit stimmt nicht – verworfen." Red; Remove-Item $ziel -Force; return $null }
+  if ((NodeVersion $ziel) -ne [string]$LzNeu.version) { Schreib "Die geladene Laufzeit meldet eine andere Version – verworfen." Red; Remove-Item $ziel -Force; return $null }
+  return $ziel
+}
+function LaufzeitTauschen($neu) {
+  $alt = Join-Path $Sich ('runtime-' + $(if ($LzIst) { $LzIst } else { 'unbekannt' }) + '.exe')
+  Copy-Item $NodeExe $alt -Force; Copy-Item $neu $NodeExe -Force
+  Schreib ("Laufzeit getauscht: " + $LzIst + " -> " + [string]$LzNeu.version + " (bisherige unter " + $alt + ")")
+  Get-ChildItem $Sich -Filter 'runtime-*.exe' | Sort-Object LastWriteTime -Descending | Select-Object -Skip 3 | ForEach-Object { Remove-Item $_.FullName -Force }
+  Get-ChildItem $Sich -Filter 'node-*.exe' | Sort-Object LastWriteTime -Descending | Select-Object -Skip 2 | ForEach-Object { Remove-Item $_.FullName -Force }
+  return $alt
+}
+
+$AppAktuell = (-not $Erzwingen -and $Installiert -and -not (Neuer $m.version $Installiert))
+if ($AppAktuell -and -not $LzNeu) { Schreib "Die installierte Version ist aktuell." Green; Status 'aktuell' $Installiert $m.version ''; exit 0 }
+if ($Pruefen) { Schreib ($(if ($AppAktuell) { "Software aktuell, neue Laufzeit verfügbar: " + $LzNeu.version } else { "Neue Version verfügbar: " + $m.version + $(if ($LzNeu) { ' (mit Laufzeit ' + $LzNeu.version + ')' } else { '' }) }) + $(if ($m.hinweise) { ' – ' + $m.hinweise } else { '' })) Green; Status 'verfuegbar' $Installiert $m.version ''; exit 0 }
+
+# ---------------- Nur die Laufzeit ----------------
+if ($AppAktuell) {
+  $neuExe = LaufzeitLaden; if (-not $neuExe) { Status 'fehler' $Installiert $Installiert 'Laufzeit nicht geladen'; exit 1 }
+  Anhalten
+  try { $altExe = LaufzeitTauschen $neuExe } catch { Schreib ("Laufzeit-Tausch fehlgeschlagen: " + $_.Exception.Message) Red; Starten; Status 'fehler' $Installiert $Installiert 'Laufzeit-Tausch fehlgeschlagen'; exit 1 }
+  Starten
+  if (Gesund 90) { Schreib ("Laufzeit " + $LzNeu.version + " läuft.") Green; Status 'laufzeit' $Installiert $Installiert ('Laufzeit ' + $LzIst + ' -> ' + $LzNeu.version); exit 0 }
+  Schreib "Server antwortet mit der neuen Laufzeit nicht – die bisherige wird zurückgeholt." Red
+  Anhalten; Copy-Item $altExe $NodeExe -Force; Starten
+  if (Gesund 90) { Status 'zurueckgenommen' $Installiert $Installiert ('Laufzeit ' + $LzNeu.version + ': Server antwortete nicht') } else { Status 'fehler' $Installiert $Installiert 'Server antwortet nicht' }
+  exit 1
+}
 
 # ---------------- Laden und prüfen ----------------
 $zip = Join-Path $Sich ('paket-' + $m.version + '.zip')
@@ -147,6 +197,8 @@ if (Test-Path $Neu) { Remove-Item $Neu -Recurse -Force }
 Expand-Archive -Path $zip -DestinationPath $Neu -Force
 if (-not (Test-Path (Join-Path $Neu 'server\server.js'))) { Schreib "Paket enthält keine Software (server\server.js fehlt)." Red; Remove-Item $Neu -Recurse -Force; exit 1 }
 if ((VersionVon $Neu) -ne [string]$m.version) { Schreib ("Version im Paket (" + (VersionVon $Neu) + ") passt nicht zum Manifest (" + $m.version + ").") Red; Remove-Item $Neu -Recurse -Force; exit 1 }
+$neuExe = $null; $altExe = $null
+if ($LzNeu) { $neuExe = LaufzeitLaden; if (-not $neuExe) { Schreib "Software wird ohne neue Laufzeit eingespielt." Yellow } }
 
 # ---------------- Sichern ----------------
 $sa = Join-Path $Sich ('app-' + $(if ($Installiert) { $Installiert } else { 'unbekannt' }))
@@ -160,10 +212,13 @@ foreach ($muster in 'app-*', 'daten-vor-*.zip', 'paket-*.zip') { Get-ChildItem $
 # ---------------- Tauschen ----------------
 Anhalten
 try { Tauschen $Neu } catch { Schreib ("Tausch fehlgeschlagen: " + $_.Exception.Message) Red; if (-not (Test-Path $App) -and (Test-Path $Alt)) { Rename-Item $Alt $App }; Starten; Status 'fehler' $Installiert $m.version 'Tausch fehlgeschlagen'; exit 1 }
+if ($neuExe) { try { $altExe = LaufzeitTauschen $neuExe } catch { Schreib ("Laufzeit-Tausch fehlgeschlagen, die bisherige bleibt: " + $_.Exception.Message) Yellow } }
 Starten
 if (Gesund 90) {
   Remove-Item $Alt -Recurse -Force
-  Schreib ("Update auf " + $m.version + " eingespielt, Server antwortet.") Green
+  Schreib ("Update auf " + $m.version + " eingespielt" + $(if ($altExe) { ", Laufzeit " + $LzNeu.version } else { '' }) + ", Server antwortet.") Green
+  $neuSkript = Join-Path $App 'werkzeug\Update.ps1'
+  if (Test-Path $neuSkript) { try { Copy-Item $neuSkript (Join-Path $Werkzeug 'Update.ps1') -Force; Schreib "Update-Skript erneuert." } catch { Schreib ("Update-Skript nicht erneuert: " + $_.Exception.Message) Yellow } }
   Status 'eingespielt' $Installiert $m.version ([string]$m.hinweise)
   exit 0
 }
@@ -173,6 +228,7 @@ Anhalten
 $fehl = Join-Path $Sich ('app-fehler-' + $m.version); if (Test-Path $fehl) { Remove-Item $fehl -Recurse -Force }
 Move-Item $App $fehl
 Rename-Item $Alt $App
+if ($altExe) { Copy-Item $altExe $NodeExe -Force; Schreib "Bisherige Laufzeit zurückgeholt." }
 Starten
 if (Gesund 90) { Schreib ("Zurückgenommen, Version " + $Installiert + " läuft wieder. Fehlgeschlagenes Paket liegt unter " + $fehl) Yellow; Status 'zurueckgenommen' $Installiert $m.version 'Server antwortete nicht' }
 else { Schreib "Auch die bisherige Version antwortet nicht – bitte protokoll\dienst.log ansehen." Red; Status 'fehler' $Installiert $m.version 'Server antwortet nicht' }

@@ -113,6 +113,8 @@ Dateien: `daten/faelle.json` (Fälle F1001 …), `daten/diagnosen/` (eine Datei 
 
 Kundennummer, Paketversion, Rechner (Betriebssystem, Prozessor, Kerne, Arbeitsspeicher, Plattenplatz des Datenordners, Laufzeit), KI (Quelle lokal/Cloud/aus, Tag- und Nachtmodell, Hardwareklasse, freie Rechenzeit tagsüber, Token je Sekunde je Modell, letzter Nachtlauf mit Zahl der Prüfungen und Funde, ohne Inhalte), Name der letzten Sicherung und ob es eine Zweitkopie gibt, Ergebnis der Nachtprüfung, Ergebnis des letzten Updates, Zugang von außen (Betriebsart, Resttage des Zertifikats, Tunnelzustand), Zahl der Mitarbeiter- und Portalzugänge, Zahl der Datensätze, welche Dienste eingerichtet sind (Mail, Postfach, KI).
 
+**Änderungsprotokoll:** Mit jeder Meldung kommen Nummer und Hash des letzten Protokolleintrags (keine Inhalte) und das Ergebnis der Prüfung auf dem Server. Die Zentrale merkt sich die letzten 60 Stände als Anker beim Kunden und gibt den neuesten zurück. Meldet der Server später einen anderen Hash an einer bestätigten Stelle, ein kürzeres Protokoll oder keinen Anker mehr, steht beim Kunden eine rote Warnung „Änderungsprotokoll verändert“. Sie bleibt, bis sie in der Kundenansicht mit „Geklärt, quittieren“ bestätigt wird (quittierte Fälle bleiben in `kunden.json` unter `protokollGeklaert`). Typische harmlose Ursache: Die Verwaltung hat eine alte Sicherung des Datenordners zurückkopiert.
+
 ## Befehle
 
 ```sh

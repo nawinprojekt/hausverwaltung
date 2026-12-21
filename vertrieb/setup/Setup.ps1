@@ -113,8 +113,18 @@ Sag "HvDienst.exe steht bereit."
 if ($NurDateien) { Sag "Nur Dateien angelegt (ohne Dienst). Zum Ausprobieren: `"$exe`" `"$Ziel`" --konsole" Green; Ende 0 }
 
 # ---------------- Rechte, Dienst, Firewall, Dauerbetrieb ----------------
+Schritt "Ordnerrechte"
+# Nur SYSTEM und Administratoren dürfen Software, Laufzeit, Wächter und Werkzeuge ändern. Das Dienstkonto (LocalService)
+# liest dort nur und schreibt allein in daten und protokoll. Sonst könnte ein übernommener Serverprozess node.exe oder
+# Update.ps1 austauschen, die als SYSTEM laufen. Andere Benutzer des Rechners haben keinen Zugriff. Konten über SIDs,
+# damit es auf deutschem und englischem Windows gleich geht: S-1-5-18 SYSTEM, S-1-5-32-544 Administratoren, S-1-5-19 LocalService.
+& icacls "$Ziel" /reset /T /C /Q | Out-Null
+& icacls "$Ziel" /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-19:(OI)(CI)RX' /C /Q | Out-Null
+if ($LASTEXITCODE -ne 0) { Sag "Ordnerrechte für $Ziel ließen sich nicht setzen (icacls Code $LASTEXITCODE)." Red; Ende 1 }
+foreach ($o in 'daten', 'protokoll') { & icacls (Join-Path $Ziel $o) /grant:r '*S-1-5-19:(OI)(CI)M' /C /Q | Out-Null; if ($LASTEXITCODE -ne 0) { Sag "Schreibrecht für den Dienst auf $o fehlt (icacls Code $LASTEXITCODE)." Red; Ende 1 } }
+Sag "Rechte gesetzt: Software nur für SYSTEM und Administratoren änderbar, der Dienst schreibt nur in daten und protokoll."
+
 Schritt "Dienst einrichten"
-& icacls "$Ziel" /grant "NT AUTHORITY\LocalService:(OI)(CI)M" /T /Q | Out-Null
 $bin = '"' + $exe + '" "' + $Ziel + '"'
 if (Get-Service -Name $DienstName -ErrorAction SilentlyContinue) {
   & sc.exe config $DienstName binPath= "$bin" start= auto obj= "NT AUTHORITY\LocalService" | Out-Null

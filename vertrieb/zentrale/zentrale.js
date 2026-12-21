@@ -164,9 +164,29 @@ function fernAbfrage(k, d, ip) {
 /* ---------- Auswertung der Meldungen ---------- */
 function releases() { const r = {}; for (const k of ['stabil', 'test']) { const m = readJ(path.join(rel(C.releases), k + '.json'), null); if (m && m.version) r[k] = String(m.version); } return r; }
 function neuer(a, b) { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
+/* Änderungsprotokoll des Kunden: Die Zentrale merkt sich den gemeldeten Kopf der Hash-Kette (Nummer und Hash, keine
+   Inhalte) als Anker. Der Server meldet beim nächsten Mal, welchen Hash der Eintrag an der Stelle des Ankers jetzt hat.
+   Weicht er ab oder ist das Protokoll kürzer geworden, wurde nachträglich etwas verändert: Das bleibt als Bruch stehen,
+   bis es in der Verwaltungsseite quittiert wird. */
+function protokollAnkern(k, pk) {
+  if (!pk || !(+pk.eintraege > 0) || !/^[0-9a-f]{64}$/.test(String(pk.kopf || ''))) return;
+  const liste = Array.isArray(k.protokollAnker) ? k.protokollAnker : [], jetzt = new Date().toISOString();
+  const alt = liste[0];
+  let bruch = '';
+  if (alt) {
+    const bei = pk.bei || {}, ref = liste.find(a => a.n === +bei.n);
+    if (+pk.eintraege < alt.n) bruch = 'Das Protokoll endet bei Eintrag ' + pk.eintraege + ', bestätigt war schon Eintrag ' + alt.n + ' (' + alt.zeit.slice(0, 10) + ').';
+    else if (!bei.n) bruch = 'Der Server kennt den letzten Anker der Zentrale nicht (anker.json gelöscht oder Datenordner ersetzt).';
+    else if (!ref) bruch = 'Der Server prüft gegen einen Anker (Eintrag ' + bei.n + '), den die Zentrale nicht ausgegeben hat.';
+    else if (ref.h !== bei.h) bruch = 'Eintrag ' + bei.n + ' weicht vom Stand ab, den die Zentrale am ' + ref.zeit.slice(0, 10) + ' bestätigt hat.';
+  }
+  if (bruch && !(k.protokollBruch && k.protokollBruch.text === bruch)) { k.protokollBruch = { zeit: jetzt, text: bruch }; log('Kunde ' + k.nr + ': Änderungsprotokoll – ' + bruch); }
+  if (!alt || alt.n !== +pk.eintraege || alt.h !== pk.kopf) k.protokollAnker = [{ n: +pk.eintraege, h: pk.kopf, zeit: jetzt }].concat(liste).slice(0, 60);
+}
 function warnungen(k, rl) {
   const w = [], jetzt = Date.now(), m = k.meldung;
   if (k.gesperrt) w.push(['grau', 'gesperrt']);
+  if (k.protokollBruch) w.push(['rot', 'Änderungsprotokoll verändert: ' + k.protokollBruch.text]);
   if (!m) w.push(['gelb', 'noch keine Meldung']);
   else {
     const h = (jetzt - Date.parse(m.eingang)) / 3600e3, d = m.daten || {};
@@ -175,6 +195,7 @@ function warnungen(k, rl) {
     if (!sb) w.push(['rot', 'keine Sicherung gemeldet']); else if ((jetzt - Date.parse(sb[1])) / 864e5 > 2.5) w.push(['rot', 'letzte Sicherung ' + sb[1]]);
     if (d.update && /fehler|zurueck/i.test(d.update.ergebnis || '')) w.push(['rot', 'Update: ' + d.update.ergebnis + (d.update.meldung ? ' – ' + String(d.update.meldung).slice(0, 80) : '')]);
     if (d.nacht && d.nacht.ok === false) w.push(['gelb', 'Nachtprüfung mit Fehler']);
+    if (d.protokoll && d.protokoll.ok === false) w.push(['rot', 'Änderungsprotokoll: ' + d.protokoll.befunde + ' Befund(e) bei der Prüfung auf dem Server']);
     if (d.zugang && d.zugang.modus !== 'aus' && d.zugang.zertTage != null && d.zugang.zertTage < 14) w.push(['rot', 'Zertifikat noch ' + d.zugang.zertTage + ' Tage']);
     if (d.zugang && d.zugang.modus === 'tunnel' && d.zugang.tunnel !== 'verbunden') w.push(['gelb', 'Tunnel ' + d.zugang.tunnel]);
     const pl = d.rechner && d.rechner.platte; if (pl && pl.gesamtGB && (pl.freiGB < 10 || pl.freiGB / pl.gesamtGB < 0.1)) w.push(['rot', 'Platte fast voll (' + pl.freiGB + ' GB frei)']);
@@ -257,11 +278,13 @@ async function oeffentlich(req, res) {
     const k = await kundeAus(req, res); if (!k) return;
     const d = await jsonKoerper(req, 256e3);
     k.meldung = { eingang: new Date().toISOString(), ip: ipOf(req), daten: d };
+    protokollAnkern(k, d.protokoll);
     verlaufAnhaengen(k.nr, k.meldung); saveKunden();
     const rl = releases(), soll = rl[k.lizenz.kanal], hinweise = [];
     if (soll && d.version && neuer(soll, d.version)) hinweise.push('Version ' + soll + ' ist freigegeben; das nächtliche Update spielt sie ein.');
     const w = warnungen(k, rl).filter(x => x[0] === 'rot'); if (w.length) log('Meldung ' + k.nr + ': ' + w.map(x => x[1]).join(' · '));
-    return json(res, 200, { ok: true, lizenz: signiere(k), hinweise, nachricht: k.nachricht || '' });
+    const an = (k.protokollAnker || [])[0];
+    return json(res, 200, { ok: true, lizenz: signiere(k), hinweise, nachricht: k.nachricht || '', protokollAnker: an ? { n: an.n, h: an.h, zeit: an.zeit } : null });
   }
   if (p.startsWith('/updates/') && (M === 'GET' || M === 'HEAD')) {
     const name = decodeURIComponent(p.slice(9));
@@ -313,10 +336,12 @@ async function zeigKunde(nr){const k=await api('GET','/api/kunde/'+encodeURIComp
  '<label>Notiz (nur hier sichtbar)<textarea id="k_notiz" rows="2">'+E(k.notiz)+'</textarea></label>'+
  '<label>'+ck('k_gesperrt',k.gesperrt)+' gesperrt (Meldungen und Tunnel werden abgewiesen)</label>'+
  '<button id="k_sp">Speichern</button> <button class="s" id="k_sl">Neuer Schlüssel</button> <button class="s" id="k_tu">'+(k.tunnelHost?'Neuer Tunnel-Schlüssel':'Tunnel einrichten')+'</button><div id="k_r"></div>'+
+ (k.protokollBruch?'<div style="border:1px solid #b42318;border-radius:8px;padding:8px 10px;margin:10px 0;color:#b42318"><b>Änderungsprotokoll verändert</b> ('+dt(k.protokollBruch.zeit)+'): '+E(k.protokollBruch.text)+'<br><span class="mu">Mit der Verwaltung klären (Wiederherstellung einer alten Sicherung? Eingriff in den Datenordner?), dann quittieren.</span> <button class="s" id="k_pq">Geklärt, quittieren</button></div>':'')+
  '<h3>Letzte Meldungen</h3>'+(k.verlauf.length?'<table><tr><th>Eingang</th><th>Version</th><th>Sicherung</th><th>Update</th><th>Zugang</th><th>Platte frei</th><th>KI-Stufe</th></tr>'+k.verlauf.map(m=>{const d=m.daten||{},r=d.rechner||{};return '<tr><td>'+dt(m.eingang)+'</td><td>'+E(d.version)+'</td><td>'+E(d.sicherung&&d.sicherung.letzte)+'</td><td>'+E(d.update?d.update.ergebnis+' '+(d.update.nach||''):'–')+'</td><td>'+E(d.zugang?d.zugang.modus+(d.zugang.zertTage!=null?' · Zert. '+d.zugang.zertTage+' T.':''):'–')+'</td><td>'+E(r.platte?r.platte.freiGB+' von '+r.platte.gesamtGB+' GB':'–')+'</td><td>'+E(r.kiStufe)+'</td></tr>'}).join('')+'</table>':'<p class="mu">Noch keine Meldung.</p>')+
  (k.meldung?'<details><summary>Letzte Meldung vollständig</summary><pre>'+E(JSON.stringify(k.meldung.daten,null,1))+'</pre></details>':'')+fwKunde(k);
  $('k_sp').onclick=async()=>{try{await api('PUT','/api/kunde/'+encodeURIComponent(nr),{name:$('k_name').value,kontakt:$('k_kontakt').value,nachricht:$('k_nachricht').value,notiz:$('k_notiz').value,gesperrt:$('k_gesperrt').checked,lizenz:{stufen:{tunnel:$('k_tunnel').checked,wartung:$('k_wartung').checked,support:$('k_support').checked},ki:$('k_ki').value,kanal:$('k_kanal').value,bis:$('k_bis').value}});$('k_r').innerHTML='<p>✓ gespeichert – die Verwaltung bekommt die neue Lizenz mit der nächsten Meldung.</p>';load()}catch(e){$('k_r').textContent=e.message}};
- $('k_sl').onclick=async()=>{if(!confirm('Neuen Schlüssel erzeugen? Der alte gilt sofort nicht mehr; die Verwaltung muss den neuen eintragen.'))return;try{$('k_r').innerHTML=zugangstext(await api('POST','/api/kunde/'+encodeURIComponent(nr)+'/schluessel'))}catch(e){$('k_r').textContent=e.message}};
+ if($('k_pq'))$('k_pq').onclick=async()=>{try{await api('PUT','/api/kunde/'+encodeURIComponent(nr),{protokollQuittiert:true});load();zeigKunde(nr)}catch(e){alert(e.message)}};
+$('k_sl').onclick=async()=>{if(!confirm('Neuen Schlüssel erzeugen? Der alte gilt sofort nicht mehr; die Verwaltung muss den neuen eintragen.'))return;try{$('k_r').innerHTML=zugangstext(await api('POST','/api/kunde/'+encodeURIComponent(nr)+'/schluessel'))}catch(e){$('k_r').textContent=e.message}};
  $('k_tu').onclick=async()=>{try{const r=await api('POST','/api/kunde/'+encodeURIComponent(nr)+'/tunnel');$('k_r').innerHTML='<div class="box">In der Software unter <b>Zugang von außen › Tunnel</b> eintragen:<br>Adresse: <code>'+E(r.host)+'</code><br>Relay der Zentrale: <code>'+E(r.relay)+'</code><br>Zugangsschlüssel: <code>'+E(r.token)+'</code><br><span class="mu">Nur jetzt sichtbar. Die Stufe Tunnel ist damit gebucht.</span></div>';load()}catch(e){$('k_r').textContent=e.message}};
  fwKnoepfe(k);$('dt').scrollIntoView()}
 const BST={neu:'bereit',abgeholt:'abgeholt',freigabe:'wartet auf Freigabe beim Kunden',laeuft:'läuft',ok:'erledigt',fehler:'Fehler',abgelehnt:'abgelehnt',verfallen:'verfallen'};
@@ -420,6 +445,7 @@ async function verwaltung(req, res) {
         if (L.ki && !['auto', 'cloud', 'aus'].includes(L.ki)) throw new Error('Unbekannte KI-Einstellung.');
         if (L.bis && !/^\d{4}-\d{2}-\d{2}$/.test(L.bis)) throw new Error('Datum im Format JJJJ-MM-TT.');
         ['name', 'kontakt', 'notiz', 'nachricht'].forEach(f => { if (j[f] !== undefined) k[f] = String(j[f]).slice(0, 2000); });
+        if (j.protokollQuittiert && k.protokollBruch) { log('Kunde ' + k.nr + ': Bruch im Änderungsprotokoll quittiert (' + k.protokollBruch.text + ')'); k.protokollGeklaert = (k.protokollGeklaert || []).concat([Object.assign({ quittiert: new Date().toISOString() }, k.protokollBruch)]).slice(-20); k.protokollBruch = null; }
         if (L.stufen) for (const s of ['tunnel', 'wartung', 'support']) k.lizenz.stufen[s] = !!L.stufen[s];
         ['ki', 'kanal', 'bis'].forEach(f => { if (L[f]) k.lizenz[f] = L[f]; });
         if (j.gesperrt !== undefined && !!j.gesperrt !== k.gesperrt) {

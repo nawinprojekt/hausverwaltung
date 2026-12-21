@@ -4,7 +4,8 @@
   Die Dateien aus -Ziel werden dann auf die Update-Adresse hochgeladen (einfacher Webspace reicht).
 
   Aufruf: Release.ps1 -Schluessel C:\sicher\hv-schluessel\privat.xml [-Kanal stabil|test] [-Version 2026.12.18.1]
-          [-Node C:\pfad\node.exe] (Laufzeit fürs Setup-Paket: die node.exe aus dem Download von nodejs.org)
+          [-Node C:\pfad\node.exe] (Laufzeit: die node.exe aus dem Download von nodejs.org; kommt ins Setup-Paket und
+          als node-<Version>.exe mit eigener Signatur ins Manifest, damit Kunden Sicherheitsupdates von Node bekommen)
           [-Ziel <Ordner>] [-Hinweise "Was ist neu"]
 #>
 param([string]$Version = '', [string]$Kanal = 'stabil', [string]$Ziel = '', [string]$Schluessel = '', [string]$Node = '', [string]$Hinweise = '')
@@ -24,6 +25,8 @@ New-Item -ItemType Directory -Force (Join-Path $app 'server'), (Join-Path $app '
 foreach ($f in 'index.html', 'wbs-admin.html', 'wbs-regeln.json', 'README.md') { if (Test-Path (Join-Path $Repo $f)) { Copy-Item (Join-Path $Repo $f) $app } }
 Get-ChildItem (Join-Path $Repo 'server') -File | Where-Object { $_.Name -ne 'config.json' } | Copy-Item -Destination (Join-Path $app 'server')
 Copy-Item (Join-Path $Repo 'extension\*') (Join-Path $app 'extension') -Recurse
+# Das Update-Skript reist mit und ersetzt nach einem erfolgreichen Update das Skript beim Kunden
+New-Item -ItemType Directory -Force (Join-Path $app 'werkzeug') | Out-Null; Copy-Item (Join-Path $Hier 'Update.ps1') (Join-Path $app 'werkzeug')
 [ordered]@{ version = $Version; datum = (Get-Date -Format 'yyyy-MM-dd'); kanal = $Kanal } | ConvertTo-Json | ForEach-Object { [IO.File]::WriteAllText((Join-Path $app "version.json"), $_, (New-Object Text.UTF8Encoding $false)) }
 
 # ---- Update-Paket ----
@@ -31,14 +34,28 @@ $zipName = "hausverwaltung-$Version.zip"; $zip = Join-Path $Ziel $zipName
 if (Test-Path $zip) { Remove-Item $zip -Force }
 Compress-Archive -Path (Join-Path $app '*') -DestinationPath $zip
 $sha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-$sig = ''
+$rsa = $null
 if ($Schluessel) {
   $csp = New-Object Security.Cryptography.CspParameters(24)
   $rsa = New-Object Security.Cryptography.RSACryptoServiceProvider($csp)
   $rsa.FromXmlString((Get-Content $Schluessel -Raw))
-  $sig = [Convert]::ToBase64String($rsa.SignData([Text.Encoding]::UTF8.GetBytes($Version + "`n" + $sha), 'SHA256'))
 } else { Write-Host "Ohne -Schluessel: Manifest unsigniert, Kundenrechner nehmen es nur mit -OhneSignatur an." -ForegroundColor Yellow }
+function Signiere($text) { if (-not $rsa) { return '' }; return [Convert]::ToBase64String($rsa.SignData([Text.Encoding]::UTF8.GetBytes($text), 'SHA256')) }
+$sig = Signiere ($Version + "`n" + $sha)
+# ---- Laufzeit: eigene Datei neben dem Paket, eigene Signatur (ältere Update-Skripte prüfen nur die Paketsignatur) ----
+$lz = $null; $lzSig = ''
+if ($Node) {
+  $nv = ([string](& $Node --version)).Trim()
+  if ($nv -notmatch '^v\d+\.\d+\.\d+$') { throw "node.exe meldet keine Version ($nv)." }
+  $lzName = "node-$nv.exe"; $lzZiel = Join-Path $Ziel $lzName
+  if (-not (Test-Path $lzZiel)) { Copy-Item $Node $lzZiel }
+  $lzSha = (Get-FileHash $lzZiel -Algorithm SHA256).Hash.ToLower()
+  $lz = [ordered]@{ version = $nv; datei = $lzName; groesse = (Get-Item $lzZiel).Length; sha256 = $lzSha }
+  $lzSig = Signiere ('laufzeit' + "`n" + $nv + "`n" + $lzSha)
+  Write-Host "Laufzeit: $lzName (Node $nv)" -ForegroundColor Green
+} else { Write-Host "Ohne -Node: Manifest ohne Laufzeit; Kunden behalten ihre node.exe." -ForegroundColor Yellow }
 $manifest = [ordered]@{ version = $Version; datum = (Get-Date -Format 'yyyy-MM-dd'); kanal = $Kanal; datei = $zipName; groesse = (Get-Item $zip).Length; sha256 = $sha; hinweise = $Hinweise; signatur = $sig }
+if ($lz) { $manifest.laufzeit = $lz; $manifest.laufzeitSignatur = $lzSig }
 $json = $manifest | ConvertTo-Json; $ohneBom = New-Object Text.UTF8Encoding $false
 [IO.File]::WriteAllText((Join-Path $Ziel "$Kanal.json"), $json, $ohneBom); [IO.File]::WriteAllText((Join-Path $Ziel "hausverwaltung-$Version.json"), $json, $ohneBom)
 Write-Host "Update-Paket: $zip ($([math]::Round((Get-Item $zip).Length / 1MB, 1)) MB), Manifest $Kanal.json" -ForegroundColor Green
@@ -55,4 +72,4 @@ if (Test-Path $setupZip) { Remove-Item $setupZip -Force }
 Compress-Archive -Path $setup -DestinationPath $setupZip
 Write-Host "Setup-Paket: $setupZip" -ForegroundColor Green
 Remove-Item $tmp -Recurse -Force
-Write-Host "Hochladen nach <Update-Adresse>/: $zipName und $Kanal.json (setup-$Version.zip für Neukunden)."
+Write-Host ("Hochladen nach <Update-Adresse>/: $zipName und $Kanal.json" + $(if ($lz) { " und $($lz.datei)" } else { '' }) + " (setup-$Version.zip für Neukunden).")

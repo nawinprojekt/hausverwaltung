@@ -223,14 +223,25 @@ Unter `…/benutzer` › Zwei-Faktor-Anmeldung lässt sich eine Authenticator-Ap
 
 **Zweite Stufe von außen (Pflicht für alle Mitarbeiter):** Kommt die Anmeldung nicht aus dem Büronetz, verlangt der Server von jedem Mitarbeiter – nicht nur von Admins – eine zweite Stufe. Wer die Authenticator-App eingerichtet hat, gibt ihren Code ein. Wer keine App hat, bekommt einen 6-stelligen Code per E-Mail (gültig 10 Minuten), sofern E-Mail eingerichtet ist und eine Adresse hinterlegt ist; sonst ist die Anmeldung von außen nicht möglich. Eine im Büro begonnene Sitzung läuft von außen nicht weiter: Der Server verlangt eine neue Anmeldung mit Code. Für Mieter und Eigentümer im Portal gilt die Regel nicht.
 
-Als Büronetz gelten Privat- und Loopback-Adressen (10.x, 172.16–31.x, 192.168.x, fc00::/7, 127.0.0.1) und alles, was in `config.json` unter `"innenNetze"` steht – als einzelne Adresse, Präfix (`"203.0.113."`) oder CIDR (`"203.0.113.0/24"`), zum Beispiel die feste öffentliche Adresse des Büros. Ausschalten mit `"totpAussen": false`. Steht ein Proxy oder Tunnel vor dem Server, muss er die Absenderadresse im Kopf `X-Forwarded-For` weitergeben und `"trustProxy": true` gesetzt sein, sonst sieht der Server jede Verbindung als innen. Unter `…/benutzer` zeigt die Seite, ob die eigene Verbindung als innen oder außen gilt. Im Protokoll `audit.log` steht bei jeder Anmeldung die Adresse und ob sie von außen kam.
+Als Büronetz gelten Privat- und Loopback-Adressen (10.x, 172.16–31.x, 192.168.x, fc00::/7, 127.0.0.1) und alles, was in `config.json` unter `"innenNetze"` steht – als einzelne Adresse, Präfix (`"203.0.113."`) oder CIDR (`"203.0.113.0/24"`), zum Beispiel die feste öffentliche Adresse des Büros. Ausschalten mit `"totpAussen": false`. Steht ein Proxy oder Tunnel vor dem Server, muss er die Absenderadresse im Kopf `X-Forwarded-For` weitergeben und `"trustProxy": true` gesetzt sein, sonst sieht der Server jede Verbindung als innen. Unter `…/benutzer` zeigt die Seite, ob die eigene Verbindung als innen oder außen gilt. Im Änderungsprotokoll (Abschnitt 21) steht bei jeder Anmeldung die Adresse und ob sie von außen kam.
 
 ## 9. Sicherung
 
 - `server/data/docs` enthält alle Daten, als tägliche Kopie in `server/data/backups`.
 - `server/data/files` enthält Fotos, Videos, Belege und Mail-Anhänge.
 - **Zweitkopie:** Mit `"filesBackupDir"` in `config.json` kopiert der Server jede Nacht alle neuen Dateien und die Sicherungen in einen zweiten Ordner. Das kann eine eingebundene Hetzner Storage Box sein, ein NAS oder ein zweites Laufwerk. Am besten zusätzlich die Server-Backups beim Anbieter einschalten (Hetzner: 20 % Aufpreis).
-- `server/data/audit.log` hält fest, wer wann was gespeichert, versendet oder gelöscht hat.
+- `server/data/protokoll/` hält fest, wer wann was gespeichert, versendet oder gelöscht hat (Abschnitt 21).
+
+## 21. Änderungsprotokoll mit Hash-Kette
+
+Jeder Eintrag (wer, wann, was, bei gespeicherten Dokumenten der SHA-256-Hash des Inhalts) trägt seine laufende Nummer, den Hash des vorigen Eintrags und einen eigenen Hash über alles. Wer eine Zeile ändert, löscht, einfügt oder das Ende abschneidet, bricht die Kette. Die Dateien liegen je Monat in `data/protokoll/audit-JJJJ-MM.log`; die Kette läuft über die Monatsgrenzen weiter.
+
+- **Beginn:** Beim ersten Start nach dem Update legt der Server `data/protokoll/basis.json` an (Hash jedes vorhandenen Dokuments) und übernimmt ein altes `data/audit.log` unverändert als `data/protokoll/audit-alt.log`. Der erste Eintrag der Kette enthält die Hashes beider Dateien.
+- **Prüfung:** 10 Sekunden nach dem Start, in jeder nächtlichen Prüfung und vor jeder Meldung an die Zentrale. Geprüft werden die Kette und jede Dokumentdatei in `data/docs`: Passt ihr Inhalt zum letzten Protokolleintrag? Fehlt eine, oder ist eine ohne Eintrag dazugekommen? Bei einem Befund kommt einmal ein Hinweis in den Posteingang, und „Benutzer und Server“ zeigt die Befunde rot. Sonst steht dort zum Beispiel „Änderungsprotokoll: 1.204 Einträge, geprüft … – Kette lückenlos, 3.410 Dokumente unverändert“.
+- **Anker bei der Zentrale:** Eine Kette lässt sich mit Zugriff auf den Server komplett neu berechnen. Deshalb meldet der Server jede Nacht nur Nummer und Hash des letzten Eintrags an die Zentrale, keine Inhalte. Die Zentrale gibt den Stand als Anker zurück (`data/protokoll/anker.json`). Bei der nächsten Prüfung muss der Eintrag an dieser Stelle noch denselben Hash haben. Wird das Protokoll gekürzt, neu berechnet oder die Ankerdatei gelöscht, zeigt die Zentrale beim Kunden eine rote Warnung.
+- **Stromausfall:** Eine halb geschriebene letzte Zeile wird beim Start entfernt und als eigener Eintrag vermerkt.
+- **Eine alte Sicherung einspielen** (Dateien in `data/docs` von Hand ersetzen) zeigt sich ebenfalls als Befund. Das ist gewollt: Es bleibt sichtbar, wann der Datenbestand außerhalb der Software ersetzt wurde. Die Sicherung über die App (⚙ Einstellungen › Datensicherung) läuft dagegen über die Software und wird normal protokolliert.
+- Test: `node tests/protokoll-test.js` (Eingriffe aller Art, Anker, Monatswechsel, abgeschnittene Zeile, 5.000 Einträge).
 
 ## 10. Bankzugänge (Kontoauszüge direkt von der Bank)
 
@@ -273,7 +284,7 @@ In der Software unter Finanzen › Überweisungen bzw. Lastschriften entsteht wi
 - **Echtzeitüberweisung:** Häkchen „Echtzeitüberweisung (sofort)“ beim Erstellen. Das Geld ist in Sekunden beim Empfänger und lässt sich nicht zurückholen.
 - **Lastschriften** brauchen eine Gläubiger-ID (kostenlos bei der Bundesbank) und eine Inkassovereinbarung mit der Bank, die meist nur für Geschäftskonten angeboten wird. Die Mandate pflegt man unter Finanzen › Mandate.
 - **Empfängerüberprüfung:** Bei Überweisungen gleicht die Bank den Namen mit der IBAN ab. Passt er nicht oder nur ungefähr, zeigt die Software das Ergebnis und fragt, ob die Zahlung trotzdem ausgeführt werden soll. Im Zweifel nicht ausführen und beim Empfänger nachfragen.
-- **Sicherheit:** Direkt senden dürfen nur Admins, und jedes Mal mit erneuter Eingabe des eigenen Passworts (und des Codes, wenn Zwei-Faktor eingerichtet ist). Jede Zahlung wird nur einmal übermittelt, auch wenn die Datei neu erzeugt wird. Alles steht im `audit.log`.
+- **Sicherheit:** Direkt senden dürfen nur Admins, und jedes Mal mit erneuter Eingabe des eigenen Passworts (und des Codes, wenn Zwei-Faktor eingerichtet ist). Jede Zahlung wird nur einmal übermittelt, auch wenn die Datei neu erzeugt wird. Alles steht im Änderungsprotokoll (Abschnitt 21).
 - **Bei EBICS ohne VEU** ist die Unterschrift des Servers schon die Freigabe, eine TAN fragt die Bank nicht mehr ab. Wer das nicht möchte, setzt unter `…/bank` das Häkchen „Zahlungen zusätzlich in der VEU der Bank freigeben“ oder lässt bei der Bank nur eine Transportunterschrift einrichten.
 - Für FinTS-Zahlungen muss die Bank die Aufträge über FinTS anbieten. Sonst meldet die Software, welcher Auftrag fehlt, und der Weg über die SEPA-Datei bleibt.
 - **Erste Zahlungen** über einen neuen Zugang mit einem kleinen Betrag ausprobieren.
@@ -417,6 +428,7 @@ Die Fristen der rechtlichen Automatiken (Eichfristen je Zählerart, Sperrfrist n
 ## Technik in Kürze
 
 - `server.js`: HTTP-Server, Anmeldung (Passwörter mit scrypt), Rollen, Datenhaltung als JSON-Dateien, Live-Änderungen per Server-Sent Events, Dateiablage mit Range-Anfragen (Videos lassen sich spulen), SMTP- und Microsoft-Graph-Versand, ICS-Feed, Zeitplan, Portal-Schnittstelle (Meldungen, Zählerstände, Stimmen), Web Push, VPI-Abruf
+- `protokoll.js`: Änderungsprotokoll mit Hash-Kette, Ausgangsstand, Prüfung der Dokumentdateien und Anker der Zentrale
 - `pwa.js`: Manifest, Service Worker und Symbol für die App-Installation; Web Push nach RFC 8291/8292 ohne fremde Pakete
 - `core.js`: Datenspeicher, Kalender-Feed, Portal-Daten und der Kopflos-Betrieb. Für die nächtliche Prüfung führt der Server die App selbst ohne Bildschirm aus. So gelten dieselben Regeln wie im Browser, und die Prüflogik muss nicht doppelt gepflegt werden.
 - Die App erkennt den Server automatisch und speichert dann dort statt im Browser.

@@ -25,6 +25,7 @@ const Zugang = require('./zugang.js');
 const Meldung = require('./meldung.js');
 const Ki = require('./ki.js');
 const Fern = require('./fernwartung.js');
+const Protokoll = require('./protokoll.js');
 
 const VERSION = '1.0';
 const DIR = __dirname;
@@ -66,8 +67,24 @@ function writeAtomic(f, data) { const t = f + '.' + rnd(4) + '.tmp'; fs.writeFil
 const writeJson = (f, v) => writeAtomic(f, JSON.stringify(v, null, 1));
 const LOGBUF = []; // letzte Zeilen für die Ferndiagnose, falls es kein Dienstprotokoll gibt
 function log(msg) { const z = new Date().toISOString() + ' ' + msg; console.log(z); LOGBUF.push(z); if (LOGBUF.length > 400) LOGBUF.shift(); }
-function audit(who, act, detail) {
-  try { fs.appendFileSync(P.audit, JSON.stringify({ t: new Date().toISOString(), who: who || '', act, d: detail || '' }) + '\n'); } catch (e) { /* Protokoll darf den Betrieb nicht stören */ }
+/* Änderungsprotokoll mit Hash-Kette (server/protokoll.js). Bis die Dokumente geladen sind, warten Einträge im Speicher. */
+const PROT = Protokoll.create({ dataDir: DATA, log, altDatei: P.audit });
+let PROT_OFFEN = false; const PROT_VORHER = [];
+function audit(who, act, detail, h) {
+  const e = { who: who || '', act, d: detail || '', h };
+  if (!PROT_OFFEN) { PROT_VORHER.push(e); return; }
+  try { PROT.schreiben(e); } catch (x) { log('Änderungsprotokoll nicht schreibbar: ' + x.message); } // Protokoll darf den Betrieb nicht stören
+}
+/* Prüft Kette und Dokumentdateien; bei einem Bruch einmal je neuem Befund ein Hinweis im Posteingang */
+function protokollPruefen(anlass) {
+  let r; try { r = PROT.pruefen(P.docs); } catch (e) { r = { ok: false, fehler: ['Prüfung abgebrochen: ' + e.message], eintraege: PROT.kopf().n, abweichend: 0 }; }
+  const st = readJson(P.status, {}), sig = r.ok ? '' : sha(r.fehler.join('|')).slice(0, 16);
+  if (!r.ok) {
+    log('Änderungsprotokoll (' + anlass + '): ' + r.fehler.length + ' Befund(e), zuerst: ' + r.fehler[0]);
+    if (st.protokollSig !== sig) inboxAdd([{ id: 'pk' + sig, quelle: 'hinweis', datum: today(), von: '', name: 'Änderungsprotokoll', betr: 'Änderungsprotokoll: Daten außerhalb der Software verändert?', text: 'Die Prüfung der Hash-Kette hat ' + r.fehler.length + ' Befund(e) ergeben:\n- ' + r.fehler.slice(0, 15).join('\n- ') + '\n\nDas kann ein Eingriff in die Dateien auf dem Server sein (Editor, Kopieren, Wiederherstellen einer alten Sicherung) oder ein Fehler. Bitte prüfen, wer Zugriff auf den Datenordner hatte, und den Hersteller informieren. Die Befunde bleiben im Protokoll stehen.' }]);
+  }
+  st.protokoll = { ok: r.ok, zeit: r.zeit, eintraege: r.eintraege, dokumente: r.dokumente, abweichend: r.abweichend, fehler: (r.fehler || []).slice(0, 15), anlass }; st.protokollSig = sig; writeJson(P.status, st);
+  return r;
 }
 
 const SECRET = (() => {
@@ -89,7 +106,7 @@ const store = new Core.Store({
   onWrite(p, b, who) {
     try { if (b == null) { try { fs.unlinkSync(docFile(p)); } catch (e) { /* schon weg */ } } else writeAtomic(docFile(p), JSON.stringify({ p, b })); }
     catch (e) { log('Speichern fehlgeschlagen für ' + p + ': ' + e.message); }
-    if (!/^b\//.test(p)) audit(who, b == null ? 'löschen' : 'speichern', p);
+    audit(who, b == null ? 'löschen' : 'speichern', p, b == null ? '' : Protokoll.inhaltHash(b));
   }
 });
 (function loadDocs() {
@@ -101,6 +118,8 @@ const store = new Core.Store({
   }
   store.load(ent);
   log(ent.length + ' Datensätze geladen.');
+  PROT.oeffnen(ent); PROT_OFFEN = true;
+  PROT_VORHER.splice(0).forEach(e => audit(e.who, e.act, e.d, e.h));
 })();
 /* Ereignis-Nummern gelten nur innerhalb eines Serverlaufs; nach einem Neustart laden die Browser neu */
 const EPOCH = Date.now().toString(36);
@@ -289,7 +308,7 @@ async function ekNew(){try{const r=await api('POST','/api/extkey');$('ekr').inne
 async function ekDel(){try{await api('DELETE','/api/extkey');ek()}catch(e){alert(e.message)}}
 tf();ek();
 ${adm ? `async function load(){const l=await api('GET','/api/users');$('ul').innerHTML='<table><tr><th>Name</th><th>Anmeldename</th><th>Rolle</th><th></th></tr>'+l.map(u=>'<tr><td>'+E(u.name)+(u.totpOn?' 🔐':'')+'</td><td>'+E(u.login)+'</td><td>'+(u.role=='portal'?'Portal (Mieter/Eigentümer)':'<select onchange="upd(\\''+u.id+'\\',{role:this.value})">'+['admin','mitarbeiter','lesen'].map(r=>'<option'+(r==u.role?' selected':'')+'>'+r+'</option>').join('')+'</select>')+'</td><td><button class="s" onclick="reset(\\''+u.id+'\\')">Neues Passwort</button><button class="s" onclick="upd(\\''+u.id+'\\',{disabled:'+(!u.disabled)+'})">'+(u.disabled?'Freigeben':'Sperren')+'</button></td></tr>').join('')+'</table>';
-const s=await api('GET','/api/status');$('st').innerHTML='<p>Version '+E(s.version)+' · '+s.docs+' Datensätze · '+E(s.files)+' Dateien · E-Mail: '+E(s.mail)+'<br>Postfach: '+E(s.inbox)+(s.queue?' · '+s.queue+' Einträge warten':'')+'<br>Letzte nächtliche Prüfung: '+E(s.last?s.last.at+' – '+(s.last.ok?s.last.neu+' neue Fristen, '+s.last.fristenOffen+' offen':'Fehler: '+s.last.fehler):'noch keine')+' · nächste: täglich '+E(s.nightly)+' Uhr<br>Letzte Sicherung: '+E(s.backup||'noch keine')+'</p>'}
+const s=await api('GET','/api/status');$('st').innerHTML='<p>Version '+E(s.version)+' · '+s.docs+' Datensätze · '+E(s.files)+' Dateien · E-Mail: '+E(s.mail)+'<br>Postfach: '+E(s.inbox)+(s.queue?' · '+s.queue+' Einträge warten':'')+'<br>Letzte nächtliche Prüfung: '+E(s.last?s.last.at+' – '+(s.last.ok?s.last.neu+' neue Fristen, '+s.last.fristenOffen+' offen':'Fehler: '+s.last.fehler):'noch keine')+' · nächste: täglich '+E(s.nightly)+' Uhr<br>Letzte Sicherung: '+E(s.backup||'noch keine')+'<br>Änderungsprotokoll: '+(s.protokoll?s.protokoll.eintraege+' Einträge, geprüft '+E(String(s.protokoll.zeit||'').replace('T',' ').slice(0,16))+' – '+(s.protokoll.ok?'Kette lückenlos, '+s.protokoll.dokumente+' Dokumente unverändert':'<b style="color:#b42318">'+s.protokoll.fehler.length+' Befund(e): '+s.protokoll.fehler.slice(0,5).map(E).join(' · ')+'</b>'):'noch nicht geprüft')+'</p>'}
 async function add(){try{const r=await api('POST','/api/users',{name:$('nn').value,login:$('nl').value,role:$('nr').value});$('ar').innerHTML='✓ Startpasswort: <code>'+E(r.pw)+'</code>';load()}catch(e){$('ar').textContent=e.message}}
 async function upd(id,b){try{await api('PATCH','/api/users/'+id,b);load()}catch(e){alert(e.message);load()}}
 async function reset(id){if(!confirm('Neues Passwort erzeugen? Das alte gilt dann nicht mehr.'))return;try{const r=await api('PATCH','/api/users/'+id,{reset:true});alert('Neues Passwort: '+r.pw)}catch(e){alert(e.message)}}
@@ -963,6 +982,7 @@ function zentraleBericht() {
   return {
     sicherung: { letzte: st.backup || '', zweitkopie: !!CFG.filesBackupDir },
     nacht: st.last ? { zeit: st.last.at, ok: !!st.last.ok, dauer: st.last.dauer } : null,
+    protokoll: (() => { const r = protokollPruefen('meldung'); return { ok: r.ok, eintraege: r.eintraege, kopf: r.kopf || '', abweichend: r.abweichend || 0, befunde: (r.fehler || []).length, bei: r.anker && r.anker.h ? { n: r.anker.n, h: r.anker.h } : null }; })(),
     update: upd ? { datum: upd.datum, ergebnis: upd.ergebnis, von: upd.von, nach: upd.nach, meldung: String(upd.meldung || '').slice(0, 200) } : null,
     zugang: z ? { modus: z.modus, zertTage: z.cert ? z.cert.tage : null, tunnel: z.tunnel.st } : null,
     benutzer: { mitarbeiter: aktiv.filter(x => x.role !== 'portal').length, portal: aktiv.filter(x => x.role === 'portal').length },
@@ -1345,6 +1365,7 @@ async function nightlyCheck(trigger) {
     log('Prüfung (' + trigger + '): ' + (r.ok ? r.neu + ' neue Fristen, ' + r.fristenOffen + ' offen' : 'Fehler: ' + r.fehler));
     if (trigger === 'nacht' && r.ok && r.neu > 0) pushStaff({ title: 'Nächtliche Prüfung', body: r.neu + ' neue Fristen oder Vorgänge, ' + r.fristenOffen + ' offen. Tickets › Heute.', url: '/', tag: 'nacht' }).catch(() => {});
     delete r.tasks;
+    const pk = protokollPruefen(trigger); r.protokoll = { ok: pk.ok, eintraege: pk.eintraege, befunde: (pk.fehler || []).length };
     audit('Server', 'prüfung', JSON.stringify(r));
     return r;
   })();
@@ -1850,7 +1871,7 @@ async function handle(req, res) {
   }
   if (p === '/api/status' && M === 'GET') {
     const st = readJson(P.status, {});
-    return json(res, 200, { version: VERSION, docs: store.docs.size, files: filesInfo(), mail: mailName() || 'nicht eingerichtet', nightly: CFG.nightly, last: st.last || null, backup: st.backup || '', inbox: CFG.inbox.type === 'aus' ? 'nicht eingerichtet' : (st.inbox ? (st.inbox.ok ? 'zuletzt ' + st.inbox.at + ' (' + st.inbox.n + ' neu)' : 'Fehler ' + st.inbox.at + ': ' + st.inbox.fehler) : 'noch nicht abgerufen'), queue: INBOX.length });
+    return json(res, 200, { version: VERSION, docs: store.docs.size, files: filesInfo(), mail: mailName() || 'nicht eingerichtet', nightly: CFG.nightly, last: st.last || null, backup: st.backup || '', protokoll: st.protokoll || null, inbox: CFG.inbox.type === 'aus' ? 'nicht eingerichtet' : (st.inbox ? (st.inbox.ok ? 'zuletzt ' + st.inbox.at + ' (' + st.inbox.n + ' neu)' : 'Fehler ' + st.inbox.at + ': ' + st.inbox.fehler) : 'noch nicht abgerufen'), queue: INBOX.length });
   }
   if (!admin) return fail(res, 403, 'permission_denied', 'Nur für Admins.');
   if (p === '/api/pruefen' && M === 'POST') return json(res, 200, await nightlyCheck('manuell'));
@@ -2020,7 +2041,7 @@ async function cli(a) {
   ZUGANG.start();
   /* gemeldet wird die installierte Paketversion (app\version.json aus Release.ps1, dieselbe Zählung wie beim Update), sonst die Programmversion */
   const paketVersion = (() => { try { return String(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'version.json'), 'utf8').replace(/^\uFEFF/, '')).version || ''); } catch (e) { return ''; } })();
-  ZENTRALE = Meldung.create({ dataDir: DATA, vorgabeUrl: CFG.zentrale || '', version: paketVersion || VERSION, log, audit, bericht: zentraleBericht });
+  ZENTRALE = Meldung.create({ dataDir: DATA, vorgabeUrl: CFG.zentrale || '', version: paketVersion || VERSION, log, anker: a => PROT.ankerSetzen(a), audit, bericht: zentraleBericht });
   ZENTRALE.start();
   KI = Ki.create({ dataDir: DATA, log, audit, cfg: kiCfg, zentraleUrl: () => (ZENTRALE && ZENTRALE.status().url) || CFG.zentrale || '',
     lizenzKi: () => { const l = ZENTRALE && ZENTRALE.lizenz(); return l && l.zustand === 'gueltig' && l.daten ? (l.daten.ki || null) : null; },
@@ -2038,6 +2059,7 @@ async function cli(a) {
       reste: aktiv => USERS.filter(x => x.support && !aktiv.includes(x.id)).map(x => x.id).forEach(supportEntfernen) },
     hinweis: x => { inboxAdd([Object.assign({ quelle: 'hinweis', datum: today(), von: '', name: 'Fernwartung' }, x)]); scheduleInbox(1000); } });
   FERN.start();
+  setTimeout(() => { const r = protokollPruefen('start'); log('Änderungsprotokoll geprüft: ' + r.eintraege + ' Einträge, ' + (r.ok ? 'lückenlos' : r.fehler.length + ' Befund(e)') + ' (' + r.dauerMs + ' ms).'); }, 10000).unref();
   server.requestTimeout = 0; // große Videos und Live-Verbindungen
   server.headersTimeout = 60000;
   server.listen(CFG.port, CFG.host, () => {
