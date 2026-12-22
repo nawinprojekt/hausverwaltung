@@ -271,6 +271,20 @@ Honorar- und Provisionsrechnungen der Verwaltung tragen fortlaufende Nummern `RE
 - **Firma › Offene Posten** zeigt alle Ausgangsrechnungen mit Fälligkeit, Stand und Mahnstufe. Wird der Kontoauszug des Geschäftskontos unter Finanzen › Bank ohne gewähltes Objekt eingelesen, ordnet die App Eingänge mit Rechnungsnummer im Verwendungszweck sofort zu (auch ohne Bindestriche geschrieben) und schlägt gleiche Beträge mit passendem Namen vor. Für Provisionsrechnungen gibt es Zahlungserinnerung, Mahnung und letzte Mahnung als E-Mail-Entwurf; überfällige Rechnungen stehen im Cockpit.
 - Die Dateien `nummern.json` und `audit.log` gehören zur Sicherung (Abschnitt 9).
 
+## 24. Transaktionsjournal: zusammengehörige Änderungen ganz oder gar nicht
+
+Ein Vorgang in der App ändert oft mehrere Listen auf einmal: ein Bankimport legt Buchungen an, ordnet Sollstellungen zu und erzeugt Tickets; ein Rechnungslauf schreibt Rechnungen, Nummern und Posteingang. Mit Server gehen alle geänderten Dokumente einer Speicherrunde als **ein Paket** an `POST /api/docs`:
+
+- Der Server prüft zuerst jedes Dokument (Pfad, Größe, Schreibrecht, Leserecht der Liste). Stimmt eines nicht, wird das ganze Paket abgelehnt und nichts geschrieben.
+- Dann legt er das Paket als Datei in `data/journal/` ab, wendet es an (Speicher, Dokumentdateien, Änderungsprotokoll, Live-Strom) und löscht die Datei wieder.
+- Stirbt der Dienst dazwischen (Stromausfall, Absturz), zieht der nächste Start jede liegengebliebene Journaldatei nach. Sie enthält den vollständigen neuen Inhalt jedes Dokuments, deshalb ist das Nachziehen beliebig oft möglich. Der Wiederanlauf steht im Änderungsprotokoll (`wiederanlauf`) und im Dienstprotokoll; eine unlesbare Journaldatei wird als `.unbrauchbar` beiseitegelegt.
+- Jedes Paket trägt eine Kennung des Browsers. Bricht die Verbindung ab, bevor die Antwort ankommt, wiederholt die App das Paket mit derselben Kennung; der Server erkennt es in `data/journal/erledigt.json` (die letzten 500 Pakete) und antwortet mit dem alten Ergebnis, ohne noch einmal zu schreiben.
+- Kontoauszüge: Jede Buchung trägt die Referenz der Bank (`AcctSvcrRef`). Dieselbe Referenz je Konto und Betrag, oder derselbe Inhalt (Datum, Betrag, Name, Verwendungszweck, Ende-zu-Ende-Kennung), wird nie ein zweites Mal eingelesen – auch nicht, wenn derselbe Auszug zweimal ankommt.
+- Ohne Server (nur Browser) ist jede Speicherung ohnehin ein einziger Schreibvorgang.
+- Einzelne Dokumente (`PUT /api/doc`) bleiben für die Plattform-Datenbank und alte Browserstände erhalten.
+
+Geprüft wird das in `tests/leserechte-test.js` (Paket, Ablehnung, Wiederholung, Absturz mit Neustart) und `tests/app-test.js` (Block 24: Paketversand der App, Wiederholung mit derselben Kennung, doppelte Kontoauszugszeilen).
+
 ## 10. Bankzugänge (Kontoauszüge direkt von der Bank)
 
 Unter `…/bank` (nur Admins) holt der Server Kontoauszüge selbst ab, standardmäßig alle 6 Stunden (`"bankEveryHours"` in `config.json`). Neue Buchungen landen als camt-Auszug im Posteingang und werden dort wie hochgeladene Auszüge zugeordnet. Bereits abgerufene Buchungen erkennt der Server und übernimmt sie nicht doppelt. Über denselben Zugang lassen sich auch Überweisungen und Lastschriften einreichen (Abschnitt 11). Das geschieht nie automatisch.
@@ -455,7 +469,7 @@ Die Fristen der rechtlichen Automatiken (Eichfristen je Zählerart, Sperrfrist n
 
 ## Technik in Kürze
 
-- `server.js`: HTTP-Server, Anmeldung (Passwörter mit scrypt), Rollen, Datenhaltung als JSON-Dateien, Live-Änderungen per Server-Sent Events, Dateiablage mit Range-Anfragen (Videos lassen sich spulen), SMTP- und Microsoft-Graph-Versand, ICS-Feed, Zeitplan, Portal-Schnittstelle (Meldungen, Zählerstände, Stimmen), Web Push, VPI-Abruf, fortlaufende Rechnungsnummern (`nummern.json`)
+- `server.js`: HTTP-Server, Anmeldung (Passwörter mit scrypt), Rollen, Datenhaltung als JSON-Dateien mit Transaktionsjournal (`data/journal`, Abschnitt 24), Live-Änderungen per Server-Sent Events, Dateiablage mit Range-Anfragen (Videos lassen sich spulen), SMTP- und Microsoft-Graph-Versand, ICS-Feed, Zeitplan, Portal-Schnittstelle (Meldungen, Zählerstände, Stimmen), Web Push, VPI-Abruf, fortlaufende Rechnungsnummern (`nummern.json`)
 - `protokoll.js`: Änderungsprotokoll mit Hash-Kette, Ausgangsstand, Prüfung der Dokumentdateien und Anker der Zentrale
 - `pwa.js`: Manifest, Service Worker und Symbol für die App-Installation; Web Push nach RFC 8291/8292 ohne fremde Pakete
 - `core.js`: Datenspeicher, Kalender-Feed, Portal-Daten und der Kopflos-Betrieb. Für die nächtliche Prüfung führt der Server die App selbst ohne Bildschirm aus. So gelten dieselben Regeln wie im Browser, und die Prüflogik muss nicht doppelt gepflegt werden.

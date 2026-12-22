@@ -83,6 +83,8 @@ span.w{background:color-mix(in srgb,#e5484d 13%,transparent);color:#e5484d;paddi
    set:async function(b){await api('PUT',q,{b:b});if(K[p.split('/')[0]])apply(p.split('/')[0],p.slice(2),cl(b))},
    delete:async function(){await api('DELETE',q);if(K[p.split('/')[0]])apply(p.split('/')[0],p.slice(2),null)},
    acquire:async function(o){o=o||{};return api('POST','/api/lease',{p:p,holder:o.holder||'',ttlMs:o.ttlMs||3000})}}},
+  /* Mehrere Dokumente als ein Vorgang (Transaktionsjournal des Servers); tx = Kennung, damit eine Wiederholung nach Verbindungsabbruch nicht doppelt schreibt */
+  batch:async function(ops,tx){var r=await api('POST','/api/docs',{ops:ops,tx:tx});ops.forEach(function(o){var col=o.p.split('/')[0];if(K[col])apply(col,o.p.slice(2),o.b==null?null:cl(o.b))});return r},
   collection:function(col){return{onSnapshot:function(cb,ecb){var f={cb:cb},live=true;
    start().then(function(){if(!live)return;var ch=[];K[col].forEach(function(b,id){ch.push(chg('added',id,b))});SUB[col].add(f);cb(snap(ch))}).catch(function(e){if(ecb)ecb(e)});
    return function(){live=false;SUB[col].delete(f)}}}}};
@@ -2022,7 +2024,7 @@ function plPick(k,t,len,proj){const col=ADMK.includes(k)?'c':'d',pre=col+'/'+k+'
  if(max>=0){const p=pre+max,sz=proj[p]!=null?proj[p]:((RD[p]||{}).size||0);if(sz+len<60000)return p}return pre+(max+1)}
 function plSeq(k,id){const s=SEQ[k]=SEQ[k]||{};if(s[id]==null)s[id]=Date.now()*1000+(PL.sq=(PL.sq+1)%1000);return s[id]}
 async function plCall(fn){for(let i=0;;i++){try{return await fn()}catch(e){const c=e&&e.code;if((c=='unavailable'||c=='resource_exhausted')&&i<4){await sleep((c=='unavailable'?700:2500)*(i+1)+Math.random()*500);continue}throw e}}}
-async function plWrite(path,g){const ref=PL.db.doc(path),n=+/~(\d+)$/.exec(path)[1],kt=g.k+'|'+g.t;
+async function plPrep(path,g){const ref=PL.db.doc(path),n=+/~(\d+)$/.exec(path)[1],kt=g.k+'|'+g.t;
  for(const id in g.sets){const re=/"blob~([a-z0-9]+)"/g;let x;while((x=re.exec(g.sets[id]))){const h=x[1];if(!BL.rem.has(h)&&BL.d[h]){await plCall(()=>PL.db.doc('b/'+h).set({d:BL.d[h]}));BL.rem.add(h)}}}
  let a={};
  if(!(PL.init&&!RD[path])){
@@ -2034,8 +2036,12 @@ async function plWrite(path,g){const ref=PL.db.doc(path),n=+/~(\d+)$/.exec(path)
  if(j.length>230000){ /* Dokument zu groß: gerade geschriebene Einträge in ein neues Dokument verlagern */
   for(const id of Object.keys(g.sets).sort((x,y)=>g.sets[y].length-g.sets[x].length)){delete a[id];if((LOC[kt]||{})[id]==path){delete LOC[kt][id];delete BASE[kt][id]}PL.away=PL.away||{};PL.away[kt+'|'+id]=path;j=JSON.stringify(a);if(j.length<=150000)break}}
  const body={k:g.k,t:g.t,n,j,u:PL.uid||'',ts:Date.now()};
- if(Object.keys(a).length)await plCall(()=>ref.set(body));else await plCall(()=>ref.delete());
- const ch=plTake(path,Object.keys(a).length?body:null,true);if(ch){plSortAll();plRender()}}
+ return{path,ref,body:Object.keys(a).length?body:null}}
+async function plWrite(path,g){const w=await plPrep(path,g);if(w.body)await plCall(()=>w.ref.set(w.body));else await plCall(()=>w.ref.delete());plDone([w])}
+function plDone(ws){let ch=0;ws.forEach(w=>{ch+=plTake(w.path,w.body,true)});if(ch){plSortAll();plRender()}}
+/* Paket: alle Dokumente einer Runde in einem Vorgang (ganz oder gar nicht). Dieselbe Kennung bei jeder Wiederholung nach einem
+   Verbindungsabbruch – der Server erkennt daran ein schon angewendetes Paket und schreibt nicht noch einmal. */
+async function plBatch(ws){const tx=PL.tab+'.'+Date.now().toString(36)+'.'+(PL.txn=(PL.txn||0)+1);await plCall(()=>PL.db.batch(ws.map(w=>({p:w.path,b:w.body})),tx));plDone(ws)}
 function plQ(ops){try{localStorage.setItem('hv2q',JSON.stringify(ops.slice(0,3000).map(o=>[o[0],o[1],o[2]])))}catch(e){}}
 function plSv(){if(!PL||PL.mode!='db'||!PL.sync)return;clearTimeout(PL.ft);PL.ft=setTimeout(plFlush,500);plPriv();plChip()}
 async function plFlush(){if(PL.mode!='db'||!PL.sync)return;if(PL.busy){PL.again=1;return}PL.busy=1;PL.again=0;plChip();let fail=null;
@@ -2047,7 +2053,9 @@ async function plFlush(){if(PL.mode!='db'||!PL.sync)return;if(PL.busy){PL.again=
    ops.forEach(o=>{const[k,t,id,j]=o,kt=k+'|'+t;let path=(LOC[kt]||{})[id];if(!path){if(j==null)return;path=plPick(k,t,j.length,proj);if(PL.away&&PL.away[kt+'|'+id]==path)path=path.replace(/~(\d+)$/,(x,n)=>'~'+(+n+1))}
     const g=G[path]=G[path]||{k,t,sets:{},dels:[]};if(j==null)g.dels.push(id);else g.sets[id]=j;proj[path]=(proj[path]!=null?proj[path]:((RD[path]||{}).size||0))+(j?j.length:0)});
    const paths=Object.keys(G);if(!paths.length)break;
-   for(const p of paths.slice(0,12)){await plWrite(p,G[p]);PL.open=Math.max(0,PL.open-Object.keys(G[p].sets).length-G[p].dels.length);plChip()}}
+   const cnt=p=>Object.keys(G[p].sets).length+G[p].dels.length;
+   if(typeof PL.db.batch=='function'){const ws=[];for(const p of paths.slice(0,30))ws.push(await plPrep(p,G[p]));await plBatch(ws);ws.forEach(w=>{PL.open=Math.max(0,PL.open-cnt(w.path))});plChip()}
+   else for(const p of paths.slice(0,12)){await plWrite(p,G[p]);PL.open=Math.max(0,PL.open-cnt(p));plChip()}}
   PL.err='';PL.init=0;PL.bo=0}
  catch(e){fail=e;const c=(e&&e.code)||'';PL.err=c||String(e&&e.message||e);
   if(c=='invalid_argument'&&PL.canW!==true&&!PL.adm){PL.sync=false;PL.canW=false;plToast('Nur Lesen: Dir fehlt das Schreibrecht (Freigabe als Mitwirkender nötig).')}
@@ -2551,7 +2559,7 @@ camt=function(t){const d=new DOMParser().parseFromString(t,'application/xml');if
  const g=(el,n)=>{if(!el)return'';const x=el.getElementsByTagName(n)[0];return x?x.textContent.trim():''},out=[],sts=[...d.getElementsByTagName('Stmt'),...d.getElementsByTagName('Rpt'),...d.getElementsByTagName('Ntfctn')];
  (sts.length?sts:[d.documentElement]).forEach(st=>{const kto=ibN(g(st.getElementsByTagName('Acct')[0],'IBAN'));
   [...st.getElementsByTagName('Ntry')].forEach(e=>{const cr=g(e,'CdtDbtInd')=='CRDT',bd=e.getElementsByTagName('BookgDt')[0]||e.getElementsByTagName('ValDt')[0],datum=(g(bd,'Dt')||g(bd,'DtTm')).slice(0,10),tot=fnum(g(e,'Amt')),txs=[...e.getElementsByTagName('TxDtls')];
-   const one=(x,amt)=>{const p=x.getElementsByTagName(cr?'Dbtr':'Cdtr')[0],pa=x.getElementsByTagName(cr?'DbtrAcct':'CdtrAcct')[0],e2=g(x,'EndToEndId');out.push({datum,betrag:(cr?1:-1)*amt,name:g(p,'Nm'),vz:[...x.getElementsByTagName('Ustrd')].map(u=>u.textContent.trim()).join(' ')||g(e,'AddtlNtryInf'),iban:ibN(g(pa,'IBAN')),e2e:e2&&e2!='NOTPROVIDED'?e2:'',mref:g(x,'MndtId'),kto})};
+   const one=(x,amt)=>{const p=x.getElementsByTagName(cr?'Dbtr':'Cdtr')[0],pa=x.getElementsByTagName(cr?'DbtrAcct':'CdtrAcct')[0],e2=g(x,'EndToEndId');out.push({datum,betrag:(cr?1:-1)*amt,name:g(p,'Nm'),vz:[...x.getElementsByTagName('Ustrd')].map(u=>u.textContent.trim()).join(' ')||g(e,'AddtlNtryInf'),iban:ibN(g(pa,'IBAN')),e2e:e2&&e2!='NOTPROVIDED'?e2:'',mref:g(x,'MndtId'),ref:g(x,'AcctSvcrRef')||g(e,'AcctSvcrRef')||'',kto})};
    const amts=txs.map(x=>{const a=[...x.children].find(c=>c.tagName=='Amt');return a?fnum(a.textContent):fnum(g(x.getElementsByTagName('TxAmt')[0],'Amt'))});
    if(txs.length>1&&amts.every(a=>a>0)&&Math.abs(amts.reduce((a,b)=>a+b,0)-tot)<.01)txs.forEach((x,i)=>one(x,amts[i]));else one(txs[0]||e,tot)})});
  return out.filter(b=>b.datum&&b.betrag)};
@@ -7782,8 +7790,8 @@ function auNach(id){var x=auNachL().find(function(y){return y.a.id==id});if(!x)r
 
 /* ---------- 16. Posteingang: E-Mails und Portal-Meldungen (vom eigenen Server zugestellt) ---------- */
 function peZu(von){von=String(von||'').toLowerCase().trim();if(!von)return{};var z=L('zugaenge').find(function(x){return x.mail&&x.mail.toLowerCase().trim()==von});if(z)return{z:z};var h=L('handwerker').find(function(x){return x.mail&&x.mail.toLowerCase().trim()==von});return h?{h:h}:{}}
-function bankAdd(rows){var key=function(r){return [r.datum,r.betrag,r.name,r.vz,r.e2e||''].join('|')},have=new Set(L('bank').map(key)),oI={},n=0;L('objekte').forEach(function(o){if(o.iban){var k=ibN(o.iban);oI[k]=oI[k]?'*':o.name}});
- rows.forEach(function(r){var k=key(r);if(have.has(k))return;have.add(k);var ob0=r.kto&&oI[r.kto]&&oI[r.kto]!='*'?oI[r.kto]:'';L('bank').push({id:uid(),obj:ob0,datum:r.datum,betrag:r.betrag,name:r.name,vz:r.vz,iban:r.iban||'',e2e:r.e2e||'',kto:r.kto||''});n++});var m=xmatch();return{n:n,sure:m.sure,vor:m.vor}}
+function bankAdd(rows){var key=function(r){return [r.datum,r.betrag,r.name,r.vz,r.e2e||''].join('|')},rkey=function(r){return r.ref?[r.kto||'',r.ref,r.betrag].join('|'):''},have=new Set(L('bank').map(key)),haveR=new Set(L('bank').map(rkey).filter(Boolean)),oI={},n=0;L('objekte').forEach(function(o){if(o.iban){var k=ibN(o.iban);oI[k]=oI[k]?'*':o.name}});
+ rows.forEach(function(r){var k=key(r),rk=rkey(r);if(have.has(k)||(rk&&haveR.has(rk)))return;have.add(k);if(rk)haveR.add(rk);var ob0=r.kto&&oI[r.kto]&&oI[r.kto]!='*'?oI[r.kto]:'';L('bank').push({id:uid(),obj:ob0,datum:r.datum,betrag:r.betrag,name:r.name,vz:r.vz,iban:r.iban||'',e2e:r.e2e||'',ref:r.ref||'',kto:r.kto||''});n++});var m=xmatch();return{n:n,sure:m.sure,vor:m.vor}}
 /* items: [{id, quelle:'mail'|'portal'|'system', datum, von, name, betr, text, zid, ort, att:[{n,typ,url,text}]}] – Rückgabe: verarbeitete ids */
 function eingang(items){var done=[],t=td();(items||[]).forEach(function(it){try{
  if(it.quelle=='system'){if(it.typ=='portalAktiv'){var zz=L('zugaenge').find(function(x){return x.id==it.zid});if(zz){zz.st='aktiv';zz.akt=t}}done.push(it.id);return}

@@ -51,9 +51,9 @@ const P = {
   users: path.join(DATA, 'users.json'), sessions: path.join(DATA, 'sessions.json'), events: path.join(DATA, 'events.json'), nummern: path.join(DATA, 'nummern.json'),
   secret: path.join(DATA, 'secret.json'), status: path.join(DATA, 'status.json'), audit: path.join(DATA, 'audit.log'),
   eingang: path.join(DATA, 'eingang.json'), bank: CFG.bankDir ? path.resolve(DIR, CFG.bankDir) : path.join(DATA, 'kontoauszuege'),
-  push: path.join(DATA, 'push.json')
+  push: path.join(DATA, 'push.json'), journal: path.join(DATA, 'journal')
 };
-for (const d of [DATA, P.docs, P.files, P.backups, P.bank, path.join(P.bank, 'erledigt')]) fs.mkdirSync(d, { recursive: true });
+for (const d of [DATA, P.docs, P.files, P.backups, P.bank, path.join(P.bank, 'erledigt'), P.journal]) fs.mkdirSync(d, { recursive: true });
 
 /* ---------------- Hilfen ---------------- */
 const now = () => new Date();
@@ -123,6 +123,43 @@ const store = new Core.Store({
 })();
 /* Ereignis-Nummern gelten nur innerhalb eines Serverlaufs; nach einem Neustart laden die Browser neu */
 const EPOCH = Date.now().toString(36);
+
+/* ---------------- Transaktionsjournal: mehrere Dokumente als ein Vorgang ----------------
+   Zusammengehörige Änderungen der App (Buchung, Bankimport, Zahlungslauf, Rechnungslauf) kommen mit POST /api/docs als ein Paket.
+   Das Paket wird zuerst als Datei in data/journal abgelegt, dann angewendet, dann gelöscht. Stirbt der Dienst dazwischen, zieht
+   der nächste Start die Datei nach – sie enthält den vollständigen neuen Inhalt jedes Dokuments, das Nachziehen ist deshalb
+   beliebig oft möglich. Jedes Paket trägt eine Kennung der App: kommt dasselbe Paket nach einem Verbindungsabbruch noch einmal,
+   antwortet der Server mit dem alten Ergebnis, ohne erneut zu schreiben. */
+const TXF = path.join(P.journal, 'erledigt.json');
+const TX = readJson(TXF, null) || {}; if (!Array.isArray(TX.liste)) TX.liste = [];
+const txErledigt = id => TX.liste.find(x => x.tx === id);
+function txMerken(id, ergebnis) { TX.liste.push({ tx: id, at: new Date().toISOString(), ergebnis }); if (TX.liste.length > 500) TX.liste.splice(0, TX.liste.length - 500); writeJson(TXF, TX); }
+function journalAnwenden(e) { let seq = store.seq; for (const op of e.ops) seq = op.b == null ? store.del(op.p, e.who) : store.set(op.p, op.b, e.who); return seq; }
+function journalPaket(e) {
+  const jf = path.join(P.journal, 'tx-' + Date.now() + '-' + rnd(4) + '.json');
+  writeAtomic(jf, JSON.stringify({ tx: e.tx || '', who: e.who || '', at: new Date().toISOString(), ops: e.ops }));
+  const erg = { seq: EPOCH + ':' + journalAnwenden(e), n: e.ops.length };
+  if (e.tx) txMerken(e.tx, erg);
+  try { fs.unlinkSync(jf); } catch (x) { log('Journaldatei nicht löschbar: ' + x.message); }
+  return erg;
+}
+function journalWiederanlauf() {
+  let n = 0;
+  for (const f of fs.readdirSync(P.journal).sort()) {
+    if (!/^tx-.*\.json$/.test(f)) continue;
+    const fp = path.join(P.journal, f), e = readJson(fp, null);
+    if (e && Array.isArray(e.ops) && e.ops.length && e.ops.every(op => op && Core.validPath(op.p) && (op.b == null || typeof op.b === 'object'))) {
+      const erg = { seq: EPOCH + ':' + journalAnwenden(e), n: e.ops.length, nachgezogen: true };
+      if (e.tx && !txErledigt(e.tx)) txMerken(e.tx, erg);
+      audit(e.who || '', 'wiederanlauf', (e.tx || f) + ' (' + e.ops.length + ' Dokumente)', sha(JSON.stringify(e.ops)));
+      log('Wiederanlauf: Vorgang ' + (e.tx || f) + ' mit ' + e.ops.length + ' Dokument(en) nachgezogen.');
+      try { fs.unlinkSync(fp); } catch (x) { /* beim nächsten Start noch einmal – unschädlich, der Inhalt ist derselbe */ }
+      n++;
+    } else { log('Journal: ' + f + ' ist unbrauchbar und wird beiseitegelegt.'); try { fs.renameSync(fp, fp + '.unbrauchbar'); } catch (x) { /* bleibt liegen */ } }
+  }
+  return n;
+}
+journalWiederanlauf();
 
 /* ---------------- Benutzer und Sitzungen ---------------- */
 const ROLES = ['admin', 'mitarbeiter', 'lesen'];
@@ -1862,6 +1899,21 @@ async function handle(req, res) {
       return json(res, 200, { seq: EPOCH + ':' + store.set(dp, j.b, u.name) });
     }
     if (M === 'DELETE') return json(res, 200, { seq: EPOCH + ':' + store.del(dp, u.name) });
+  }
+  /* Mehrere Dokumente als ein Vorgang – ganz oder gar nicht (Transaktionsjournal, LIESMICH Abschnitt 24) */
+  if (p === '/api/docs' && M === 'POST') {
+    const j = await bodyJson(req, 32 * 1048576);
+    const ops = Array.isArray(j.ops) ? j.ops : null, tx = typeof j.tx === 'string' && /^[A-Za-z0-9_.:-]{1,80}$/.test(j.tx) ? j.tx : '';
+    if (!ops || !ops.length || ops.length > 200) return fail(res, 400, 'invalid_argument', 'Paket fehlt oder hat zu viele Dokumente');
+    for (const op of ops) {
+      if (!op || !Core.validPath(op.p)) return fail(res, 400, 'invalid_argument', 'Ungültiger Pfad');
+      if (op.b != null && (typeof op.b !== 'object' || JSON.stringify(op.b).length > (/^b\//.test(op.p) ? 24 : 4) * 1048576)) return fail(res, 400, 'invalid_argument', 'Inhalt fehlt oder ist zu groß: ' + op.p);
+      if (!canWrite(u, op.p)) return fail(res, 403, 'permission_denied', 'Keine Schreibberechtigung: ' + op.p);
+    }
+    const alt = tx ? txErledigt(tx) : null;
+    if (alt) return json(res, 200, Object.assign({ wiederholt: true }, alt.ergebnis));
+    MIET.at = 0;
+    return json(res, 200, journalPaket({ tx, who: u.name, ops: ops.map(op => ({ p: op.p, b: op.b == null ? null : op.b })) }));
   }
   if (p === '/api/lease' && M === 'POST') {
     const j = await bodyJson(req, 4096);

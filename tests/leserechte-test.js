@@ -124,5 +124,53 @@ function strom(cookie) {
   for (let i = 0; i < 60; i++) { await warte(150); try { const x = await req('GET', '/login'); if (x.st === 200) break; } catch (e) { /* startet noch */ } }
   r = await nr(await login('chef', pwC), { reihe: 'RE', jahr: '2026', min: 0 });
   ok(r.st === 200 && r.j.text === 'RE-2026-0014', 'Der Zähler überlebt den Neustart', r.j);
+
+  /* Transaktionsjournal: ein Paket schreibt mehrere Dokumente ganz oder gar nicht, dieselbe Kennung schreibt nicht doppelt,
+     nach einem Absturz zwischen Journal und Anwenden zieht der nächste Start das Paket nach */
+  const C4 = await login('chef', pwC), Mo4 = await login('mona', pwM), La4 = await login('lars', pwL);
+  const paket = (c, tx, ops) => req('POST', '/api/docs', { ops, tx }, c);
+  const drei = [{ p: 'd/bank.a~0', b: dok('bank', [{ id: 'b1', betrag: 100 }]) }, { p: 'd/soll.a~0', b: dok('soll', [{ id: 's1', betrag: 100 }]) }, { p: 'd/tickets.a~0', b: dok('tickets', [{ id: 't1', titel: 'Zahlung' }]) }];
+  r = await paket(C4, 'tx-eins', drei);
+  ok(r.st === 200 && r.j.n === 3 && /^[a-z0-9]+:\d+$/.test(r.j.seq), 'Paket mit drei Dokumenten angenommen', r.j);
+  const seq1 = r.j.seq;
+  let d4 = await liste(C4);
+  ok(['bank.a~0', 'soll.a~0', 'tickets.a~0'].every(x => d4.ids.includes(x)), 'Alle drei Dokumente sind da', d4.ids);
+  r = await paket(C4, 'tx-eins', drei);
+  ok(r.st === 200 && r.j.wiederholt === true && r.j.seq === seq1, 'Dasselbe Paket noch einmal (Wiederholung nach Verbindungsabbruch): altes Ergebnis, nichts neu geschrieben', r.j);
+  r = await req('GET', '/api/col?c=d', undefined, C4);
+  ok(r.j.seq === seq1, 'Der Änderungszähler ist nach der Wiederholung unverändert', [r.j.seq, seq1]);
+  r = await paket(C4, 'tx-zwei', [{ p: 'd/bank.a~0', b: dok('bank', [{ id: 'b1', betrag: 999 }]) }, { p: 'd/kaputt..x', b: {} }]);
+  ok(r.st === 400, 'Paket mit einem ungültigen Pfad wird abgelehnt', r.st);
+  r = await req('GET', '/api/doc?p=' + encodeURIComponent('d/bank.a~0'), undefined, C4);
+  ok(r.st === 200 && JSON.parse(r.j.b.j).b1[1].betrag === 100, 'Davon ist nichts geschrieben: der alte Stand bleibt', r.j);
+  r = await paket(Mo4, 'tx-drei', [{ p: 'd/notiz.a~0', b: dok('notiz', [{ id: 'n1', text: 'x' }]) }, { p: 'c/ma.a~0', b: dok('ma', []) }]);
+  ok(r.st === 403, 'Paket mit einem Dokument ohne Schreibrecht (Mitarbeiterin schreibt in den Admin-Bereich) wird ganz abgelehnt', r.st);
+  d4 = await liste(C4);
+  ok(!d4.ids.includes('notiz.a~0'), 'Auch das erlaubte Dokument des abgelehnten Pakets fehlt');
+  r = await paket(La4, 'tx-vier', [{ p: 'd/notiz.a~0', b: dok('notiz', [{ id: 'n1', text: 'x' }]) }]);
+  ok(r.st === 403, 'Rolle „lesen“ darf kein Paket schreiben', r.st);
+  await req('PUT', '/api/doc?p=' + encodeURIComponent('c/ma.a~0'), { b: maDoc({ Tickets: true, Objekte: true }) }, C4); /* Mona wieder ohne Vermarktung */
+  await warte(300);
+  r = await paket(Mo4, 'tx-fuenf', [{ p: 'd/selbst.a~0', b: dok('selbst', [{ id: 's9' }]) }, { p: 'd/notiz.a~0', b: dok('notiz', [{ id: 'n1' }]) }]);
+  ok(r.st === 403 && !(await liste(C4)).ids.includes('notiz.a~0'), 'Paket mit einer Liste ohne Leserecht wird ganz abgelehnt', r.st);
+  const jdir = path.join(ROOT, 'data', 'journal');
+  ok(fs.readdirSync(jdir).filter(f => /^tx-/.test(f)).length === 0, 'Nach dem Anwenden ist der Journalordner leer');
+  /* Absturz: das Journal liegt, angewendet wurde nichts */
+  fs.writeFileSync(path.join(jdir, 'tx-0-absturz.json'), JSON.stringify({ tx: 'tx-absturz', who: 'Chef', at: new Date().toISOString(), ops: [{ p: 'd/bank.a~0', b: dok('bank', [{ id: 'b1', betrag: 100 }, { id: 'b2', betrag: 50 }]) }, { p: 'd/soll.a~0', b: null }, { p: 'd/neu.a~0', b: dok('neu', [{ id: 'x1' }]) }] }));
+  fs.writeFileSync(path.join(jdir, 'tx-1-kaputt.json'), '{ kein json');
+  SRV.kill(); await warte(500);
+  SRV = cp.spawn(process.execPath, [SJS], { env, stdio: 'ignore' });
+  for (let i = 0; i < 60; i++) { await warte(150); try { const x = await req('GET', '/login'); if (x.st === 200) break; } catch (e) { /* startet noch */ } }
+  const C5 = await login('chef', pwC);
+  r = await req('GET', '/api/doc?p=' + encodeURIComponent('d/bank.a~0'), undefined, C5);
+  ok(r.st === 200 && !!JSON.parse(r.j.b.j).b2, 'Nach dem Neustart ist das Paket aus dem Journal nachgezogen: geändertes Dokument', r.j);
+  d4 = await liste(C5);
+  ok(!d4.ids.includes('soll.a~0') && d4.ids.includes('neu.a~0'), 'Nachgezogen: gelöschtes Dokument fehlt, neues Dokument ist da', d4.ids);
+  const rest = fs.readdirSync(jdir);
+  ok(!rest.some(f => /^tx-.*\.json$/.test(f)) && rest.includes('tx-1-kaputt.json.unbrauchbar'), 'Journalordner danach leer, die unbrauchbare Datei liegt beiseite', rest);
+  r = await paket(C5, 'tx-absturz', [{ p: 'd/bank.a~0', b: dok('bank', [{ id: 'b1', betrag: 1 }]) }]);
+  ok(r.st === 200 && r.j.wiederholt === true && r.j.nachgezogen === true, 'Die Kennung des nachgezogenen Pakets gilt als erledigt', r.j);
+  const pdir = path.join(ROOT, 'data', 'protokoll'), audits = fs.readdirSync(pdir).filter(f => /^audit-.*\.log$/.test(f)).map(f => fs.readFileSync(path.join(pdir, f), 'utf8')).join('\n');
+  ok(/wiederanlauf/.test(audits), 'Der Wiederanlauf steht im Änderungsprotokoll');
   done();
 })().catch(e => { OUT.push('ABBRUCH ' + e.stack); fail++; done(); });

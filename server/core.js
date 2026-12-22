@@ -178,6 +178,13 @@
         delete: async () => { store.del(p, who); },
         acquire: async o => store.acquire(p, (o && o.holder) || holder, o && o.ttlMs)
       }),
+      /* Mehrere Dokumente als ein Vorgang, wie POST /api/docs des Servers – hier direkt auf den Store */
+      batch: async (ops, tx) => {
+        for (const op of ops) if (!op || !validPath(op.p)) throw Object.assign(new Error('Ungültiger Pfad'), { code: 'invalid_argument' });
+        let seq = store.seq;
+        for (const op of ops) seq = op.b == null ? store.del(op.p, who) : store.set(op.p, clone(op.b), who);
+        return { seq, n: ops.length, tx };
+      },
       collection: col => ({
         onSnapshot: (cb, ecb) => {
           let live = true;

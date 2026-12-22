@@ -882,6 +882,29 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ok(!/\\''\+esc\(|'\$\{esc\(/.test(html), 'Keine maskierten Werte mehr in \'…\' innerhalb von Klick-Befehlen');
     ok(ev('(()=>{window.HV_VERBORGEN=["selbst"];const vor=D.selbst;D.selbst=[{id:"zz1",name:"Bewerber"}];const o=plDiff();const r=!o.some(x=>x[0]=="selbst")&&D.selbst.length===0;window.HV_VERBORGEN=null;D.selbst=vor;return r})()') === true, 'Servermodus: Liste ohne Leserecht wird weder hochgeladen noch gelöscht');
   }
+  /* ---- 24. Transaktionsjournal: alle geänderten Dokumente einer Runde als ein Paket, nach einem Verbindungsabbruch dieselbe Kennung; Kontoauszug nie doppelt ---- */
+  {
+    const r0 = ev('(()=>{const n0=L("bank").length,z={datum:"2026-02-03",betrag:12.34,name:"Testüberweisung Journal",vz:"Paket",kto:""};const r1=bankAdd([Object.assign({ref:"BANK-REF-1"},z)]),r2=bankAdd([Object.assign({},z,{ref:"BANK-REF-1",name:"Testueberweisung  Journal",vz:"PAKET Danke"})]),r3=bankAdd([z]),r4=bankAdd([Object.assign({},z,{ref:"BANK-REF-1",betrag:12.35})]);const n=L("bank").length-n0;D.bank=D.bank.filter(b=>!/BANK-REF-1/.test(b.ref||"")&&b.name!="Testüberweisung Journal");return [r1.n,r2.n,r3.n,r4.n,n]})()');
+    ok(r0.join() === '1,0,0,1,2', 'Kontoauszug: dieselbe Bankreferenz oder derselbe Inhalt wird nicht zweimal eingelesen, ein anderer Betrag zur selben Sammelreferenz schon', r0);
+    const st = new Core.Store(), ADMK = ev('ADMK');
+    const dok = (k, t, items) => { const a = {}; let i = 0; for (const id in items) a[id] = [++i, items[id]]; return { k, t, j: JSON.stringify(a) }; };
+    const D2 = Object.assign(JSON.parse(JSON.stringify(D)), { sys: { id: 'journaltest', init: '2026-01-01' } });
+    for (const k of Object.keys(D2)) { const v = D2[k], col = ADMK.includes(k) ? 'c/' : 'd/';
+      if (Array.isArray(v) && v.length && v.every(x => x && x.id != null)) { const m = {}; v.forEach(x => { m[String(x.id)] = x; }); st.set(col + k + '.a~0', dok(k, 'a', m), 'Test'); }
+      else if (v && typeof v === 'object' && !Array.isArray(v)) st.set(col + k + '.m~0', dok(k, 'm', v), 'Test');
+      else st.set(col + k + '.v~0', dok(k, 'v', { _: v }), 'Test'); }
+    const db = Core.localDb(st, 'test', 'Test'), calls = [], orig = db.batch;
+    db.batch = async (ops, tx) => { calls.push({ p: ops.map(o => o.p).sort(), tx }); if (calls.length === 1) throw Object.assign(new Error('Verbindung weg'), { code: 'unavailable' }); return orig(ops, tx); };
+    const claude = { use: async n => n === 'db' ? db : n === 'user' ? { me: async () => ({ id: 'u1', name: 'Admin', isOwner: true, canEdit: true }), can: async () => true, profiles: async () => ({}) } : null };
+    const aufgabe = '(()=>{bankAdd([{datum:"2026-02-03",betrag:12.34,name:"Testüberweisung Journal",vz:"Paket",kto:"",ref:"BANK-REF-2"}]);L("notizen").push({id:"jn1",text:"Journal"});cfgSet("journalTest",1);return L("bank").length})()';
+    const hr = await Core.runHeadless({ html, store: st, hostGlobals: { claude }, fristen: false, mcp: async () => ({}), timeoutMs: 30000,
+      evalFn: (c, s) => vm.runInContext(c, vm.createContext(s, { name: 'Hausverwaltung (Journal-Test)' }), { filename: 'index.html' }), tasks: [{ fn: 'eval', arg: aufgabe }] });
+    ok(hr.ok && hr.nichtUebertragen === 0 && !hr.fehler, 'Lauf mit Datenbank: alles übertragen, kein Fehler', hr);
+    ok(calls.length === 2 && calls[0].tx === calls[1].tx && /^t[a-z0-9]+\.[a-z0-9]+\.\d+$/.test(calls[1].tx), 'Nach dem Verbindungsabbruch wiederholt die App das Paket mit derselben Kennung', calls.map(c => c.tx));
+    ok(calls.length === 2 && ['d/bank.a~0', 'd/notizen.a~0', 'c/cfg.m~0'].every(p => calls[1].p.includes(p)), 'Alle geänderten Dokumente einer Runde stehen in einem Paket', calls[1] && calls[1].p);
+    const bd = st.get('d/bank.a~0'), cd = st.get('c/cfg.m~0'), nd = st.get('d/notizen.a~0');
+    ok(bd && /BANK-REF-2/.test(bd.j) && cd && /journalTest/.test(cd.j) && nd && /jn1/.test(nd.j), 'Das Paket ist vollständig im Speicher angekommen');
+  }
   ok(errors.length === 0, 'Keine Fehler in der Konsole', errors.slice(0, 5));
   timers.forEach(h => clearTimeout(h));
   done();
