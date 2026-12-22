@@ -6,6 +6,7 @@
    Passwort neu:     node server.js passwort-neu <login>
    Benutzerliste:    node server.js benutzer-liste
    Prüfung einmal:   node server.js pruefen
+   Datenexport:      node server.js export [Zielordner oder Datei.zip]   (LIESMICH Abschnitt 27)
    Siehe LIESMICH.md. */
 
 const http = require('http');
@@ -27,6 +28,7 @@ const Ki = require('./ki.js');
 const Fern = require('./fernwartung.js');
 const Protokoll = require('./protokoll.js');
 const Mime = require('./mime.js');
+const Export = require('./export.js');
 
 const VERSION = '1.0';
 const DIR = __dirname;
@@ -71,8 +73,10 @@ function log(msg) { const z = new Date().toISOString() + ' ' + msg; console.log(
 /* Änderungsprotokoll mit Hash-Kette (server/protokoll.js). Bis die Dokumente geladen sind, warten Einträge im Speicher. */
 const PROT = Protokoll.create({ dataDir: DATA, log, altDatei: P.audit });
 let PROT_OFFEN = false; const PROT_VORHER = [];
+let AUDIT_UMLEITEN = false; // Befehlszeile bei laufendem Server: nur er darf in die Kette schreiben
 function audit(who, act, detail, h) {
   const e = { who: who || '', act, d: detail || '', h };
+  if (AUDIT_UMLEITEN) { console.log('(nicht im Änderungsprotokoll, der Server läuft) ' + act + (detail ? ': ' + String(detail).slice(0, 200) : '')); return; }
   if (!PROT_OFFEN) { PROT_VORHER.push(e); return; }
   try { PROT.schreiben(e); } catch (x) { log('Änderungsprotokoll nicht schreibbar: ' + x.message); } // Protokoll darf den Betrieb nicht stören
 }
@@ -330,6 +334,7 @@ ${adm ? `<h3 style="margin-top:28px">Benutzer</h3><div id="ul">…</div>
 <button onclick="add()">Anlegen</button> <span id="ar"></span><p class="mu">Das Startpasswort wird einmal angezeigt. Gib es persönlich weiter; die Person ändert es danach hier selbst.<br>In der Software ordnet der Admin neue Personen anschließend unter Einstellungen › Mitarbeiter und Zugänge zu.</p>
 <h3 style="margin-top:28px">Zugang von außen</h3><p>Für Mitarbeiter unterwegs und das Portal der Mieter und Eigentümer: Adresse mit Zertifikat, per Portfreigabe oder Tunnel über die Zentrale. <a href="/zugang">Zugang von außen einrichten</a></p><h3 style="margin-top:28px">Zentrale und Lizenz</h3><p>Nächtliche Technik-Meldung an den Hersteller (ohne Kundendaten), Lizenz und gebuchte Stufen: <a href="/zentrale">Zentrale und Lizenz</a></p><h3 style="margin-top:28px">Fernwartung</h3><p>Diagnose, Wartungsbefehle und Support-Sitzung des Herstellers, Fälle mit Ursache: <a href="/fernwartung">Fernwartung</a></p><h3 style="margin-top:28px">KI</h3><p>Tag- und Nachtmodell auf diesem Server, nach Hardware gewählt, oder Cloud-Anbindung: <a href="/ki">KI einrichten</a></p><h3 style="margin-top:28px">Bankzugänge</h3><p>Kontoumsätze automatisch per EBICS, FinTS oder finAPI abholen: <a href="/bank">Bankzugänge verwalten</a></p><h3 style="margin-top:28px">Immobilienportale</h3><p>Inserate mit einem Klick auf ImmoScout24, Immowelt und Kleinanzeigen veröffentlichen: <a href="/portale">Portalzugänge verwalten</a></p>
 <h3 style="margin-top:28px">Server</h3><div id="st">…</div><button onclick="run()">Fristen jetzt prüfen</button> <span id="rr"></span>
+<h3 style="margin-top:28px">Datenexport</h3><p><a href="/api/export">⬇ Vollständiger Datenexport (ZIP)</a> – alle Listen als CSV und JSON, Schreiben und Protokolle als Text, alle Dateien unter ihrem Namen, Inhaltsverzeichnis mit Prüfsummen. Für Prüfer oder einen Nachfolger; jeder Export steht im Änderungsprotokoll. Auf dem Server auch als Befehl: <code>node server.js export [Ordner]</code>.</p>
 <h3 style="margin-top:28px">Kalender abonnieren</h3><p>Diese Adresse in Outlook, Apple Kalender, Google Kalender oder Thunderbird als <b>Internetkalender abonnieren</b>. Sie enthält alle offenen Fristen, Termine und Eigentümerversammlungen und aktualisiert sich selbst.</p>
 <p><code id="ics">${esc((base || '') + '/kalender/' + CAL_TOKEN + '.ics')}</code></p><p class="mu">Wer diese Adresse kennt, sieht die Termine. Nicht weitergeben.</p>` : ''}
 <script>
@@ -1955,6 +1960,19 @@ async function handle(req, res) {
   }
   if (!admin) return fail(res, 403, 'permission_denied', 'Nur für Admins.');
   if (p === '/api/pruefen' && M === 'POST') return json(res, 200, await nightlyCheck('manuell'));
+  /* Vollständiger Datenexport als ZIP (Exit-Garantie, LIESMICH Abschnitt 27): Ordnerstruktur mit CSV, JSON, Texten, Dateien und Inhaltsverzeichnis */
+  if (p === '/api/export' && M === 'GET') {
+    if (EXPORT_LAEUFT) return fail(res, 429, 'busy', 'Ein Export läuft gerade. Bitte kurz warten.');
+    EXPORT_LAEUFT = true;
+    const oben = 'Export-' + Export.stempel(), name = Export.sicher(CFG.name || 'Hausverwaltung', 60).replace(/\s+/g, '-') + '-' + oben + '.zip';
+    res.writeHead(200, Object.assign({ 'Content-Type': 'application/zip', 'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(name), 'Cache-Control': 'no-store' }, SEC_HEADERS));
+    try {
+      const r = await Export.exportieren(exportOptionen(u.name, { strom: res, oben }));
+      audit(u.name, 'export', 'Datenexport als ZIP: ' + r.listen + ' Listen, ' + r.datensaetze + ' Datensätze, ' + r.dokumente + ' Dateien, ' + r.dateien + ' Dateien im Archiv (' + (r.zipBytes / 1048576).toFixed(1) + ' MB)');
+    } catch (e) { log('Export abgebrochen: ' + e.message); audit(u.name, 'export abgebrochen', e.message); try { res.destroy(); } catch (x) { /* schon zu */ } }
+    finally { EXPORT_LAEUFT = false; }
+    return;
+  }
   /* Bankzugänge */
   /* Immobilienportale: Zugänge (nur Admin) und Veröffentlichen (alle, die schreiben dürfen) */
   if (p === '/api/fernwartung' || p.startsWith('/api/fernwartung/')) {
@@ -2077,8 +2095,29 @@ async function handle(req, res) {
 }
 
 /* ---------------- Befehlszeile ---------------- */
+let EXPORT_LAEUFT = false;
+const exportOptionen = (von, ziel) => ({ D: Core.docsToD(store), dateienOrdner: P.files, protokollOrdner: PROT.dir, benutzer: USERS, name: CFG.name, version: VERSION, von, log, ziel });
+/* Läuft auf dem eingestellten Port schon ein Server? (Befehle, die Daten ändern, dürfen dann nicht laufen) */
+function serverLaeuft() {
+  return new Promise(r => {
+    const host = CFG.host === '0.0.0.0' || CFG.host === '::' ? '127.0.0.1' : CFG.host, s = net.connect({ host, port: CFG.port });
+    const t = setTimeout(() => { s.destroy(); r(false); }, 1500);
+    s.on('connect', () => { clearTimeout(t); s.destroy(); r(true); });
+    s.on('error', () => { clearTimeout(t); r(false); });
+  });
+}
 async function cli(a) {
   const [c, x, y, z] = a;
+  if (c && await serverLaeuft()) { AUDIT_UMLEITEN = true; if (c !== 'benutzer-liste') console.log('Hinweis: Der Server läuft gerade. Einträge ins Änderungsprotokoll schreibt nur er; dieser Befehl wird dort nicht vermerkt.'); }
+  if (c === 'export') {
+    const ziel = path.resolve(x || path.join(DATA, 'export')), zip = /\.zip$/i.test(ziel), oben = 'Export-' + Export.stempel();
+    let r;
+    if (zip) { fs.mkdirSync(path.dirname(ziel), { recursive: true }); r = await Export.exportieren(exportOptionen('Befehlszeile', { strom: fs.createWriteStream(ziel), oben })); r.pfad = ziel; }
+    else r = await Export.exportieren(exportOptionen('Befehlszeile', { ordner: path.join(ziel, oben) }));
+    audit('Befehlszeile', 'export', 'Datenexport nach ' + r.pfad + ': ' + r.listen + ' Listen, ' + r.datensaetze + ' Datensätze, ' + r.dokumente + ' Dateien');
+    console.log('Export geschrieben: ' + r.pfad + '\n' + r.listen + ' Listen mit ' + r.datensaetze + ' Datensätzen, ' + r.dokumente + ' hochgeladene Dateien, ' + r.dateien + ' Dateien insgesamt (' + (r.bytes / 1048576).toFixed(1) + ' MB). Inhaltsverzeichnis: INHALT.md');
+    return true;
+  }
   if (c === 'benutzer-anlegen') {
     const pw = genPw();
     try { const u = addUser(x, y, z || 'mitarbeiter', pw); console.log('Angelegt: ' + u.login + ' (' + u.role + ')\nStartpasswort: ' + pw); }

@@ -310,6 +310,18 @@ Kommt eine Lastschrift zurück, läuft seit diesem Stand ein fester Ablauf statt
 
 Geprüft in `tests/app-test.js` (Block 26): CAMT-Erkennung mit Rückgabegrund, automatische Zuordnung über die Ende-zu-Ende-Kennung, Sperre und Wiederaufnahme, Gebührenforderung mit Pauschale, zweite Rückgabe, Markierung ohne Kennungen.
 
+## 27. Datenexport als Exit-Garantie
+
+Wer die Software verlässt, einen Prüfer beauftragt oder die Verwaltung übergibt, bekommt alle Daten in einer Form, die ohne diese Software lesbar ist. Den Export gibt es als ZIP-Download unter „Benutzer und Server › Datenexport“ und in der App unter ⚙ Einstellungen › Datensicherung (Datei), beides nur für Admins, sowie auf dem Server als Befehl `node server.js export [Ziel]` (ein Ordner, oder eine Datei mit Endung `.zip`; ohne Ziel nach `data/export/`). Darin liegt ein Ordner `Export-JJJJ-MM-TT_HH-MM` mit:
+
+- **Je Liste zwei Dateien** in sprechenden Ordnern (`01 Stammdaten`, `02 Buchungen`, `03 Abrechnungen`, `04 Versammlungen und Beschlüsse`, `05 Vorgänge`, `06 Vermarktung`, `07 Personal`, `08 Schreiben`, `09 Protokolle`): `liste.csv` für Excel oder LibreOffice (Semikolon, UTF-8 mit BOM, Dezimalkomma, Datum JJJJ-MM-TT, ja/nein, Verschachtelungen als JSON-Text in der Zelle; Zellen, die wie Formeln aussehen, werden entschärft) und `liste.json` mit den exakten Werten. Die Spalten sind die Feldnamen der Software, `id` zuerst. Listen, die das Modul nicht kennt, landen unter „Weitere Listen“; Einstellungen ohne Listenform (Firma, Konfiguration) als JSON unter `01 Stammdaten/Einstellungen`.
+- **Texte:** Schreiben, Rundschreiben, Versammlungsprotokolle und Textvorlagen zusätzlich als Textdateien in Unterordnern „… als Text“, benannt nach Datum und Titel, mit den Feldern im Kopf.
+- **Dateien** (`10 Dokumente`): alle hochgeladenen Fotos, Belege, Videos und Anhänge unter ihrem Originalnamen mit der Kennung davor; `dokumente.csv` nennt Typ, Größe, wer wann hochgeladen hat, SHA-256 und in welcher Liste, welchem Eintrag und Feld die Datei verwendet wird (in den Daten steht sie als `/api/files/<Kennung>`). Bilder, die direkt in den Daten gespeichert waren (Betrieb ohne Server), kommen als Dateien nach `Eingebettet/`; in CSV und JSON steht an ihrer Stelle der Pfad. Verweise auf Dateien, die auf dem Server fehlen, werden im Inhaltsverzeichnis gemeldet.
+- **Änderungsprotokoll des Servers** (Abschnitt 21) unverändert, die **Benutzerkonten** ohne Passwörter, die **Rohdaten** als eine JSON-Datei (`Rohdaten/daten.json`, einspielbar unter Einstellungen › Datensicherung).
+- **INHALT.md**: wie man die Dateien liest, die häufigsten Feldnamen, eine Objektübersicht und je Ordner die Listen mit Anzahl und Spalten; **INHALT.json** dasselbe als Daten plus Größe und SHA-256 jeder Datei des Exports.
+
+Der Export ist vollständig – auch Bewerber- und Personaldaten sind enthalten. Deshalb nur für Admins, und jeder Export über die App steht im Änderungsprotokoll (`export`, mit Umfang). Die ZIP-Datei entsteht als Strom, auch bei großen Dateiablagen ohne Zwischenspeicher auf der Platte; Grenze 4 GB, darüber den Export als Ordner auf dem Server schreiben. Läuft der Befehl, während der Dienst läuft, schreibt er nicht ins Änderungsprotokoll (zwei Schreiber würden die Hash-Kette brechen) und sagt das; das gilt seit diesem Stand für alle Befehle der Befehlszeile. Test: `node tests/export-test.js` (startet einen Server, 58 Prüfungen: Befehl und Schnittstelle, CSV-Sonderfälle, Textdateien, Dateien mit Zuordnung, eingebettete Bilder, Prüfsummen, ZIP-Verzeichnis, Rechte, Protokoll).
+
 ## 10. Bankzugänge (Kontoauszüge direkt von der Bank)
 
 Unter `…/bank` (nur Admins) holt der Server Kontoauszüge selbst ab, standardmäßig alle 6 Stunden (`"bankEveryHours"` in `config.json`). Neue Buchungen landen als camt-Auszug im Posteingang und werden dort wie hochgeladene Auszüge zugeordnet. Bereits abgerufene Buchungen erkennt der Server und übernimmt sie nicht doppelt. Über denselben Zugang lassen sich auch Überweisungen und Lastschriften einreichen (Abschnitt 11). Das geschieht nie automatisch.
@@ -463,6 +475,7 @@ node server.js sicherung                                 Sicherung und Zweitkopi
 node server.js postfach                                  Postfach und Kontoauszug-Ordner jetzt abholen
 node server.js 2fa-aus <login>                           Zwei-Faktor-Anmeldung eines Benutzers abschalten
 node server.js bank                                      alle aktiven Bankzugänge jetzt abrufen
+node server.js export [Ziel]                             Datenexport für Prüfer oder Nachfolger: Ordner oder .zip (Abschnitt 27)
 ```
 
 ## Erster Test (lokal oder auf dem Server)
@@ -498,6 +511,7 @@ Die Fristen der rechtlichen Automatiken (Eichfristen je Zählerart, Sperrfrist n
 
 - `server.js`: HTTP-Server, Anmeldung (Passwörter mit scrypt), Rollen, Datenhaltung als JSON-Dateien mit Transaktionsjournal (`data/journal`, Abschnitt 24), Live-Änderungen per Server-Sent Events, Dateiablage mit Range-Anfragen (Videos lassen sich spulen), SMTP- und Microsoft-Graph-Versand, ICS-Feed, Zeitplan, Portal-Schnittstelle (Meldungen, Zählerstände, Stimmen), Web Push, VPI-Abruf, fortlaufende Rechnungsnummern (`nummern.json`)
 - `protokoll.js`: Änderungsprotokoll mit Hash-Kette, Ausgangsstand, Prüfung der Dokumentdateien und Anker der Zentrale
+- `export.js`: Datenexport als Ordner- und Dateistruktur (CSV, JSON, Texte, Dateien, Inhaltsverzeichnis mit Prüfsummen), ZIP als Strom ohne Zwischenspeicher (Abschnitt 27)
 - `pwa.js`: Manifest, Service Worker und Symbol für die App-Installation; Web Push nach RFC 8291/8292 ohne fremde Pakete
 - `core.js`: Datenspeicher, Kalender-Feed, Portal-Daten und der Kopflos-Betrieb. Für die nächtliche Prüfung führt der Server die App selbst ohne Bildschirm aus. So gelten dieselben Regeln wie im Browser, und die Prüflogik muss nicht doppelt gepflegt werden.
 - Die App erkennt den Server automatisch und speichert dann dort statt im Browser.

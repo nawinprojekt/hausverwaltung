@@ -2,3 +2,4 @@ server/config.json
 server/data/
 node_modules/
 tests/app-test.txt
+tests/*-test.txt
