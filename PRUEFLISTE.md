@@ -55,7 +55,8 @@ Erzeugt aus der Navigation der Software (tests/render-test.js liste). Status: �
 | ☑ | Vermietung | Vermarktung | Kautionen | Testdaten ohne Kautionskonto („Anlage nicht dokumentiert“); Prüfung „über 3 Kaltmieten“ schlug bei genau drei Kaltmieten an (Rundung) – behoben |
 | ✎ | Vermietung | Vermarktung | Übergaben | Menüpunkt zeigt den Inhalt der Objektübernahme (Büro) statt der Wohnungsübergaben – Beschriftung oder Ziel prüfen |
 | ☑ | Vermietung | Vermarktung | Maklerverträge *(Makler)* |  |
-| ☑ | Vermietung | Vermarktung | Provisionen |  |
+| ☑ | Vermietung | Vermarktung | Provisionen | Rechnung mit fortlaufender Nummer, Automatik, Versand-Ticket, Bezahlt | Neu am 22.12.2026: E-Rechnung wie das Honorar; geprüft im Fachtest (3 % von 450.000 €), im Browser noch offen |
+| ☐ | Vermietung | Vermarktung | Vermarktungsobjekt ohne Verwaltung (Exposé › Akte) | Auftraggeber, Stand, Maklervertrag und Provision anlegen, Objektauswahl in den Listen, Übernahme in die Verwaltung | Neu am 22.12.2026: Fachtest; im Browser noch offen |
 | ☑ | Vermietung | Vermarktung | GwG |  |
 | ✎ | Vermietung | Vermarktung | Mietminderung | Auswahl des Mietvertrags zeigt rohe IDs statt Mieter · Einheit |
 | ☑ | Vermietung | Vermarktung | Indexmieterhöhung |  |

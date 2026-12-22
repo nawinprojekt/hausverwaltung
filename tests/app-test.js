@@ -771,6 +771,50 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ok(/Claude-Artefakt/.test(ev('kiNA()')), 'KI: ohne KI ehrlicher Hinweis');
     ev(`PL.ai=window._plai;D.rechnungen=L('rechnungen').filter(r=>!/^kir/.test(r.id))`);
   }
+  /* 22. Vermarktungsobjekte ohne Verwaltung (Maklergeschäft) und automatische Provisionsrechnung */
+  {
+    const snap = ev('JSON.stringify({firma:D.firma||{},hr:D.hr||null,ak:D.ak||{},tickets:L("tickets"),ausg:L("ausg"),rechnungen:L("rechnungen")})');
+    ev(`L('expose').push({id:'voT1',titel:'Villa Testweg 9',typ:'Kauf',oart:'Haus',str:'Testweg',hnr:'9',plz:'30159',ort:'Hannover',preis:'450000',ag:'Erika Verkäuferin',agk:'erika@example.org',st:'in Vermarktung',ea_art:'nicht erforderlich'})`);
+    ok(ev('vob().includes("Villa Testweg 9") && !ob().includes("Villa Testweg 9") && vob().slice(0,ob().length).join("|")===ob().join("|")'), 'Vermarktungsobjekt steht in der Objektauswahl hinter den verwalteten Objekten', ev('vob()'));
+    ev('L("expose").find(r=>r.id=="voT1").st="archiviert"');
+    ok(!ev('vob().includes("Villa Testweg 9")'), 'Archivierte Vermarktungsobjekte verschwinden aus der Auswahl');
+    ev('L("expose").find(r=>r.id=="voT1").st="in Vermarktung"');
+    ok(/<datalist[^>]*>[\s\S]*Villa Testweg 9/.test(ev('inp("besicht",{k:"obj",l:"Objekt",t:"list",o:vob})')), 'Eingabefeld mit Vorschlagsliste bietet das Vermarktungsobjekt an');
+    ok(/<input type="date"[^>]*onchange="upd\('provisionen'/.test(ev('cell("provisionen",{id:"x1",unterschr:""},{k:"unterschr",t:"edate"})')) && /<input type="text"[^>]*value="Kurt"/.test(ev('cell("provisionen",{id:"x1",zname:"Kurt"},{k:"zname",t:"edit"})')), 'Zeilenfelder (edit, edate) sind in der Tabelle änderbar');
+    const exv = ev('exView()');
+    ok(/nur Vermarktung/.test(exv) && /Erika Verkäuferin/.test(exv) && /voAkte\('voT1'\)/.test(exv), 'Exposé-Liste kennzeichnet Objekte ohne Verwaltung, nennt den Auftraggeber und bietet die Akte');
+    ev('voMv("voT1")');
+    const mv = ev('L("maklervertr").find(m=>m.exid=="voT1")');
+    ok(mv && mv.obj === 'Villa Testweg 9' && mv.art === 'Verkauf' && mv.ag === 'Erika Verkäuferin', 'Maklervertrag aus der Akte übernimmt Objekt, Art und Auftraggeber', mv);
+    ev('voProv("voT1")');
+    const pv = ev('L("provisionen").find(p=>p.exid=="voT1")');
+    ok(pv && pv.titel === 'Villa Testweg 9' && pv.art === 'Verkauf' && pv.basis === '450000' && pv.zahler === 'Käufer', 'Provision aus der Akte: Verkauf, Kaufpreis als Grundlage, Käufer zahlt', pv);
+    const ak = ev('(function(){const d0=document;let out="";const moEl={set innerHTML(v){out=v},get innerHTML(){return out},remove(){},querySelector(){return d0.querySelector()}};document=new Proxy({},{get(t,k){if(k=="getElementById")return id=>id=="mo"?moEl:d0.getElementById(id);const v=d0[k];return typeof v=="function"?v.bind(d0):v}});try{voAkte("voT1")}finally{document=d0}return out})()');
+    ok(/Erika Verkäuferin/.test(ak) && /In die Verwaltung übernehmen/.test(ak) && /Vertrag noch nicht unterschrieben/.test(ak) && /Verkauf vom/.test(ak) && !/Maklervertrag anlegen/.test(ak), 'Vermarktungsakte zeigt Auftraggeber, Maklervertrag, Provisionsstand und die Übernahme', ak.slice(0, 200));
+    ok(/Rechnungsempfänger/.test(ev('prFehlt(L("provisionen").find(p=>p.exid=="voT1")).join("|")')), 'Ohne Empfänger keine Rechnung: die fehlenden Angaben werden genannt');
+    ev('D.firma=Object.assign({},D.firma,{name:"Test Hausverwaltung GmbH",strasse:"Verwalterweg 2",plz:"30159",ort:"Hannover",ustid:"DE123456789",tel:"0511 123",mail:"buero@example.org",iban:"DE89370400440532013000"});hrc().on=false');
+    ev('(function(){const p=L("provisionen").find(p=>p.exid=="voT1");p.satz="3";p.zname="Kurt Käufer";p.zadr="Kaufweg 1, 30159 Hannover";p.zmail="kurt@example.org";p.unterschr=td()})()');
+    ok(ev('prFehlt(L("provisionen").find(p=>p.exid=="voT1")).length') === 0, 'Mit Firmenangaben, Empfänger und Vertragsdatum ist die Provision rechnungsreif');
+    ev('hrc().provAuto=false');
+    ok(ev('prRun()') === 0, 'Automatik ausgeschaltet: keine Rechnung');
+    ev('hrc().provAuto=true');
+    ok(ev('prRun()') === 1 && ev('prRun()') === 0, 'Automatik erzeugt genau eine Rechnung, kein Doppel beim zweiten Lauf');
+    const a = ev('(function(){const p=L("provisionen").find(p=>p.exid=="voT1");return Object.assign({rgnr:p.rgnr,berechnet:p.berechnet},L("ausg").find(x=>x.id==p.rgid)||{})})()');
+    ok(/^RE-\d{4}-\d{4}$/.test(a.nr) && a.nr === a.rgnr && a.berechnet === true && a.netto === '13500.00' && a.ust === '2565.00' && a.brutto === '16065.00' && a.empf === 'Kurt Käufer' && a.art === 'Provision', 'Rechnung: fortlaufende Nummer, 3 % von 450.000 € = 13.500 € netto, 19 % USt, Empfänger', { nr: a.nr, netto: a.netto, ust: a.ust, brutto: a.brutto, empf: a.empf });
+    ok(/unitCode="C62"/.test(a.xml) && /Kurt Käufer/.test(a.xml) && /<cbc:StartDate>\d{4}-\d{2}-\d{2}<\/cbc:StartDate>/.test(a.xml) && /Kaufweg 1/.test(a.xml), 'E-Rechnung (XRechnung) mit Stückeinheit, Leistungsdatum und Anschrift');
+    ok(/Leistungsdatum/.test(ev('hrHtml(L("ausg").find(x=>x.nr=="' + a.nr + '"))')) && /Kaufweg 1/.test(ev('hrText(L("ausg").find(x=>x.nr=="' + a.nr + '"))')) && /Rechnung RE-/.test(ev('hrText(L("ausg").find(x=>x.nr=="' + a.nr + '"))')), 'Lesbare Rechnung und Mailtext nennen Leistungsdatum, Nummer und Anschrift');
+    ev('fa()');
+    ok(ev('L("tickets").some(t=>t.auto=="pv|"+L("provisionen").find(p=>p.exid=="voT1").id)') && !ev('L("tickets").some(t=>t.auto=="p|"+L("provisionen").find(p=>p.exid=="voT1").id)'), 'Fristen-Automatik: Ticket zum Versand, kein Ticket „Rechnung stellen“ mehr');
+    const h2 = ev('(function(){const d0=document;let out="";const moEl={set innerHTML(v){out=v},get innerHTML(){return out},remove(){},querySelector(){return d0.querySelector()}};document=new Proxy({},{get(t,k){if(k=="getElementById")return id=>id=="mo"?moEl:d0.getElementById(id);const v=d0[k];return typeof v=="function"?v.bind(d0):v}});try{xrg(L("provisionen").find(p=>p.exid=="voT1").id)}finally{document=d0}return out})()');
+    ok(h2.includes(a.nr) && /Per E-Mail/.test(h2), '„Rechnung“ zeigt die erzeugte Rechnung mit Versand per E-Mail', h2.slice(0, 120));
+    ev('xrgB(L("provisionen").find(p=>p.exid=="voT1").id)');
+    ok(/bezahlt/.test(ev('provView()')) && /Provisionsrechnungen/.test(ev('provView()')), 'Zahlungseingang und Automatik-Einstellung stehen in der Provisionsliste');
+    const o = ev('voUeber("voT1")');
+    ok(o && o.name === 'Testweg 9, 30159 Hannover' && o.art === 'SEV' && o.eig === 'Erika Verkäuferin' && o.vorl === 1 && ev('L("expose").find(r=>r.id=="voT1").obj') === 'Testweg 9, 30159 Hannover' && !ev('vob().includes("Villa Testweg 9")'), 'Übernahme in die Verwaltung legt ein vorläufiges Objekt an und verknüpft das Exposé', o);
+    ok(ev('voUeber("voT1")') === null, 'Eine zweite Übernahme passiert nicht');
+    ev('D.objekte=L("objekte").filter(o=>o.name!="Testweg 9, 30159 Hannover");D.expose=L("expose").filter(r=>r.id!="voT1");D.maklervertr=L("maklervertr").filter(m=>m.exid!="voT1");D.provisionen=L("provisionen").filter(p=>p.exid!="voT1");D.inserate=L("inserate").filter(i=>i.exid!="voT1")');
+    ev('(function(s){D.firma=s.firma;D.hr=s.hr;D.ak=s.ak;D.tickets=s.tickets;D.ausg=s.ausg;D.rechnungen=s.rechnungen;$("mo").innerHTML="";sv()})(' + snap + ')');
+  }
   /* Sicherheit: Werte in Klick-Befehlen (jq) und Listen ohne Leserecht im Servermodus (plHid) */
   {
     const roh = 'Haus \'Am Park\' "x" </b><img src=x onerror=alert(1)> \\';
