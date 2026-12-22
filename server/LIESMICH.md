@@ -229,7 +229,7 @@ Als Büronetz gelten Privat- und Loopback-Adressen (10.x, 172.16–31.x, 192.168
 
 - `server/data/docs` enthält alle Daten, als tägliche Kopie in `server/data/backups`.
 - `server/data/files` enthält Fotos, Videos, Belege und Mail-Anhänge.
-- **Zweitkopie:** Mit `"filesBackupDir"` in `config.json` kopiert der Server jede Nacht alle neuen Dateien und die Sicherungen in einen zweiten Ordner. Das kann eine eingebundene Hetzner Storage Box sein, ein NAS oder ein zweites Laufwerk. Am besten zusätzlich die Server-Backups beim Anbieter einschalten (Hetzner: 20 % Aufpreis).
+- **Zweitkopie:** Mit `"filesBackupDir"` in `config.json` kopiert der Server jede Nacht alle neuen Dateien, die Sicherungen und das Änderungsprotokoll in einen zweiten Ordner, mit `"backupKey"` verschlüsselt. Das kann eine eingebundene Hetzner Storage Box sein, ein NAS oder ein zweites Laufwerk. Am besten zusätzlich die Server-Backups beim Anbieter einschalten (Hetzner: 20 % Aufpreis). Wiederherstellung, Verschlüsselung und Überwachung: Abschnitt 28.
 - `server/data/protokoll/` hält fest, wer wann was gespeichert, versendet oder gelöscht hat (Abschnitt 21).
 - **Mit dem Windows-Setup** kopiert die nächtliche Update-Aufgabe (als SYSTEM) die Sicherungen der letzten drei Tage nach `sicherung\daten-nacht`. Diesen Ordner darf der Dienst nur lesen. Ein übernommener Serverprozess oder eine Schadsoftware unter dem Dienstkonto kann ihn also nicht löschen. Vorhandene Kopien werden nie überschrieben; es bleiben 14 Nächte.
 
@@ -321,6 +321,28 @@ Wer die Software verlässt, einen Prüfer beauftragt oder die Verwaltung übergi
 - **INHALT.md**: wie man die Dateien liest, die häufigsten Feldnamen, eine Objektübersicht und je Ordner die Listen mit Anzahl und Spalten; **INHALT.json** dasselbe als Daten plus Größe und SHA-256 jeder Datei des Exports.
 
 Der Export ist vollständig – auch Bewerber- und Personaldaten sind enthalten. Deshalb nur für Admins, und jeder Export über die App steht im Änderungsprotokoll (`export`, mit Umfang). Die ZIP-Datei entsteht als Strom, auch bei großen Dateiablagen ohne Zwischenspeicher auf der Platte; Grenze 4 GB, darüber den Export als Ordner auf dem Server schreiben. Läuft der Befehl, während der Dienst läuft, schreibt er nicht ins Änderungsprotokoll (zwei Schreiber würden die Hash-Kette brechen) und sagt das; das gilt seit diesem Stand für alle Befehle der Befehlszeile. Test: `node tests/export-test.js` (startet einen Server, 58 Prüfungen: Befehl und Schnittstelle, CSV-Sonderfälle, Textdateien, Dateien mit Zuordnung, eingebettete Bilder, Prüfsummen, ZIP-Verzeichnis, Rechte, Protokoll).
+
+## 28. Datensicherung: Wiederherstellung, verschlüsselte Zweitkopie, Überwachung
+
+Jede Nacht (Uhrzeit `"nightly"` in `config.json`, Vorgabe 03:00 Uhr) tut der Server drei Dinge:
+
+1. **Sicherung** nach `data/backups/sicherung-JJJJ-MM-TT.json.gz`: alle Dokumente, die Ereignisliste und die Einstellungsdateien des Datenordners (`users.json`, `secret.json`, `bank.json`, `nummern.json`, `eingang.json`, …; nicht `sessions.json` und `status.json`). `"backupsKeep"` Stände bleiben liegen (Vorgabe 30). Hochgeladene Dateien liegen nicht in dieser Datei, sondern im Ordner `data/files`; sie gehören in die Zweitkopie.
+2. **Zweitkopie** in den Ordner `"filesBackupDir"`: die Ordner `files`, `backups` und `protokoll`, nur neue und veränderte Dateien. Mit `"backupKey"` in `config.json` wird jede Datei verschlüsselt abgelegt (AES-256-GCM, Dateiname `<name>.enc`); ohne Schlüssel unverschlüsselt wie bisher. Schlüssel erzeugen: `node server.js sicherungsschluessel`, in `config.json` eintragen und zusätzlich an einem zweiten Ort aufbewahren (Passwortverwalter, Tresor) – ohne ihn ist die Kopie nicht lesbar. Der Schlüssel gehört nie in die App. Ziel kann ein zweiter Ordner, eine NAS-Freigabe, ein eingehängtes Laufwerk oder eine Storage Box sein. Eine einzelne Datei ohne Server lesen: `node server.js entschluesseln <Datei.enc> [Ziel]` (Schlüssel aus `config.json`).
+3. **Überwachung**, 30 Sekunden nach dem Start, danach stündlich, nach dem Nachtlauf und bei „Sicherung jetzt schreiben“. Warnungen: letzte Sicherung älter als 36 Stunden oder fehlgeschlagen; Zweitkopie fehlgeschlagen, seit 36 Stunden nicht gelaufen oder Ziel nicht erreichbar; freier Platz unter 2 GB oder 5 % (Datenlaufwerk und Laufwerk der Zweitkopie); nächtliche Prüfung fehlgeschlagen oder älter als 36 Stunden; Befunde des Änderungsprotokolls; Vorgänge, die seit über einer Stunde im Transaktionsjournal liegen. Jede neue Warnlage steht einmal im Änderungsprotokoll (`überwachung`) und als Hinweis im Eingang; ist sie behoben, folgt `überwachung ok`. Zu sehen ist der Stand unter „Benutzer und Server › Sicherung und Überwachung“ (Tabelle mit letzter Sicherung, Zweitkopie, freiem Platz, Nachtprüfung und dem Knopf „Sicherung jetzt schreiben“), in der App unter ⚙ Einstellungen › Datensicherung (Datei) in einer Zeile für alle Angemeldeten (Mitarbeiter ohne Serverpfade), in der Meldung an die Zentrale und mit `node server.js ueberwachung` (JSON; Exit-Code 2 bei Warnungen, für Skripte und die Aufgabenplanung). Schwellen bei Bedarf in `config.json`: `"ueberwachung": {"sicherungStunden": 36, "zweitkopieStunden": 36, "nachtStunden": 36, "platzMinGB": 2, "platzMinProzent": 5}`.
+
+**Wiederherstellen:** `node server.js wiederherstellen <Datei> [--ja] [--alles] [--dateien <Ordner>]`
+
+- Nur bei gestopptem Dienst (Windows: Dienste › Hausverwaltung › Beenden; Linux: `systemctl stop hausverwaltung`); läuft er, bricht der Befehl mit einem Hinweis ab.
+- Datei: eine Sicherung aus `data/backups` oder die verschlüsselte Kopie (`.enc`; dann muss `"backupKey"` in `config.json` stehen). Auch die alten Sicherungen (Format 1, ohne Einstellungsdateien) lassen sich einspielen.
+- Der Befehl zeigt zuerst, was passieren würde (Dokumente: kommen hinzu, werden ersetzt, sind gleich, werden gelöscht; Einstellungsdateien; Dateien) und fragt „Wiederherstellen? (ja/nein)“. `--ja` überspringt die Frage (Skripte).
+- Vor der ersten Änderung wird der Ist-Stand nach `data/backups/vor-wiederherstellung-JJJJ-MM-TT_HH-MM.json.gz` gesichert (diese Dateien fallen nicht unter die Aufbewahrung). So lässt sich eine Wiederherstellung mit demselben Befehl rückgängig machen.
+- Die Dokumente laufen über den Dokumentenspeicher, also mit Einträgen in der Hash-Kette (Verfasser „Wiederherstellung“, Abschnitt 23). Die Kette bleibt lückenlos, und das Protokoll zeigt, was die Wiederherstellung geändert hat. Unveränderte Dokumente werden nicht angefasst.
+- Einstellungsdateien (`users.json`, `secret.json`, `bank.json`, …): auf einem leeren Datenordner werden alle übernommen, sonst nur fehlende angelegt; `--alles` überschreibt alle. Nummernkreise (`nummern.json`) werden ohne `--alles` nie zurückgedreht (der höhere Stand gilt).
+- Hochgeladene Dateien: aus `--dateien <Ordner>` oder automatisch aus dem Ordner `files` neben der Sicherung (so liegt er in der Zweitkopie). Fehlende Dateien werden zurückgeholt, vorhandene bleiben; verschlüsselte werden dabei entschlüsselt.
+- Danach den Dienst starten. Die Browser laden den Stand beim nächsten Öffnen.
+- **Totalausfall des Servers:** neuen Server nach Abschnitt 1 einrichten, in `config.json` denselben `"backupKey"` eintragen, dann `node server.js wiederherstellen <Zweitkopie>/backups/sicherung-JJJJ-MM-TT.json.gz.enc --ja`. Benutzer, Schlüssel, Dokumente und Dateien sind damit zurück, die Anmeldung geht mit den alten Passwörtern. Nicht übernommen werden Zertifikate (`zugang/`, werden neu bestellt) und die alte Hash-Kette: sie beginnt auf dem neuen Server neu, die alte liegt als Beleg in der Zweitkopie unter `protokoll/` (mit `entschluesseln` lesbar).
+
+Test: `tests/sicherung-test.js` (74 Prüfungen: Sicherung von Hand, Zweitkopie und Entschlüsselung, falscher Schlüssel, veränderte Datei, Warnungen im Status, Protokoll und Eingang, Wiederherstellung mit „nein“ und mit `--ja`, Hash-Kette danach, leerer Server aus der verschlüsselten Kopie). Der Lauf auf dem Testserver mit eingehängtem Laufwerk steht in der Prüfliste.
 
 ## 10. Bankzugänge (Kontoauszüge direkt von der Bank)
 
@@ -471,7 +493,11 @@ node server.js benutzer-anlegen <login> "<Name>" <rolle> Benutzer anlegen (gibt 
 node server.js passwort-neu <login>                      neues Passwort erzeugen
 node server.js benutzer-liste
 node server.js pruefen                                   Prüfung einmal ausführen
-node server.js sicherung                                 Sicherung und Zweitkopie jetzt schreiben
+node server.js sicherung                                 Sicherung und Zweitkopie jetzt schreiben (Abschnitt 28)
+node server.js wiederherstellen <Datei> [--ja] [--alles] Sicherung einspielen, nur bei gestopptem Dienst (Abschnitt 28)
+node server.js sicherungsschluessel                      Schlüssel für die verschlüsselte Zweitkopie erzeugen
+node server.js entschluesseln <Datei.enc> [Ziel]         Datei der Zweitkopie entschlüsseln
+node server.js ueberwachung                              Stand der Datensicherung als JSON; Exit-Code 2 bei Warnungen
 node server.js postfach                                  Postfach und Kontoauszug-Ordner jetzt abholen
 node server.js 2fa-aus <login>                           Zwei-Faktor-Anmeldung eines Benutzers abschalten
 node server.js bank                                      alle aktiven Bankzugänge jetzt abrufen
@@ -512,6 +538,7 @@ Die Fristen der rechtlichen Automatiken (Eichfristen je Zählerart, Sperrfrist n
 - `server.js`: HTTP-Server, Anmeldung (Passwörter mit scrypt), Rollen, Datenhaltung als JSON-Dateien mit Transaktionsjournal (`data/journal`, Abschnitt 24), Live-Änderungen per Server-Sent Events, Dateiablage mit Range-Anfragen (Videos lassen sich spulen), SMTP- und Microsoft-Graph-Versand, ICS-Feed, Zeitplan, Portal-Schnittstelle (Meldungen, Zählerstände, Stimmen), Web Push, VPI-Abruf, fortlaufende Rechnungsnummern (`nummern.json`)
 - `protokoll.js`: Änderungsprotokoll mit Hash-Kette, Ausgangsstand, Prüfung der Dokumentdateien und Anker der Zentrale
 - `export.js`: Datenexport als Ordner- und Dateistruktur (CSV, JSON, Texte, Dateien, Inhaltsverzeichnis mit Prüfsummen), ZIP als Strom ohne Zwischenspeicher (Abschnitt 27)
+- `sicherung.js`: verschlüsselte Zweitkopie (AES-256-GCM als Strom, Schlüssel per scrypt aus `"backupKey"`), Lesen von Sicherungsdateien und Dateien der Zweitkopie für die Wiederherstellung, Überwachung (Sicherungsalter, Zweitkopie, freier Platz, Nachtprüfung, Protokoll, Journal) (Abschnitt 28)
 - `pwa.js`: Manifest, Service Worker und Symbol für die App-Installation; Web Push nach RFC 8291/8292 ohne fremde Pakete
 - `core.js`: Datenspeicher, Kalender-Feed, Portal-Daten und der Kopflos-Betrieb. Für die nächtliche Prüfung führt der Server die App selbst ohne Bildschirm aus. So gelten dieselben Regeln wie im Browser, und die Prüflogik muss nicht doppelt gepflegt werden.
 - Die App erkennt den Server automatisch und speichert dann dort statt im Browser.

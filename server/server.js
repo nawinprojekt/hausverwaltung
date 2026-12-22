@@ -7,6 +7,7 @@
    Benutzerliste:    node server.js benutzer-liste
    Prüfung einmal:   node server.js pruefen
    Datenexport:      node server.js export [Zielordner oder Datei.zip]   (LIESMICH Abschnitt 27)
+   Sicherung:        node server.js sicherung | wiederherstellen <Datei> [--ja] [--alles] | ueberwachung | sicherungsschluessel | entschluesseln <Datei.enc> [Ziel]   (Abschnitt 28)
    Siehe LIESMICH.md. */
 
 const http = require('http');
@@ -29,6 +30,7 @@ const Fern = require('./fernwartung.js');
 const Protokoll = require('./protokoll.js');
 const Mime = require('./mime.js');
 const Export = require('./export.js');
+const Sicherung = require('./sicherung.js');
 
 const VERSION = '1.0';
 const DIR = __dirname;
@@ -38,7 +40,7 @@ const CFG_FILE = process.env.HV_CONFIG || path.join(DIR, 'config.json');
 const DEF = {
   port: 8080, host: '127.0.0.1', dataDir: './data', appFile: '../index.html', name: 'Hausverwaltung',
   publicUrl: '', maxUploadMB: 500, nightly: '03:00', backupsKeep: 30, trustProxy: true, sessionDays: 14,
-  mail: { type: 'aus' }, calendar: { graph: false }, inbox: { type: 'aus' }, totpAdmin: false, totpAussen: true, innenNetze: [], filesBackupDir: '', bankDir: '', fintsProduct: '', bankEveryHours: 6,
+  mail: { type: 'aus' }, calendar: { graph: false }, inbox: { type: 'aus' }, totpAdmin: false, totpAussen: true, innenNetze: [], filesBackupDir: '', backupKey: '', bankDir: '', fintsProduct: '', bankEveryHours: 6,
   push: { subject: '' }, vpi: { user: '', pass: '' }, themeColor: '#1f5fbf', ki: { key: '', model: 'claude-sonnet-5-5' }
 };
 let CFG = Object.assign({}, DEF);
@@ -334,6 +336,7 @@ ${adm ? `<h3 style="margin-top:28px">Benutzer</h3><div id="ul">…</div>
 <button onclick="add()">Anlegen</button> <span id="ar"></span><p class="mu">Das Startpasswort wird einmal angezeigt. Gib es persönlich weiter; die Person ändert es danach hier selbst.<br>In der Software ordnet der Admin neue Personen anschließend unter Einstellungen › Mitarbeiter und Zugänge zu.</p>
 <h3 style="margin-top:28px">Zugang von außen</h3><p>Für Mitarbeiter unterwegs und das Portal der Mieter und Eigentümer: Adresse mit Zertifikat, per Portfreigabe oder Tunnel über die Zentrale. <a href="/zugang">Zugang von außen einrichten</a></p><h3 style="margin-top:28px">Zentrale und Lizenz</h3><p>Nächtliche Technik-Meldung an den Hersteller (ohne Kundendaten), Lizenz und gebuchte Stufen: <a href="/zentrale">Zentrale und Lizenz</a></p><h3 style="margin-top:28px">Fernwartung</h3><p>Diagnose, Wartungsbefehle und Support-Sitzung des Herstellers, Fälle mit Ursache: <a href="/fernwartung">Fernwartung</a></p><h3 style="margin-top:28px">KI</h3><p>Tag- und Nachtmodell auf diesem Server, nach Hardware gewählt, oder Cloud-Anbindung: <a href="/ki">KI einrichten</a></p><h3 style="margin-top:28px">Bankzugänge</h3><p>Kontoumsätze automatisch per EBICS, FinTS oder finAPI abholen: <a href="/bank">Bankzugänge verwalten</a></p><h3 style="margin-top:28px">Immobilienportale</h3><p>Inserate mit einem Klick auf ImmoScout24, Immowelt und Kleinanzeigen veröffentlichen: <a href="/portale">Portalzugänge verwalten</a></p>
 <h3 style="margin-top:28px">Server</h3><div id="st">…</div><button onclick="run()">Fristen jetzt prüfen</button> <span id="rr"></span>
+<h3 style="margin-top:28px">Sicherung und Überwachung</h3><div id="uw">…</div><button onclick="sichern()">Sicherung jetzt schreiben</button> <span id="sr"></span><p class="mu">Jede Nacht schreibt der Server eine Sicherung nach <code>data/backups</code> und, wenn eingerichtet, eine verschlüsselte Zweitkopie in einen zweiten Ordner. Die Überwachung prüft stündlich Alter, freien Platz und Fehler; neue Warnungen stehen im Änderungsprotokoll und im Eingang. Wiederherstellen auf dem Server bei gestopptem Dienst: <code>node server.js wiederherstellen &lt;Datei&gt;</code> (LIESMICH Abschnitt 28).</p>
 <h3 style="margin-top:28px">Datenexport</h3><p><a href="/api/export">⬇ Vollständiger Datenexport (ZIP)</a> – alle Listen als CSV und JSON, Schreiben und Protokolle als Text, alle Dateien unter ihrem Namen, Inhaltsverzeichnis mit Prüfsummen. Für Prüfer oder einen Nachfolger; jeder Export steht im Änderungsprotokoll. Auf dem Server auch als Befehl: <code>node server.js export [Ordner]</code>.</p>
 <h3 style="margin-top:28px">Kalender abonnieren</h3><p>Diese Adresse in Outlook, Apple Kalender, Google Kalender oder Thunderbird als <b>Internetkalender abonnieren</b>. Sie enthält alle offenen Fristen, Termine und Eigentümerversammlungen und aktualisiert sich selbst.</p>
 <p><code id="ics">${esc((base || '') + '/kalender/' + CAL_TOKEN + '.ics')}</code></p><p class="mu">Wer diese Adresse kennt, sieht die Termine. Nicht weitergeben.</p>` : ''}
@@ -351,7 +354,9 @@ async function ekNew(){try{const r=await api('POST','/api/extkey');$('ekr').inne
 async function ekDel(){try{await api('DELETE','/api/extkey');ek()}catch(e){alert(e.message)}}
 tf();ek();
 ${adm ? `async function load(){const l=await api('GET','/api/users');$('ul').innerHTML='<table><tr><th>Name</th><th>Anmeldename</th><th>Rolle</th><th></th></tr>'+l.map(u=>'<tr><td>'+E(u.name)+(u.totpOn?' 🔐':'')+'</td><td>'+E(u.login)+'</td><td>'+(u.role=='portal'?'Portal (Mieter/Eigentümer)':'<select onchange="upd(\\''+u.id+'\\',{role:this.value})">'+['admin','mitarbeiter','lesen'].map(r=>'<option'+(r==u.role?' selected':'')+'>'+r+'</option>').join('')+'</select>')+'</td><td><button class="s" onclick="reset(\\''+u.id+'\\')">Neues Passwort</button><button class="s" onclick="upd(\\''+u.id+'\\',{disabled:'+(!u.disabled)+'})">'+(u.disabled?'Freigeben':'Sperren')+'</button></td></tr>').join('')+'</table>';
-const s=await api('GET','/api/status');$('st').innerHTML='<p>Version '+E(s.version)+' · '+s.docs+' Datensätze · '+E(s.files)+' Dateien · E-Mail: '+E(s.mail)+'<br>Postfach: '+E(s.inbox)+(s.queue?' · '+s.queue+' Einträge warten':'')+'<br>Letzte nächtliche Prüfung: '+E(s.last?s.last.at+' – '+(s.last.ok?s.last.neu+' neue Fristen, '+s.last.fristenOffen+' offen':'Fehler: '+s.last.fehler):'noch keine')+' · nächste: täglich '+E(s.nightly)+' Uhr<br>Letzte Sicherung: '+E(s.backup||'noch keine')+'<br>Änderungsprotokoll: '+(s.protokoll?s.protokoll.eintraege+' Einträge, geprüft '+E(String(s.protokoll.zeit||'').replace('T',' ').slice(0,16))+' – '+(s.protokoll.ok?'Kette lückenlos, '+s.protokoll.dokumente+' Dokumente unverändert':'<b style="color:#b42318">'+s.protokoll.fehler.length+' Befund(e): '+s.protokoll.fehler.slice(0,5).map(E).join(' · ')+'</b>'):'noch nicht geprüft')+'</p>'}
+const s=await api('GET','/api/status');$('st').innerHTML='<p>Version '+E(s.version)+' · '+s.docs+' Datensätze · '+E(s.files)+' Dateien · E-Mail: '+E(s.mail)+'<br>Postfach: '+E(s.inbox)+(s.queue?' · '+s.queue+' Einträge warten':'')+'<br>Letzte nächtliche Prüfung: '+E(s.last?s.last.at+' – '+(s.last.ok?s.last.neu+' neue Fristen, '+s.last.fristenOffen+' offen':'Fehler: '+s.last.fehler):'noch keine')+' · nächste: täglich '+E(s.nightly)+' Uhr<br>Letzte Sicherung: '+E(s.backup||'noch keine')+'<br>Änderungsprotokoll: '+(s.protokoll?s.protokoll.eintraege+' Einträge, geprüft '+E(String(s.protokoll.zeit||'').replace('T',' ').slice(0,16))+' – '+(s.protokoll.ok?'Kette lückenlos, '+s.protokoll.dokumente+' Dokumente unverändert':'<b style="color:#b42318">'+s.protokoll.fehler.length+' Befund(e): '+s.protokoll.fehler.slice(0,5).map(E).join(' · ')+'</b>'):'noch nicht geprüft')+'</p>';uw(s.ueberwachung)}
+function uw(u){if(!u||u.fehler){$('uw').textContent='Überwachung nicht verfügbar'+(u&&u.fehler?': '+u.fehler:'');return}const z=t=>E(String(t||'').replace('T',' ').slice(0,16)),rot='<b style="color:#b42318">',gb=p=>p&&!p.fehler?p.freiGB+' GB frei von '+p.gesamtGB+' GB ('+p.prozent+' %)':'nicht messbar';const sk=u.sicherung,zk=u.zweitkopie;let h='<table><tr><th>Letzte Sicherung</th><td>'+(sk.letzte?E(sk.letzte)+(sk.zeit?' – '+z(sk.zeit):'')+(sk.alterStunden!=null?' ('+Math.round(sk.alterStunden)+' h alt)':'')+(sk.ok===false?' '+rot+'fehlgeschlagen: '+E(sk.fehler)+'</b>':'')+'<br>'+sk.anzahl+' Stände vorhanden, behalten werden '+sk.behalten:rot+'noch keine</b>')+'</td></tr><tr><th>Zweitkopie</th><td>'+(zk.eingerichtet?E(zk.ziel)+(zk.verschluesselt?' (verschlüsselt)':' <b style="color:#b45309">(unverschlüsselt)</b>')+(zk.erreichbar===false?' – '+rot+'nicht erreichbar</b>':'')+'<br>'+(zk.zeit?'zuletzt '+z(zk.zeit)+', '+zk.dateien+' Dateien kopiert'+(zk.ok===false?' – '+rot+'fehlgeschlagen: '+E(zk.fehler)+'</b>':''):'noch nicht gelaufen'):'nicht eingerichtet (filesBackupDir in config.json)')+'</td></tr><tr><th>Freier Platz</th><td>Datenordner: '+gb(u.platz.daten)+(u.platz.zweitkopie?'<br>Zweitkopie: '+gb(u.platz.zweitkopie):'')+'</td></tr><tr><th>Nächtliche Prüfung</th><td>'+(u.nacht?z(u.nacht.zeit)+' – '+(u.nacht.ok?'ohne Fehler':rot+'Fehler: '+E(u.nacht.fehler)+'</b>'):'noch keine')+'</td></tr></table>';h+=u.warnungen.length?'<p style="color:#b42318"><b>'+u.warnungen.length+' Warnung(en):</b><br>'+u.warnungen.map(E).join('<br>')+'</p>':'<p style="color:#067647">✓ Keine Warnungen (Stand '+z(u.zeit)+')</p>';if(u.hinweise.length)h+='<p class="mu">'+u.hinweise.map(E).join('<br>')+'</p>';$('uw').innerHTML=h}
+async function sichern(){$('sr').textContent='läuft …';try{const r=await api('POST','/api/sicherung');$('sr').textContent=r.ok?'✓ '+r.sicherung.name+' geschrieben'+(r.zweitkopie?(r.zweitkopie.ok?', Zweitkopie: '+r.zweitkopie.dateien+' Dateien':', Zweitkopie fehlgeschlagen: '+r.zweitkopie.fehler):''):'Fehler: '+r.fehler;load()}catch(e){$('sr').textContent=e.message}}
 async function add(){try{const r=await api('POST','/api/users',{name:$('nn').value,login:$('nl').value,role:$('nr').value});$('ar').innerHTML='✓ Startpasswort: <code>'+E(r.pw)+'</code>';load()}catch(e){$('ar').textContent=e.message}}
 async function upd(id,b){try{await api('PATCH','/api/users/'+id,b);load()}catch(e){alert(e.message);load()}}
 async function reset(id){if(!confirm('Neues Passwort erzeugen? Das alte gilt dann nicht mehr.'))return;try{const r=await api('PATCH','/api/users/'+id,{reset:true});alert('Neues Passwort: '+r.pw)}catch(e){alert(e.message)}}
@@ -1037,7 +1042,7 @@ function zentraleBericht() {
   const st = readJson(P.status, {}), z = ZUGANG ? ZUGANG.status() : null, aktiv = USERS.filter(x => !x.disabled);
   let upd = null; try { upd = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'protokoll', 'update-status.json'), 'utf8').replace(/^\uFEFF/, '')); } catch (e) { /* ohne Setup kein Update-Stand */ }
   return {
-    sicherung: { letzte: st.backup || '', zweitkopie: !!CFG.filesBackupDir },
+    sicherung: { letzte: st.backup || '', zeit: st.sicherung ? st.sicherung.zeit || '' : '', ok: st.sicherung ? st.sicherung.ok !== false : null, zweitkopie: !!CFG.filesBackupDir, zweitkopieOk: st.zweitkopie ? st.zweitkopie.ok !== false : null, verschluesselt: !!CFG.backupKey, warnungen: st.ueberwachung ? st.ueberwachung.warnungen || [] : [] },
     nacht: st.last ? { zeit: st.last.at, ok: !!st.last.ok, dauer: st.last.dauer } : null,
     protokoll: (() => { const r = protokollPruefen('meldung'); return { ok: r.ok, eintraege: r.eintraege, kopf: r.kopf || '', abweichend: r.abweichend || 0, befunde: (r.fehler || []).length, bei: r.anker && r.anker.h ? { n: r.anker.n, h: r.anker.h } : null }; })(),
     update: upd ? { datum: upd.datum, ergebnis: upd.ergebnis, von: upd.von, nach: upd.nach, meldung: String(upd.meldung || '').slice(0, 200) } : null,
@@ -1330,19 +1335,29 @@ form();load();
 }
 
 /* ---- Fotos, Videos und Sicherungen an einen zweiten Ort kopieren ---- */
+/* Zweitkopie (Abschnitt 28): hochgeladene Dateien, Sicherungen und Änderungsprotokoll in den zweiten Ordner "filesBackupDir";
+   mit "backupKey" in config.json verschlüsselt (AES-256-GCM, je Datei <name>.enc). Nur neue und veränderte Dateien werden kopiert. */
+const BACKUP_KEY = () => { try { return Sicherung.schluessel(CFG.backupKey); } catch (e) { return null; } };
+let ZWEITKOPIE_LAEUFT = null;
 function filesBackup() {
-  if (!CFG.filesBackupDir) return 0;
-  const dst = path.resolve(DIR, CFG.filesBackupDir); let n = 0;
-  for (const [src, sub] of [[P.files, 'files'], [P.backups, 'backups']]) {
-    const d = path.join(dst, sub); fs.mkdirSync(d, { recursive: true });
-    for (const f of fs.readdirSync(src)) {
-      if (/\.(part|tmp)$/.test(f)) continue;
-      const a = path.join(src, f), b = path.join(d, f);
-      try { const sa = fs.statSync(a); if (!sa.isFile()) continue; if (fs.existsSync(b) && fs.statSync(b).size === sa.size) continue; fs.copyFileSync(a, b); n++; } catch (e) { log('Kopie fehlgeschlagen: ' + f + ' – ' + e.message); }
-    }
-  }
-  if (n) log('Zweitkopie: ' + n + ' Dateien nach ' + dst);
-  return n;
+  if (!CFG.filesBackupDir) return Promise.resolve(null);
+  if (ZWEITKOPIE_LAEUFT) return ZWEITKOPIE_LAEUFT;
+  ZWEITKOPIE_LAEUFT = (async () => {
+    const dst = path.resolve(DIR, CFG.filesBackupDir), key = BACKUP_KEY(), t0 = Date.now(), z = { zeit: new Date().toISOString(), ziel: dst, verschluesselt: !!key, ok: false, dateien: 0, fehler: '' };
+    try {
+      if (CFG.backupKey && !key) throw new Error('"backupKey" in config.json ist unbrauchbar');
+      const r = await Sicherung.zweitkopie({ quellen: [[P.files, 'files'], [P.backups, 'backups'], [PROT.dir, 'protokoll']], ziel: dst, key, log });
+      Object.assign(z, { ok: !r.fehler.length, dateien: r.n, bytes: r.bytes, dauer: Math.round((Date.now() - t0) / 1000) + ' s', fehler: r.fehler.length ? r.fehler.length + ' Datei(en) nicht kopiert, zuerst: ' + r.fehler[0] : '' });
+      if (r.n) log('Zweitkopie: ' + r.n + ' Dateien nach ' + dst + (key ? ' (verschlüsselt)' : ''));
+      if (r.fehler.length) { log('Zweitkopie fehlgeschlagen: ' + z.fehler); audit('Server', 'zweitkopie fehlgeschlagen', z.fehler); }
+      else if (r.n) audit('Server', 'zweitkopie', r.n + ' Dateien (' + Math.round(r.bytes / 1048576) + ' MB) nach ' + dst + (key ? ', verschlüsselt' : ', unverschlüsselt'));
+    } catch (e) {
+      Object.assign(z, { ok: false, fehler: e.message }); log('Zweitkopie fehlgeschlagen: ' + e.message); audit('Server', 'zweitkopie fehlgeschlagen', e.message);
+    } finally { ZWEITKOPIE_LAEUFT = null; }
+    const st = readJson(P.status, {}); st.zweitkopie = z; writeJson(P.status, st);
+    return z;
+  })();
+  return ZWEITKOPIE_LAEUFT;
 }
 
 /* ---------------- Mieter- und Eigentümerportal ---------------- */
@@ -1428,14 +1443,52 @@ async function nightlyCheck(trigger) {
   })();
   try { return await NIGHT; } finally { NIGHT = null; }
 }
-function backup() {
+/* Sicherung (Abschnitt 28): alle Dokumente, Ereignisse und die Einstellungsdateien des Datenordners (users.json, secret.json, bank.json, …,
+   nicht sessions.json und status.json) als eine gzip-Datei; Ergebnis in status.json und im Änderungsprotokoll. */
+const SICHERUNG_DATEIEN = () => fs.readdirSync(DATA).filter(f => /^[\w.-]+\.json$/.test(f) && !/^(sessions|status)\.json$/.test(f)).sort();
+function sicherungInhalt(extra) {
   const all = {}; for (const [p, b] of store.docs) all[p] = b;
-  const name = 'sicherung-' + today() + '.json.gz';
-  writeAtomic(path.join(P.backups, name), zlib.gzipSync(JSON.stringify({ v: 1, at: new Date().toISOString(), docs: all, events: loadEvents() })));
-  const l = fs.readdirSync(P.backups).filter(f => /^sicherung-\d{4}-\d{2}-\d{2}\.json\.gz$/.test(f)).sort();
-  l.slice(0, Math.max(0, l.length - (+CFG.backupsKeep || 30))).forEach(f => { try { fs.unlinkSync(path.join(P.backups, f)); } catch (e) { /* weiter */ } });
-  const st = readJson(P.status, {}); st.backup = name; writeJson(P.status, st);
-  log('Sicherung geschrieben: ' + name);
+  const dateien = {}; for (const f of SICHERUNG_DATEIEN()) { try { dateien[f] = JSON.parse(fs.readFileSync(path.join(DATA, f), 'utf8')); } catch (e) { /* nicht lesbar, bleibt draußen */ } }
+  return { inhalt: zlib.gzipSync(JSON.stringify(Object.assign({ v: 2, at: new Date().toISOString(), name: CFG.name || '', version: VERSION, docs: all, events: loadEvents(), dateien }, extra || {}))), dokumente: store.docs.size, dateien: Object.keys(dateien).length };
+}
+function backup() {
+  const t0 = Date.now(), name = 'sicherung-' + today() + '.json.gz';
+  try {
+    const s = sicherungInhalt();
+    writeAtomic(path.join(P.backups, name), s.inhalt);
+    const l = fs.readdirSync(P.backups).filter(f => /^sicherung-\d{4}-\d{2}-\d{2}\.json\.gz$/.test(f)).sort();
+    l.slice(0, Math.max(0, l.length - (+CFG.backupsKeep || 30))).forEach(f => { try { fs.unlinkSync(path.join(P.backups, f)); } catch (e) { /* weiter */ } });
+    const r = { name, zeit: new Date().toISOString(), bytes: s.inhalt.length, dauer: Math.round((Date.now() - t0) / 1000) + ' s', dokumente: s.dokumente, dateien: s.dateien, ok: true, fehler: '' };
+    const st = readJson(P.status, {}); st.backup = name; st.sicherung = r; writeJson(P.status, st);
+    log('Sicherung geschrieben: ' + name);
+    audit('Server', 'sicherung', name + ': ' + r.dokumente + ' Dokumente, ' + r.dateien + ' Einstellungsdateien, ' + Math.round(r.bytes / 1024) + ' KB');
+    return r;
+  } catch (e) {
+    const st = readJson(P.status, {}); st.sicherung = { name, zeit: new Date().toISOString(), ok: false, fehler: e.message }; writeJson(P.status, st);
+    audit('Server', 'sicherung fehlgeschlagen', e.message);
+    throw e;
+  }
+}
+/* Überwachung (Abschnitt 28): Sicherungsalter, Zweitkopie, freier Platz, Nachtprüfung, Protokoll, liegengebliebene Vorgänge.
+   Läuft kurz nach dem Start, stündlich und nach dem Nachtlauf; neue Warnungen stehen im Änderungsprotokoll und als Hinweis im Eingang. */
+function ueberwachung() {
+  return Sicherung.ueberwachung({ status: readJson(P.status, {}), backupsDir: P.backups, dataDir: DATA, zweitDir: CFG.filesBackupDir ? path.resolve(DIR, CFG.filesBackupDir) : '', key: CFG.backupKey ? 'gesetzt' : '', dokumente: store.docs.size, behalten: +CFG.backupsKeep || 30, schwellen: CFG.ueberwachung || {} });
+}
+function statusUeberwachung(admin) {
+  try { const w = ueberwachung(); if (!admin) { w.zweitkopie.ziel = ''; w.platz.daten.pfad = ''; if (w.platz.zweitkopie) w.platz.zweitkopie.pfad = ''; } return w; }
+  catch (e) { return { fehler: e.message, warnungen: [], hinweise: [] }; }
+}
+function ueberwachungLauf(anlass) {
+  let u; try { u = ueberwachung(); } catch (e) { log('Überwachung: ' + e.message); return null; }
+  const st = readJson(P.status, {}), sig = sha(u.warnungen.join('\n')).slice(0, 16), vorher = st.ueberwachung && st.ueberwachung.sig;
+  st.ueberwachung = { zeit: u.zeit, anlass, warnungen: u.warnungen, sig: u.warnungen.length ? sig : '' }; writeJson(P.status, st);
+  if (u.warnungen.length && vorher !== sig) {
+    log('Überwachung: ' + u.warnungen.length + ' Warnung(en), zuerst: ' + u.warnungen[0]);
+    audit('Server', 'überwachung', u.warnungen.length + ' Warnung(en): ' + u.warnungen.join(' · ').slice(0, 900));
+    inboxAdd([{ id: 'uw' + sig, quelle: 'hinweis', datum: today(), von: '', name: 'Datensicherung', betr: 'Datensicherung: ' + u.warnungen.length + ' Warnung(en)', text: 'Die Überwachung der Datensicherung meldet:\n- ' + u.warnungen.join('\n- ') + '\n\nEinzelheiten unter „Benutzer und Server › Sicherung und Überwachung“ (LIESMICH Abschnitt 28).' }]);
+    if (anlass !== 'befehl') scheduleInbox(2000);
+  } else if (!u.warnungen.length && vorher) { log('Überwachung: keine Warnungen mehr'); audit('Server', 'überwachung ok', 'Alle Warnungen der Datensicherung sind behoben'); }
+  return u;
 }
 function scheduler() {
   setInterval(async () => {
@@ -1445,9 +1498,13 @@ function scheduler() {
       try { backup(); } catch (e) { log('Sicherung fehlgeschlagen: ' + e.message); }
       try { scanBankDir(); } catch (e) { log('Kontoauszug-Ordner: ' + e.message); }
       await nightlyCheck('nacht');
-      try { filesBackup(); } catch (e) { log('Zweitkopie: ' + e.message); }
+      try { await filesBackup(); } catch (e) { log('Zweitkopie: ' + e.message); }
+      ueberwachungLauf('nacht');
     }
   }, 60e3).unref();
+  /* Überwachung der Datensicherung: kurz nach dem Start und dann stündlich (Abschnitt 28) */
+  setTimeout(() => ueberwachungLauf('start'), 30e3).unref();
+  setInterval(() => ueberwachungLauf('stunde'), 3600e3).unref();
   /* Postfach und Kontoauszug-Ordner regelmäßig ansehen */
   const every = Math.max(1, +CFG.inbox.everyMin || 5) * 60e3;
   setInterval(() => { pollMail().catch(() => {}); try { scanBankDir(); } catch (e) { log('Kontoauszug-Ordner: ' + e.message); } }, every).unref();
@@ -1956,10 +2013,17 @@ async function handle(req, res) {
   }
   if (p === '/api/status' && M === 'GET') {
     const st = readJson(P.status, {});
-    return json(res, 200, { version: VERSION, docs: store.docs.size, files: filesInfo(), mail: mailName() || 'nicht eingerichtet', nightly: CFG.nightly, last: st.last || null, backup: st.backup || '', protokoll: st.protokoll || null, inbox: CFG.inbox.type === 'aus' ? 'nicht eingerichtet' : (st.inbox ? (st.inbox.ok ? 'zuletzt ' + st.inbox.at + ' (' + st.inbox.n + ' neu)' : 'Fehler ' + st.inbox.at + ': ' + st.inbox.fehler) : 'noch nicht abgerufen'), queue: INBOX.length });
+    return json(res, 200, { version: VERSION, docs: store.docs.size, files: filesInfo(), mail: mailName() || 'nicht eingerichtet', nightly: CFG.nightly, last: st.last || null, backup: st.backup || '', sicherung: st.sicherung || null, ueberwachung: statusUeberwachung(admin), protokoll: st.protokoll || null, inbox: CFG.inbox.type === 'aus' ? 'nicht eingerichtet' : (st.inbox ? (st.inbox.ok ? 'zuletzt ' + st.inbox.at + ' (' + st.inbox.n + ' neu)' : 'Fehler ' + st.inbox.at + ': ' + st.inbox.fehler) : 'noch nicht abgerufen'), queue: INBOX.length });
   }
   if (!admin) return fail(res, 403, 'permission_denied', 'Nur für Admins.');
   if (p === '/api/pruefen' && M === 'POST') return json(res, 200, await nightlyCheck('manuell'));
+  /* Sicherung und Zweitkopie jetzt schreiben (Abschnitt 28) */
+  if (p === '/api/sicherung' && M === 'POST') {
+    let s; try { s = backup(); } catch (e) { return json(res, 200, { ok: false, fehler: e.message, ueberwachung: ueberwachungLauf('hand') }); }
+    const z = await filesBackup();
+    audit(u.name, 'sicherung von hand', s.name + (z ? (z.ok ? ', Zweitkopie: ' + z.dateien + ' Dateien' : ', Zweitkopie fehlgeschlagen: ' + z.fehler) : ''));
+    return json(res, 200, { ok: true, sicherung: s, zweitkopie: z, ueberwachung: ueberwachungLauf('hand') });
+  }
   /* Vollständiger Datenexport als ZIP (Exit-Garantie, LIESMICH Abschnitt 27): Ordnerstruktur mit CSV, JSON, Texten, Dateien und Inhaltsverzeichnis */
   if (p === '/api/export' && M === 'GET') {
     if (EXPORT_LAEUFT) return fail(res, 429, 'busy', 'Ein Export läuft gerade. Bitte kurz warten.');
@@ -2098,6 +2162,55 @@ async function handle(req, res) {
 let EXPORT_LAEUFT = false;
 const exportOptionen = (von, ziel) => ({ D: Core.docsToD(store), dateienOrdner: P.files, protokollOrdner: PROT.dir, benutzer: USERS, name: CFG.name, version: VERSION, von, log, ziel });
 /* Läuft auf dem eingestellten Port schon ein Server? (Befehle, die Daten ändern, dürfen dann nicht laufen) */
+/* Wiederherstellung aus einer Sicherungsdatei (Abschnitt 28): nur bei gestopptem Server, mit Rückfrage, vorher wird der Ist-Stand gesichert.
+   Jede Änderung läuft über den Dokumentenspeicher und damit über die Hash-Kette; der alte Stand bleibt als vor-wiederherstellung-….json.gz erhalten. */
+async function wiederherstellen(args) {
+  const datei = args.find(a => !a.startsWith('--') && args[args.indexOf(a) - 1] !== '--dateien'), ja = args.includes('--ja'), alles = args.includes('--alles'), di = args.indexOf('--dateien');
+  const dateienVon = di >= 0 && args[di + 1] ? path.resolve(args[di + 1]) : '';
+  const stopp = m => { console.error(m); process.exitCode = 1; };
+  if (!datei) return stopp('Aufruf: node server.js wiederherstellen <Sicherungsdatei> [--ja] [--alles] [--dateien <Ordner>]\n  Sicherungsdatei  data/backups/sicherung-JJJJ-MM-TT.json.gz oder die verschlüsselte Kopie (.enc; "backupKey" muss in config.json stehen)\n  --ja             ohne Rückfrage\n  --alles          auch Benutzer, Schlüssel und Einstellungsdateien (users.json, secret.json, bank.json, …) überschreiben\n  --dateien        hochgeladene Dateien aus diesem Ordner zurückholen (ohne Angabe: der Ordner files neben der Sicherung)');
+  if (AUDIT_UMLEITEN) return stopp('Der Server läuft gerade. Bitte zuerst den Dienst stoppen (Windows: Dienste › Hausverwaltung › Beenden, Linux: systemctl stop hausverwaltung), dann wiederherstellen.');
+  const q = path.resolve(datei); if (!fs.existsSync(q)) return stopp('Datei nicht gefunden: ' + q);
+  let s; try { s = Sicherung.sicherungLesen(q, BACKUP_KEY()); } catch (e) { return stopp(e.message); }
+  const frisch = !USERS.length && !store.docs.size, hash = b => Protokoll.inhaltHash(b);
+  const docsNeu = Object.keys(s.docs).filter(p => Core.validPath(p)), vorhanden = new Set(store.docs.keys());
+  let gleich = 0, geaendert = 0, neu = 0; for (const p of docsNeu) { if (!vorhanden.has(p)) neu++; else if (hash(store.docs.get(p)) === hash(s.docs[p])) gleich++; else geaendert++; }
+  const weg = [...vorhanden].filter(p => !Object.prototype.hasOwnProperty.call(s.docs, p));
+  const extra = s.dateien && typeof s.dateien === 'object' ? Object.keys(s.dateien).filter(f => /^[\w.-]+\.json$/.test(f) && !/^(sessions|status)\.json$/.test(f)) : [];
+  const extraSchreiben = alles || frisch ? extra : extra.filter(f => !fs.existsSync(path.join(DATA, f)));
+  const daneben = path.resolve(path.dirname(q), '..', 'files'), filesVon = dateienVon || (fs.existsSync(daneben) && daneben !== P.files ? daneben : '');
+  console.log('Sicherung: ' + q + '\n  erstellt ' + String(s.at || '?').replace('T', ' ').slice(0, 19) + (s.name ? ' von „' + s.name + '“' : '') + (s.version ? ' (Version ' + s.version + ')' : '') + ', Format ' + (s.v || 1) + (s.anlass ? ', ' + s.anlass : '')
+    + '\n  Dokumente: ' + docsNeu.length + ' in der Sicherung, ' + store.docs.size + ' im Datenordner → ' + neu + ' kommen hinzu, ' + geaendert + ' werden ersetzt, ' + gleich + ' sind gleich, ' + weg.length + ' werden gelöscht'
+    + '\n  Ereignisse: ' + (Array.isArray(s.events) ? s.events.length : 0)
+    + (extra.length ? '\n  Einstellungsdateien: ' + extra.join(', ') + '\n    → ' + (alles ? 'alle werden überschrieben (--alles)' : frisch ? 'leerer Datenordner, alle werden übernommen' : extraSchreiben.length ? 'nur fehlende werden angelegt: ' + extraSchreiben.join(', ') + ' (alle mit --alles)' : 'bleiben unverändert (alle mit --alles)') : '')
+    + '\n  Hochgeladene Dateien: ' + (filesVon ? 'fehlende werden aus ' + filesVon + ' zurückgeholt' : 'kein Ordner angegeben, bleiben wie sie sind')
+    + '\nDer jetzige Stand wird vorher nach data/backups/vor-wiederherstellung-….json.gz gesichert.');
+  if (!ja) {
+    const rl = require('readline').createInterface({ input: process.stdin, output: process.stdout });
+    const antwort = await new Promise(r => { rl.on('close', () => r('')); rl.question('Wiederherstellen? (ja/nein) ', a => { rl.close(); r(String(a || '').trim().toLowerCase()); }); });
+    if (antwort !== 'ja' && antwort !== 'j') { console.log('Abgebrochen, nichts geändert.'); return; }
+  }
+  /* 1. Ist-Stand sichern */
+  const t0 = Date.now(), vorName = 'vor-wiederherstellung-' + Export.stempel() + '.json.gz';
+  writeAtomic(path.join(P.backups, vorName), sicherungInhalt({ anlass: 'Ist-Stand vor der Wiederherstellung aus ' + path.basename(q) }).inhalt);
+  console.log('Ist-Stand gesichert: data/backups/' + vorName);
+  /* 2. Dokumente über den Speicher: Dateien und Hash-Kette bleiben stimmig */
+  audit('Befehlszeile', 'wiederherstellung begonnen', path.basename(q) + ' vom ' + String(s.at || '').replace('T', ' ').slice(0, 19) + '; Ist-Stand in ' + vorName);
+  for (const p of weg) store.del(p, 'Wiederherstellung');
+  for (const p of docsNeu) { if (vorhanden.has(p) && hash(store.docs.get(p)) === hash(s.docs[p])) continue; store.set(p, s.docs[p], 'Wiederherstellung'); }
+  /* 3. Ereignisse, Nummernkreise, Einstellungsdateien */
+  if (Array.isArray(s.events)) writeJson(P.events, s.events);
+  for (const f of extraSchreiben) {
+    if (f === 'nummern.json' && !alles && fs.existsSync(P.nummern)) { const ist = readJson(P.nummern, {}), soll = s.dateien[f] || {}; for (const k of Object.keys(soll)) if (typeof soll[k] === 'number' && (typeof ist[k] !== 'number' || soll[k] > ist[k])) ist[k] = soll[k]; writeJson(P.nummern, ist); continue; }
+    writeJson(path.join(DATA, f), s.dateien[f]);
+  }
+  /* 4. Hochgeladene Dateien (fehlende) */
+  let fz = null; if (filesVon) { fz = await Sicherung.dateienZurueck(filesVon, P.files, BACKUP_KEY()); fz.fehler.forEach(m => console.log('  Datei nicht zurückgeholt: ' + m)); }
+  const r = { datei: path.basename(q), stand: s.at || '', zeit: new Date().toISOString(), dokumente: docsNeu.length, neu, geaendert, geloescht: weg.length, einstellungsdateien: extraSchreiben, dateien: fz ? fz.n : 0, vorher: vorName, dauer: Math.round((Date.now() - t0) / 1000) + ' s' };
+  audit('Befehlszeile', 'wiederherstellung', JSON.stringify(r));
+  const st = readJson(P.status, {}); st.wiederherstellung = r; writeJson(P.status, st);
+  console.log('Wiederhergestellt: ' + docsNeu.length + ' Dokumente (' + neu + ' neu, ' + geaendert + ' ersetzt, ' + weg.length + ' gelöscht), ' + extraSchreiben.length + ' Einstellungsdateien' + (fz ? ', ' + fz.n + ' Dateien zurückgeholt (' + fz.uebersprungen + ' waren schon da)' : '') + ' in ' + r.dauer + '.\nJetzt den Server wieder starten; die Browser laden den Stand beim nächsten Öffnen.');
+}
 function serverLaeuft() {
   return new Promise(r => {
     const host = CFG.host === '0.0.0.0' || CFG.host === '::' ? '127.0.0.1' : CFG.host, s = net.connect({ host, port: CFG.port });
@@ -2138,7 +2251,20 @@ async function cli(a) {
   }
   if (c === 'benutzer-liste') { USERS.forEach(u => console.log(u.login.padEnd(24) + u.role.padEnd(13) + (u.disabled ? 'gesperrt  ' : '') + u.name)); return true; }
   if (c === 'pruefen') { const r = await nightlyCheck('befehl'); console.log(JSON.stringify(r, null, 1)); return true; }
-  if (c === 'sicherung') { backup(); filesBackup(); return true; }
+  if (c === 'sicherung') {
+    const r = backup(), z = await filesBackup();
+    console.log('Sicherung geschrieben: data/backups/' + r.name + ' (' + r.dokumente + ' Dokumente, ' + r.dateien + ' Einstellungsdateien, ' + Math.round(r.bytes / 1024) + ' KB)' + (z ? '\nZweitkopie: ' + (z.ok ? z.dateien + ' neue oder veränderte Dateien nach ' + z.ziel + (z.verschluesselt ? ' (verschlüsselt)' : ' (unverschlüsselt)') : 'fehlgeschlagen – ' + z.fehler) : '\nKeine Zweitkopie eingerichtet ("filesBackupDir" in config.json).'));
+    return true;
+  }
+  if (c === 'sicherungsschluessel') { console.log('Neuer Schlüssel für die verschlüsselte Zweitkopie. In config.json als "backupKey" eintragen und getrennt vom Server aufbewahren (Passwortverwalter, Tresor):\n\n' + Sicherung.neuerSchluessel() + '\n\nOhne diesen Schlüssel lässt sich die Zweitkopie nicht lesen. Ein Wechsel des Schlüssels verschlüsselt neue Dateien neu; alte Kopien bleiben mit dem alten Schlüssel lesbar.'); return true; }
+  if (c === 'ueberwachung') { const u = AUDIT_UMLEITEN ? ueberwachung() : ueberwachungLauf('befehl'); console.log(JSON.stringify(u, null, 1)); if (u && u.warnungen.length) process.exitCode = 2; return true; }
+  if (c === 'entschluesseln') {
+    if (!x) { console.error('Aufruf: node server.js entschluesseln <Datei.enc> [Ziel]'); process.exitCode = 1; return true; }
+    const q = path.resolve(x), ziel = path.resolve(y || (/\.enc$/i.test(q) ? q.slice(0, -4) : q + '.entschluesselt'));
+    try { await Sicherung.entschluesseln(BACKUP_KEY(), q, ziel); console.log('Entschlüsselt nach ' + ziel); } catch (e) { console.error(e.message); process.exitCode = 1; }
+    return true;
+  }
+  if (c === 'wiederherstellen') { await wiederherstellen(a.slice(1)); return true; }
   if (c === 'bank') { const n = await BANK.runAll(0); console.log(n + ' neue Buchungen abgerufen.'); if (n) { const r = await processInbox(); console.log(r.n + ' Einträge verarbeitet.'); } return true; }
   if (c === 'postfach') { const n = await pollMail(); scanBankDir(); console.log(n + ' neue E-Mail(s) abgeholt, ' + INBOX.length + ' Einträge warten.'); const r = await processInbox(); console.log(r.n + ' verarbeitet.'); return true; }
   if (c) { console.error('Unbekannter Befehl: ' + c); process.exitCode = 1; return true; }
@@ -2172,7 +2298,7 @@ async function cli(a) {
     diagnose: fernDiagnose, protokoll: () => LOGBUF.slice(),
     aktionen: {
       pruefen: async () => { const r = await nightlyCheck('fernwartung'); return { ok: !!r.ok, text: r.ok ? 'Prüfung ohne Fehler (' + r.dauer + '), ' + (r.neu || 0) + ' neue Fristen.' : 'Fehler: ' + r.fehler }; },
-      sicherung: async () => { backup(); try { filesBackup(); } catch (e) { return 'Sicherung ' + readJson(P.status, {}).backup + ' geschrieben, Zweitkopie fehlgeschlagen: ' + e.message; } return 'Sicherung ' + readJson(P.status, {}).backup + ' geschrieben' + (CFG.filesBackupDir ? ', Zweitkopie aktualisiert.' : '.'); }
+      sicherung: async () => { let r; try { r = backup(); } catch (e) { return 'Sicherung fehlgeschlagen: ' + e.message; } const z = await filesBackup(); ueberwachungLauf('fernwartung'); return 'Sicherung ' + r.name + ' geschrieben' + (z ? (z.ok ? ', Zweitkopie aktualisiert (' + z.dateien + ' Dateien' + (z.verschluesselt ? ', verschlüsselt).' : ', unverschlüsselt).') : ', Zweitkopie fehlgeschlagen: ' + z.fehler) : '.'); }
     },
     support: { basisUrl: () => String(CFG.publicUrl || '').replace(/\/+$/, ''), benutzer: id => USERS.find(x => x.id === id && x.support), anlegen: supportAnlegen, entfernen: supportEntfernen,
       reste: aktiv => USERS.filter(x => x.support && !aktiv.includes(x.id)).map(x => x.id).forEach(supportEntfernen) },

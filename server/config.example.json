@@ -51,6 +51,7 @@
   "ki": { "modus": "auto", "laufzeit": "http://127.0.0.1:11434", "key": "", "model": "claude-sonnet-5-5" },
   "innenNetze": ["203.0.113.0/24"],
   "filesBackupDir": "/mnt/storagebox/hausverwaltung",
+  "backupKey": "",
   "bankDir": "",
   "fintsProduct": "",
   "bankEveryHours": 6,
