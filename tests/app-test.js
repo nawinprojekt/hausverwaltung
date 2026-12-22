@@ -905,6 +905,47 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     const bd = st.get('d/bank.a~0'), cd = st.get('c/cfg.m~0'), nd = st.get('d/notizen.a~0');
     ok(bd && /BANK-REF-2/.test(bd.j) && cd && /journalTest/.test(cd.j) && nd && /jn1/.test(nd.j), 'Das Paket ist vollständig im Speicher angekommen');
   }
+  /* ---- 25. E-Rechnung komplett: Regelprüfung (Auszug EN 16931/XRechnung), CII-Ausgabe, ZUGFeRD-PDF mit eingebettetem XML, Mailanhänge mit Versandprotokoll, Eingang mit Original und Rückweisung ---- */
+  {
+    const a = await ev('(async()=>{D.firma=Object.assign({},D.firma,{name:"Test Hausverwaltung GmbH",strasse:"Verwalterweg 2",plz:"30159",ort:"Hannover",ustid:"DE123456789",tel:"0511 123",mail:"buero@example.org",iban:"DE89370400440532013000"});const o={name:"Haus E25",radr:"Rechnungsweg 5, 30159 Hannover",eig:"WEG Haus E25",rmail:"weg@example.org"},i=hrMake({hon:"500"},o,"2026-01",await hrNummer()),id=uid();L("ausg").push({id,nr:i.nr,datum:i.datum,monat:"2026-01",obj:o.name,empf:i.b.name,netto:m2(i.netto),ust:m2(i.ust),brutto:m2(i.brutto),xml:i.xml,d:JSON.stringify({s:i.s,b:i.b,satz:i.satz,text:i.text,due:i.due,ziel:i.ziel,von:i.von,bis:i.bis,ref:i.ref})});return {id,nr:i.nr,brutto:m2(i.brutto)}})()');
+    ok(a && /^RE-\d{4}-\d{4}$/.test(a.nr) && a.brutto === '595.00', 'Honorarrechnung für den Test erzeugt (500 € netto, 19 % USt)', a);
+    const p1 = ev('xrPruef(L("ausg").find(x=>x.id=="' + a.id + '").xml)');
+    ok(p1.ok && p1.syntax === 'UBL' && p1.nr === a.nr, 'Eigene XRechnung (UBL) besteht den Regelauszug ohne Befund', p1.fehler);
+    const kaputt = ev('(()=>{const x=L("ausg").find(x=>x.id=="' + a.id + '").xml;return x.replace(/<cbc:BuyerReference>[^<]*<\\/cbc:BuyerReference>/,"").replace(/<cbc:PayableAmount currencyID="EUR">[^<]*</,"<cbc:PayableAmount currencyID=\\"EUR\\">1.00<").replace(/<cac:Contact>[\\s\\S]*?<\\/cac:Contact>/,"")})()');
+    const p2 = ev('xrPruef(' + JSON.stringify(kaputt) + ')'), regeln = p2.fehler.map(f => f.r);
+    ok(!p2.ok && regeln.includes('BR-DE-15') && regeln.includes('BR-CO-16') && regeln.includes('BR-DE-2'), 'Fehlende Käuferreferenz, falscher Zahlbetrag und fehlender Kontakt werden mit Regelnummer gemeldet', regeln);
+    ok(ev('xrPruef("<kaputt>")').fehler[0].r === 'XML' && ev('xrPruef("<Sonst/>")').syntax === '' && !ev('xrPruef("<Sonst/>")').ok, 'Kein XML oder kein Rechnungsformat: klare Meldung statt Absturz');
+    const cii = ev('hrCii(hrInv(L("ausg").find(x=>x.id=="' + a.id + '")))');
+    ok(/<rsm:CrossIndustryInvoice/.test(cii) && /urn:cen\.eu:en16931:2017/.test(cii) && /format="102">\d{8}</.test(cii) && cii.includes('<ram:DuePayableAmount>' + a.brutto + '</ram:DuePayableAmount>') && /IBANID>DE89370400440532013000</.test(cii) && /unitCode="MON"/.test(cii) && /<ram:BillingSpecifiedPeriod>/.test(cii), 'CII-Ausgabe (ZUGFeRD EN 16931): Profil, Datum im Format 102, fälliger Betrag, IBAN, Monatseinheit, Leistungszeitraum');
+    const p3 = ev('xrPruef(hrCii(hrInv(L("ausg").find(x=>x.id=="' + a.id + '"))))');
+    ok(p3.ok && p3.syntax === 'CII' && p3.nr === a.nr, 'Die CII-Ausgabe besteht denselben Regelauszug', p3.fehler);
+    const pdf = ev('(()=>{const u=hrZugferdBytes(L("ausg").find(x=>x.id=="' + a.id + '"));let s="";for(let i=0;i<u.length;i++)s+=String.fromCharCode(u[i]);return {n:u.length,s}})()');
+    ok(/^%PDF-1\.7/.test(pdf.s) && /\/EmbeddedFile/.test(pdf.s) && /\/AFRelationship \/Alternative/.test(pdf.s) && /\(factur-x\.xml\)/.test(pdf.s) && /fx:ConformanceLevel>EN 16931</.test(pdf.s) && /pdfaid:part>3</.test(pdf.s) && /\/ID \[</.test(pdf.s) && /%%EOF/.test(pdf.s), 'ZUGFeRD-PDF: PDF 1.7, eingebettete factur-x.xml als Alternative, XMP mit Factur-X-Kennung und PDF/A-3-Angabe, Datei-ID', pdf.n);
+    const back = await ev('(async()=>{const u=hrZugferdBytes(L("ausg").find(x=>x.id=="' + a.id + '"));return await pdfXml(u.buffer)})()');
+    ok(/<rsm:CrossIndustryInvoice/.test(back) && back.includes('<ram:ID>' + a.nr + '</ram:ID>'), 'Der eigene Rechnungseingang liest das eingebettete XML aus dem ZUGFeRD-PDF wieder heraus');
+    ev('S.mq=null;hrMail("' + a.id + '")');
+    const mq = ev('S.mq?{n:S.mq.msgs.length,att:S.mq.msgs[0].att.map(x=>({name:x.name,type:x.type,len:x.b64.length})),hasFn:typeof S.mq.msgs[0].onsent=="function",subj:S.mq.msgs[0].subj,body:S.mq.msgs[0].body}:null');
+    ok(mq && mq.att.length === 2 && /\.xml$/.test(mq.att[0].name) && mq.att[0].type === 'application/xml' && /\.pdf$/.test(mq.att[1].name) && mq.att[1].len > 1000 && mq.hasFn && /Im Anhang/.test(mq.body), 'Per E-Mail: XRechnung-XML und ZUGFeRD-PDF hängen als Base64 an, der Text nennt die Anhänge', mq && mq.att);
+    ev('S.mq.msgs[0].onsent({to:["kunde@example.org"],cc:[],bcc:[]},"send");S.mq=null');
+    const vs = ev('L("ausg").find(x=>x.id=="' + a.id + '").versand');
+    ok(Array.isArray(vs) && vs.length === 1 && vs[0].an === 'kunde@example.org' && vs[0].art === 'gesendet' && /\.xml, .*\.pdf/.test(vs[0].anh) && /^[a-f0-9]{16}$/.test(vs[0].hash), 'Versandprotokoll an der Rechnung: Empfänger, Art, Anhänge, Prüfsumme', vs);
+    ok(/Versand: /.test(ev('hrVersandHtml(L("ausg").find(x=>x.id=="' + a.id + '"))')) && /kein Befund/.test(ev('hrPruefZeile(L("ausg").find(x=>x.id=="' + a.id + '"))')), 'Rechnungsansicht zeigt Prüfung und Versand');
+    /* Eingang: gültige E-Rechnung mit Original und Prüfsumme; fehlerhafte bleibt in „Bitte prüfen“, ist nicht freigebbar und kann zurückgewiesen oder bewusst angenommen werden */
+    const fremd = x => x.replace(/<cbc:ID>RE-/, '<cbc:ID>LIEF-').replace(/Test Hausverwaltung GmbH/g, 'Dach-Dieter GmbH');
+    const e1 = ev('(()=>{const x=xreParse(' + JSON.stringify(fremd(ev('L("ausg").find(x=>x.id=="' + a.id + '").xml'))) + ');if(x.err)return {err:x.err};L("rechnungen").push(x.r);return {id:x.r.id,lief:x.r.lief,ok:x.r.epr&&x.r.epr.ok,hash:x.r.xmlHash,zst:x.r.zst,xml:!!x.r.xml,eing:!!x.r.eing}})()');
+    ok(e1.lief === 'Dach-Dieter GmbH' && e1.ok === true && /^[a-f0-9]{64}$/.test(e1.hash) && e1.xml && e1.eing && e1.zst !== 'pruefen', 'Eingehende gültige E-Rechnung: Original gespeichert, SHA-256, Prüfung ohne Befund', e1);
+    const e2 = ev('(()=>{const x=xreParse(' + JSON.stringify(fremd(kaputt).replace('LIEF-', 'LIEF-X-')) + ');if(x.err)return {err:x.err};L("rechnungen").push(x.r);return {id:x.r.id,ok:x.r.epr.ok,n:x.r.epr.fehler.length,zst:x.r.zst,zgr:x.r.zgr,frei:rgFreiErr(Object.assign({},x.r,{obj:"Haus A",konto:"4000 Instandhaltung"}))}})()');
+    ok(e2.ok === false && e2.n >= 3 && e2.zst === 'pruefen' && (e2.zgr || []).some(x => /E-Rechnung fehlerhaft/.test(x)) && /Regelverstöße/.test(e2.frei), 'Fehlerhafte E-Rechnung landet in „Bitte prüfen“ und ist nicht freigebbar', e2);
+    const row = ev('riRow(riSel("' + e2.id + '"),"pruefen")');
+    ok(/Original-XML/.test(row) && /Prüfbericht/.test(row) && /Zurückweisen/.test(row) && /Regelverstoß/.test(row), 'Rechnungszeile bietet Original-XML, Prüfbericht und Zurückweisen');
+    ok(/BR-DE-15/.test(ev('xrPruefHtml(xrPruef(riSel("' + e2.id + '").xml))')) && /KoSIT/.test(ev('xrPruefHtml(xrPruef(riSel("' + e2.id + '").xml))')), 'Prüfbericht nennt die Regelnummern und die Grenze der Prüfung');
+    const ab = ev('(()=>{const r=riAbweisen("' + e2.id + '","Summen stimmen nicht");return {status:r.status,zst:r.zst,grund:r.abg.grund,prot:r.prot.length,frei:rgFreiErr(Object.assign({},r,{obj:"Haus A",konto:"4000"})),inbox:reView().includes("' + e2.id + '")}})()');
+    ok(ab.status === 'Zurückgewiesen' && ab.zst === 'abgelehnt' && ab.grund === 'Summen stimmen nicht' && ab.prot === 1 && /zurückgewiesen/.test(ab.frei) && !ab.inbox, 'Zurückgewiesen: Status, Grund, Protokoll, keine Freigabe, raus aus dem Eingangskorb', ab);
+    const e3 = ev('(()=>{const x=xreParse(' + JSON.stringify(fremd(kaputt).replace('LIEF-', 'LIEF-Y-')) + ');L("rechnungen").push(x.r);riPruefOk(x.r.id);return {ueber:x.r.epr.ueber,frei:rgFreiErr(Object.assign({},x.r,{obj:"Haus A",konto:"4000"})),zgr:(x.r.zgr||[]).some(z=>/fehlerhaft/.test(z)),prot:x.r.prot.length}})()');
+    ok(!!e3.ueber && !/Regelverstöße/.test(e3.frei) && !e3.zgr && e3.prot === 1, 'Bewusst angenommen: Prüfhinweis entfällt, Freigabe hängt nur noch an der Zuordnung, Protokolleintrag', e3);
+    ok(ev('(()=>{const x=xreParse(' + JSON.stringify(fremd(kaputt).replace('LIEF-', 'LIEF-Y-')) + ');return x.dup===1})()'), 'Dieselbe Lieferantenrechnung ein zweites Mal: Dublette');
+    ev('D.rechnungen=D.rechnungen.filter(r=>!/^LIEF-/.test(r.nr||""))');
+  }
   ok(errors.length === 0, 'Keine Fehler in der Konsole', errors.slice(0, 5));
   timers.forEach(h => clearTimeout(h));
   done();

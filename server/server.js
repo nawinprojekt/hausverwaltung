@@ -26,6 +26,7 @@ const Meldung = require('./meldung.js');
 const Ki = require('./ki.js');
 const Fern = require('./fernwartung.js');
 const Protokoll = require('./protokoll.js');
+const Mime = require('./mime.js');
 
 const VERSION = '1.0';
 const DIR = __dirname;
@@ -525,30 +526,8 @@ function filesInfo() {
 }
 
 /* ---------------- E-Mail: SMTP (jeder Anbieter) ---------------- */
-function b64Lines(buf) { return buf.toString('base64').replace(/.{76}/g, '$&\r\n'); }
-function encWord(s) {
-  s = String(s || '');
-  if (/^[\x20-\x7e]*$/.test(s)) return s;
-  const out = []; let cur = '';
-  for (const ch of s) { if (Buffer.byteLength(cur + ch) > 45) { out.push(cur); cur = ''; } cur += ch; }
-  if (cur) out.push(cur);
-  return out.map(x => '=?UTF-8?B?' + Buffer.from(x).toString('base64') + '?=').join('\r\n ');
-}
 const addrOk = s => /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/.test(String(s || '').trim());
-function buildMime(m) {
-  const dom = String(m.from).split('@')[1] || 'localhost';
-  const head = [
-    'From: ' + (m.fromName ? encWord(m.fromName) + ' ' : '') + '<' + m.from + '>',
-    m.to.length ? 'To: ' + m.to.join(', ') : '',
-    m.cc.length ? 'Cc: ' + m.cc.join(', ') : '',
-    m.replyTo ? 'Reply-To: ' + m.replyTo : '',
-    'Subject: ' + encWord(m.subject),
-    'Date: ' + new Date().toUTCString().replace('GMT', '+0000'),
-    'Message-ID: <' + rnd(12) + '@' + dom + '>',
-    'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64'
-  ].filter(Boolean);
-  return head.join('\r\n') + '\r\n\r\n' + b64Lines(Buffer.from(String(m.body || '').replace(/\r?\n/g, '\r\n'), 'utf8')) + '\r\n';
-}
+const { buildMime } = Mime; // E-Mail-Aufbau (Text und Anhänge): mime.js
 function smtpSend(c, m) {
   return new Promise((resolve, reject) => {
     let sock, buf = '', cur = [], waiters = [], done = false;
@@ -625,7 +604,7 @@ async function graph(method, p, body, user, extraHeaders) {
   return r.status === 202 || r.status === 204 ? {} : r.json().catch(() => ({}));
 }
 const gAddr = l => l.map(a => ({ emailAddress: { address: a } }));
-const gMsg = m => ({ subject: m.subject, body: { contentType: 'Text', content: m.body }, toRecipients: gAddr(m.to), ccRecipients: gAddr(m.cc), bccRecipients: gAddr(m.bcc), replyTo: m.replyTo ? gAddr([m.replyTo]) : [] });
+const gMsg = m => ({ subject: m.subject, body: { contentType: 'Text', content: m.body }, toRecipients: gAddr(m.to), ccRecipients: gAddr(m.cc), bccRecipients: gAddr(m.bcc), replyTo: m.replyTo ? gAddr([m.replyTo]) : [], attachments: (m.att || []).map(a => ({ '@odata.type': '#microsoft.graph.fileAttachment', name: a.name, contentType: a.type, contentBytes: a.b64 })) });
 
 /* ---------------- Anbindungen für die App (gleiche Schnittstelle wie die Konnektoren) ---------------- */
 const MAILLOG = []; // Begrenzung gegen versehentliche Massenmails
@@ -653,6 +632,7 @@ async function mcpCall(server, tool, inp, who) {
     if (CFG.mail.type !== 'smtp' && CFG.mail.type !== 'graph') throw err('server_not_connected', 'Auf dem Server ist kein Mailversand eingerichtet.');
     const L = v => (Array.isArray(v) ? v : v ? [v] : []).map(x => String(x).trim()).filter(Boolean);
     const m = { from: CFG.mail.from, fromName: CFG.mail.fromName || CFG.name, replyTo: CFG.mail.replyTo || '', to: L(inp.to), cc: L(inp.cc), bcc: L(inp.bcc), subject: String(inp.subject || '').replace(/[\r\n]+/g, ' ').slice(0, 300), body: String(inp.body || '') };
+    try { m.att = Mime.anhaenge(inp.attachments); } catch (e) { throw err('tool_error', e.message); }
     const all = m.to.concat(m.cc, m.bcc);
     if (!all.length || !all.every(addrOk)) throw err('tool_error', 'Ungültige Empfängeradresse.');
     if (all.length > 100) throw err('tool_error', 'Höchstens 100 Empfänger pro E-Mail.');
@@ -660,13 +640,13 @@ async function mcpCall(server, tool, inp, who) {
     if (tool === 'create_draft') {
       if (CFG.mail.type !== 'graph') throw err('tool_error', 'Entwürfe gibt es nur mit Microsoft 365. Bitte „Jetzt senden“ verwenden (Einstellungen: E-Mail-Modus „Senden“).');
       const r = await graph('POST', '/messages', gMsg(m));
-      audit(who, 'entwurf', all.join(', ') + ' | ' + m.subject);
+      audit(who, 'entwurf', all.join(', ') + ' | ' + m.subject + (m.att.length ? ' | Anhänge: ' + m.att.map(a => a.name).join(', ') : ''));
       return { payload: { id: r.id || '' } };
     }
     mailBudget(1);
     if (CFG.mail.type === 'graph') await graph('POST', '/sendMail', { message: gMsg(m), saveToSentItems: true });
     else await smtpSend(CFG.mail, m);
-    audit(who, 'mail gesendet', all.join(', ') + ' | ' + m.subject);
+    audit(who, 'mail gesendet', all.join(', ') + ' | ' + m.subject + (m.att.length ? ' | Anhänge: ' + m.att.map(a => a.name).join(', ') : ''));
     return { payload: { ok: true } };
   }
   if (server === 'Google Calendar') {
@@ -1945,7 +1925,7 @@ async function handle(req, res) {
   if (p === '/api/mcp/tools' && M === 'GET') return json(res, 200, toolList());
   if (p === '/api/mcp' && M === 'POST') {
     if (u.role === 'lesen') return fail(res, 403, 'permission_denied', 'Nur lesen');
-    const j = await bodyJson(req, 2 * 1048576);
+    const j = await bodyJson(req, 24 * 1048576); // E-Mail mit Anhängen (E-Rechnung als XML und PDF)
     try { return json(res, 200, await mcpCall(String(j.server || ''), String(j.tool || ''), j.input, u.name)); }
     catch (e) { return fail(res, 502, e.code || 'tool_error', e.message); }
   }
