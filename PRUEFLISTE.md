@@ -29,7 +29,7 @@ Erzeugt aus der Navigation der Software (tests/render-test.js liste). Status: �
 | ☑ | Vermietung | Vermarktung | Inserate |  |
 | ☑ | Vermietung | Vermarktung | Anfragen |  |
 | ☑ | Vermietung | Vermarktung | Besichtigungen |  |
-| ☑ | Vermietung | Vermarktung | Exposé |  |
+| ☑ | Vermietung | Vermarktung | Exposé | Neu am 22.12.2026: Fotos, Grundrisse und Dokumente am Exposé (mit Server auf dem Server, sonst im Gerätespeicher), Titelbild, Bildtitel, Exposé als PDF mit Logo, OpenImmo-Zip mit Bildern; Fachtest (App-Test 23) und Browser auf lokalem Testserver: zwei PNG hochgeladen, Grundriss automatisch erkannt, Zip mit beiden Bildern, PDF-Seite mit Titelbild und Grundriss |
 | ☑ | Vermietung | Vermarktung | Portale |  |
 | ☑ | Vermietung | Vermarktung | Selbstauskunft |  |
 | ☑ | Vermietung | Vermarktung | Mietverträge *(Mietverhältnis)* |  |
@@ -55,8 +55,8 @@ Erzeugt aus der Navigation der Software (tests/render-test.js liste). Status: �
 | ☑ | Vermietung | Vermarktung | Kautionen | Testdaten ohne Kautionskonto („Anlage nicht dokumentiert“); Prüfung „über 3 Kaltmieten“ schlug bei genau drei Kaltmieten an (Rundung) – behoben |
 | ✎ | Vermietung | Vermarktung | Übergaben | Menüpunkt zeigt den Inhalt der Objektübernahme (Büro) statt der Wohnungsübergaben – Beschriftung oder Ziel prüfen |
 | ☑ | Vermietung | Vermarktung | Maklerverträge *(Makler)* |  |
-| ☑ | Vermietung | Vermarktung | Provisionen | Rechnung mit fortlaufender Nummer, Automatik, Versand-Ticket, Bezahlt | Neu am 22.12.2026: E-Rechnung wie das Honorar; geprüft im Fachtest (3 % von 450.000 €), im Browser noch offen |
-| ☐ | Vermietung | Vermarktung | Vermarktungsobjekt ohne Verwaltung (Exposé › Akte) | Auftraggeber, Stand, Maklervertrag und Provision anlegen, Objektauswahl in den Listen, Übernahme in die Verwaltung | Neu am 22.12.2026: Fachtest; im Browser noch offen |
+| ☑ | Vermietung | Vermarktung | Provisionen | Rechnung mit fortlaufender Nummer, Automatik, Versand-Ticket, Bezahlt | Neu am 22.12.2026: E-Rechnung wie das Honorar; geprüft im Fachtest (3 % von 450.000 €) und im Browser (lokal): Rechnung RE-2026-0001, Vorschlag aus dem Kontoauszug übernommen, Storno RE-2026-0002 |
+| ☑ | Vermietung | Vermarktung | Vermarktungsobjekt ohne Verwaltung (Exposé › Akte) | Auftraggeber, Stand, Maklervertrag und Provision anlegen, Objektauswahl in den Listen, Übernahme in die Verwaltung | Neu am 22.12.2026: Fachtest und Browser (lokal): Akte, Auftraggeber, Provision anlegen |
 | ☑ | Vermietung | Vermarktung | GwG |  |
 | ✎ | Vermietung | Vermarktung | Mietminderung | Auswahl des Mietvertrags zeigt rohe IDs statt Mieter · Einheit |
 | ☑ | Vermietung | Vermarktung | Indexmieterhöhung |  |
@@ -165,7 +165,8 @@ Erzeugt aus der Navigation der Software (tests/render-test.js liste). Status: �
 | ☑ | Firma | Verwaltungsverträge | Warteliste |  |
 | ☑ | Firma | Verwaltungsverträge | Laufende Verträge |  |
 | ☑ | Firma | Verwaltungsverträge | Archiv |  |
-| ☑ | Firma | Verwaltungsverträge | Honorarrechnungen |  |
+| ☑ | Firma | Verwaltungsverträge | Honorarrechnungen | Neu am 22.12.2026: Nummern vom Server (keine Dubletten bei mehreren Browsern), Stand je Rechnung, Storno-Knopf (Stornorechnung mit eigener Nummer, XRechnung-Typ 384) |
+| ☑ | Firma | Verwaltungsverträge | Offene Posten | Neu am 22.12.2026: alle Ausgangsrechnungen mit Fälligkeit, Stand und Mahnstufe; Vorschläge aus dem Kontoauszug des Geschäftskontos, Bezahlt, Erinnern/Mahnen, Storno; Cockpit-Kachel bei Überfälligkeit. Fachtest (App-Test 23) und Browser (lokal): Vorschlag übernommen, Rechnung storniert |
 | ☑ | Firma | Auswertung & Personal | Kosten & Erlöse | Beträge ohne Tausenderpunkt und Komma – behoben |
 | ☑ | Firma | Auswertung & Personal | Verträge & Honorare | Beträge ohne Tausenderpunkt und Komma – behoben |
 | ☑ | Firma | Auswertung & Personal | Organigramm |  |

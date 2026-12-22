@@ -48,7 +48,7 @@ const DATA = path.resolve(DIR, CFG.dataDir);
 const APP = path.resolve(DIR, CFG.appFile);
 const P = {
   docs: path.join(DATA, 'docs'), files: path.join(DATA, 'files'), backups: path.join(DATA, 'backups'),
-  users: path.join(DATA, 'users.json'), sessions: path.join(DATA, 'sessions.json'), events: path.join(DATA, 'events.json'),
+  users: path.join(DATA, 'users.json'), sessions: path.join(DATA, 'sessions.json'), events: path.join(DATA, 'events.json'), nummern: path.join(DATA, 'nummern.json'),
   secret: path.join(DATA, 'secret.json'), status: path.join(DATA, 'status.json'), audit: path.join(DATA, 'audit.log'),
   eingang: path.join(DATA, 'eingang.json'), bank: CFG.bankDir ? path.resolve(DIR, CFG.bankDir) : path.join(DATA, 'kontoauszuege'),
   push: path.join(DATA, 'push.json')
@@ -1904,6 +1904,18 @@ async function handle(req, res) {
     if (!pwOk(j.pw)) return fail(res, 400, 'invalid_argument', 'Das neue Passwort braucht mindestens 10 Zeichen.');
     setPw(u, j.pw); saveUsers(); audit(u.name, 'passwort geändert');
     return json(res, 200, { ok: true });
+  }
+  /* Rechnungsnummern: fortlaufend je Reihe und Jahr, nur hier vergeben, damit auch bei mehreren Browsern keine Nummer doppelt entsteht.
+     min = höchste Nummer, die die App schon kennt (ältere Rechnungen aus der Zeit vor der Serververgabe). Lesen und Schreiben passieren
+     ohne Unterbrechung (kein await dazwischen), deshalb können zwei gleichzeitige Anfragen nie dieselbe Nummer bekommen. */
+  if (p === '/api/nummer' && M === 'POST') {
+    if (u.role === 'lesen') return fail(res, 403, 'permission_denied', 'Nur lesen');
+    const j = await bodyJson(req, 1024), reihe = String(j.reihe || 'RE').toUpperCase(), jahr = String(j.jahr || new Date().getFullYear());
+    if (!/^[A-Z]{1,6}$/.test(reihe) || !/^\d{4}$/.test(jahr)) return fail(res, 400, 'invalid_argument', 'Reihe oder Jahr ungültig.');
+    const k = reihe + '-' + jahr, min = Math.max(0, Math.min(999999, Math.floor(+j.min || 0)));
+    const n = readJson(P.nummern, {}); n[k] = Math.max(+n[k] || 0, min) + 1; writeJson(P.nummern, n);
+    audit(u.name, 'rechnungsnummer', k + '-' + String(n[k]).padStart(4, '0'));
+    return json(res, 200, { nr: n[k], text: k + '-' + String(n[k]).padStart(4, '0') });
   }
   if (p === '/api/status' && M === 'GET') {
     const st = readJson(P.status, {});

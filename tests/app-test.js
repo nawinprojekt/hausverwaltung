@@ -796,9 +796,9 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ev('(function(){const p=L("provisionen").find(p=>p.exid=="voT1");p.satz="3";p.zname="Kurt Käufer";p.zadr="Kaufweg 1, 30159 Hannover";p.zmail="kurt@example.org";p.unterschr=td()})()');
     ok(ev('prFehlt(L("provisionen").find(p=>p.exid=="voT1")).length') === 0, 'Mit Firmenangaben, Empfänger und Vertragsdatum ist die Provision rechnungsreif');
     ev('hrc().provAuto=false');
-    ok(ev('prRun()') === 0, 'Automatik ausgeschaltet: keine Rechnung');
+    ok(await ev('prRun()') === 0, 'Automatik ausgeschaltet: keine Rechnung');
     ev('hrc().provAuto=true');
-    ok(ev('prRun()') === 1 && ev('prRun()') === 0, 'Automatik erzeugt genau eine Rechnung, kein Doppel beim zweiten Lauf');
+    ok(await ev('prRun()') === 1 && await ev('prRun()') === 0, 'Automatik erzeugt genau eine Rechnung, kein Doppel beim zweiten Lauf');
     const a = ev('(function(){const p=L("provisionen").find(p=>p.exid=="voT1");return Object.assign({rgnr:p.rgnr,berechnet:p.berechnet},L("ausg").find(x=>x.id==p.rgid)||{})})()');
     ok(/^RE-\d{4}-\d{4}$/.test(a.nr) && a.nr === a.rgnr && a.berechnet === true && a.netto === '13500.00' && a.ust === '2565.00' && a.brutto === '16065.00' && a.empf === 'Kurt Käufer' && a.art === 'Provision', 'Rechnung: fortlaufende Nummer, 3 % von 450.000 € = 13.500 € netto, 19 % USt, Empfänger', { nr: a.nr, netto: a.netto, ust: a.ust, brutto: a.brutto, empf: a.empf });
     ok(/unitCode="C62"/.test(a.xml) && /Kurt Käufer/.test(a.xml) && /<cbc:StartDate>\d{4}-\d{2}-\d{2}<\/cbc:StartDate>/.test(a.xml) && /Kaufweg 1/.test(a.xml), 'E-Rechnung (XRechnung) mit Stückeinheit, Leistungsdatum und Anschrift');
@@ -814,6 +814,64 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ok(ev('voUeber("voT1")') === null, 'Eine zweite Übernahme passiert nicht');
     ev('D.objekte=L("objekte").filter(o=>o.name!="Testweg 9, 30159 Hannover");D.expose=L("expose").filter(r=>r.id!="voT1");D.maklervertr=L("maklervertr").filter(m=>m.exid!="voT1");D.provisionen=L("provisionen").filter(p=>p.exid!="voT1");D.inserate=L("inserate").filter(i=>i.exid!="voT1")');
     ev('(function(s){D.firma=s.firma;D.hr=s.hr;D.ak=s.ak;D.tickets=s.tickets;D.ausg=s.ausg;D.rechnungen=s.rechnungen;$("mo").innerHTML="";sv()})(' + snap + ')');
+  }
+  /* 23. Rechnungsnummern (Server oder lokal), Stornorechnung, Offene Posten mit Bankabgleich, Fotos am Exposé */
+  {
+    const snap = ev('JSON.stringify({firma:D.firma||{},hr:D.hr||null,ak:D.ak||{},tickets:L("tickets"),ausg:L("ausg"),rechnungen:L("rechnungen"),bank:L("bank")})');
+    ev('D.firma=Object.assign({},D.firma,{name:"Test Hausverwaltung GmbH",strasse:"Verwalterweg 2",plz:"30159",ort:"Hannover",ustid:"DE123456789",tel:"0511 123",mail:"buero@example.org",iban:"DE89370400440532013000"});hrc().on=false;hrc().provAuto=true');
+    /* Nummern: lokal fortlaufend, nie unter der höchsten bekannten Nummer; mit Server vom Server */
+    ok(await ev('hrNummer("2030")') === 'RE-2030-0001', 'Erste Nummer eines Jahres ist 0001');
+    ev('L("ausg").push({id:"nrT1",nr:"RE-2030-0007",datum:"2030-01-05",monat:"Provision",obj:"Alt",empf:"Alt",netto:"1.00",ust:"0.19",brutto:"1.19",art:"Provision",due:"2030-01-19",d:"{}"})');
+    ok(await ev('hrNummer("2030")') === 'RE-2030-0008', 'Lokal: nächste Nummer liegt über der höchsten vorhandenen Rechnung, auch wenn der Zähler fehlte');
+    const srvNr = await ev('(async()=>{const m0=PL.mode;PL.mode="db";window.hvNummer=async(r,y,min)=>({nr:min+5,text:r+"-"+y+"-"+String(min+5).padStart(4,"0"),min});try{return [await hrNummer("2031"),hrc().seq["2031"]]}finally{PL.mode=m0;delete window.hvNummer}})()');
+    ok(srvNr[0] === 'RE-2031-0005' && srvNr[1] === 5, 'Mit Server kommt die Nummer vom Server und der Zähler folgt ihr', srvNr);
+    /* Provision mit Rechnung, Bankabgleich gegen den Kontoauszug, Erinnerung, Storno */
+    ev(`L('provisionen').push({id:'opP1',titel:'Haus Testallee 3',art:'Verkauf',basis:'300000',satz:'3',zahler:'Käufer',zname:'Karla Käuferin',zadr:'Kaufweg 2, 30159 Hannover',zmail:'karla@example.org',unterschr:td()})`);
+    ok(await ev('prRun()') === 1, 'Rechnung für die Provision erzeugt');
+    const nr = ev('L("provisionen").find(p=>p.id=="opP1").rgnr');
+    ev('L("bank").push({id:"opB1",obj:"",datum:td(),betrag:10710,name:"K. Kaeuferin",vz:"Provision " + "' + nr + '".replace(/-/g," ") + " Testallee"},{id:"opB2",obj:"",datum:td(),betrag:10710,name:"Karla Kaeuferin",vz:"Ueberweisung"})');
+    const m = ev('xmatch()');
+    const a1 = ev('(function(){const p=L("provisionen").find(p=>p.id=="opP1");return L("ausg").find(x=>x.id==p.rgid)})()');
+    ok(m.sure >= 1 && a1.bez === ev('td()') && a1.bezB === 'opB1' && ev('L("bank").find(b=>b.id=="opB1").ar') === a1.id, 'Überweisung mit Rechnungsnummer im Verwendungszweck (auch ohne Bindestriche) wird sicher zugeordnet', [m, a1.bez, a1.bezB]);
+    ok(ev('opStatus(L("ausg").find(x=>x.id=="' + a1.id + '")).k') === 'bezahlt' && /bezahlt/.test(ev('opView()')), 'Offene Posten zeigen die Rechnung als bezahlt');
+    ev('opBezX("' + a1.id + '")');
+    ok(!ev('L("ausg").find(x=>x.id=="' + a1.id + '").bez') && !ev('L("bank").find(b=>b.id=="opB1").ar') && ev('bRest(L("bank").find(b=>b.id=="opB1"))') === 10710, 'Zahlung lösen nimmt die Zuordnung zurück, die Buchung ist wieder offen');
+    ev('L("bank").find(b=>b.id=="opB1").ign=1');
+    const m2 = ev('xmatch()');
+    ok(m2.vor >= 1 && !ev('L("bank").find(b=>b.id=="opB2").vor') && ev('L("bank").find(b=>b.id=="opB2").arv') === a1.id, 'Gleicher Betrag mit passendem Namen wird als Vorschlag angeboten', m2);
+    const opv = ev('opView()'), bkv = ev('(function(){const o=S.o;S.o="";try{return bankView()}finally{S.o=o}})()');
+    ok(/Vorschläge aus dem Kontoauszug/.test(opv) && /Vorschlag: Rechnung/.test(bkv), 'Vorschlag erscheint in den Offenen Posten und im Kontoauszug des Geschäftskontos (ohne gewähltes Objekt)', { op: /Vorschläge aus dem Kontoauszug/.test(opv), bank: /Vorschlag: Rechnung/.test(bkv), arv: ev('L("bank").find(b=>b.id=="opB2").arv'), bankIds: ev('L("bank").filter(b=>!b.obj).map(b=>b.id).join()'), bk: bkv.slice(0, 300) });
+    ev('xvorAll()');
+    ok(ev('L("ausg").find(x=>x.id=="' + a1.id + '").bezB') === 'opB2' && ev('bRest(L("bank").find(b=>b.id=="opB2"))') === 0 && !/Vorschlag: Rechnung/.test(ev('bankView()')), 'Vorschlag übernommen: Buchung gilt als zugeordnet und verschwindet aus den offenen Buchungen');
+    ev('opBezX("' + a1.id + '")');
+    ev('L("ausg").find(x=>x.id=="' + a1.id + '").due="2020-01-01"');
+    ok(ev('opStatus(L("ausg").find(x=>x.id=="' + a1.id + '")).k') === 'ueberfaellig' && /Ausgangsrechnungen überfällig/.test(ev('cockpit()')), 'Überfällige Rechnung steht im Cockpit');
+    ev('opMahn("' + a1.id + '")');
+    const mq = ev('S.mq?{to:S.mq.msgs[0].to,subj:S.mq.msgs[0].subj,body:S.mq.msgs[0].body}:null');
+    ok(mq && mq.to === 'karla@example.org' && /Zahlungserinnerung/.test(mq.subj) && mq.body.includes(nr) && ev('L("ausg").find(x=>x.id=="' + a1.id + '").mahn') === 1, 'Zahlungserinnerung als E-Mail mit Rechnungsnummer, Mahnstufe 1', mq && mq.subj);
+    ev('S.mq=null');
+    const sid = await ev('hrStorno("' + a1.id + '","Testgrund")');
+    const st = ev('(function(){const s=L("ausg").find(x=>x.id=="' + sid + '"),a=L("ausg").find(x=>x.id=="' + a1.id + '"),p=L("provisionen").find(p=>p.id=="opP1");return {snr:s.nr,sart:s.art,sbrutto:s.brutto,zu:s.zu,typ:/InvoiceTypeCode>384</.test(s.xml),ref:s.xml.includes("<cbc:ID>"+a.nr+"</cbc:ID>"),qty:/InvoicedQuantity unitCode="C62">-1</.test(s.xml),price:/PriceAmount currencyID="EUR">9000.00</.test(s.xml),astorno:a.storno,prgid:p.rgid,pauto:p.auto,pst:p.storni}})()');
+    ok(/^RE-\d{4}-\d{4}$/.test(st.snr) && st.snr !== nr && st.sart === 'Storno' && st.sbrutto === '-10710.00' && st.zu === a1.id && st.typ && st.ref && st.qty && st.price && st.astorno === sid, 'Stornorechnung: eigene Nummer, negativer Betrag, Typ 384 mit Bezug, negative Menge statt negativem Preis', st);
+    ok(st.prgid === '' && st.pauto === false && Array.isArray(st.pst) && st.pst.length === 1 && await ev('prRun()') === 0, 'Provision ist wieder frei, aber nicht mehr automatisch; Ursprungsrechnung gilt als storniert', [st.prgid, st.pauto, st.pst]);
+    ok(ev('opStatus(L("ausg").find(x=>x.id=="' + a1.id + '")).k') === 'storniert' && ev('opStatus(L("ausg").find(x=>x.id=="' + sid + '")).k') === 'storno' && /Stornorechnung/.test(ev('hrHtml(L("ausg").find(x=>x.id=="' + sid + '"))')) && /Stornorechnung zu/.test(ev('hrText(L("ausg").find(x=>x.id=="' + sid + '"))')), 'Ansicht und Mailtext nennen die Stornierung');
+    ok(/Offene Posten/.test(ev('JSON.stringify(SU.Verwaltungsvertrag)')) && /Offene Posten der Verwaltung/.test(ev('XV.Verwaltungsvertrag("Offene Posten")')), 'Offene Posten sind als Ansicht unter Firma erreichbar');
+    /* Fotos und Grundrisse: Liste, Titelbild, OpenImmo-Anhänge, Exposé-PDF (ohne Bildverarbeitung bleibt das Vorschaubild) */
+    ev(`L('expose').push({id:'exF1',titel:'Fototest',typ:'Miete',oart:'Wohnung',str:'Bildweg',hnr:'4',plz:'10115',ort:'Berlin',flaeche:'70',zimmer:'3',preis:'900',nk:'200',ea_art:'nicht erforderlich',txt:'Helle Wohnung',bilder:[{id:'b1',n:'kueche.jpg',art:'Foto',typ:'image/jpeg',th:'data:image/jpeg;base64,AAA',loc:1},{id:'b2',n:'grundriss.png',art:'Grundriss',typ:'image/png',th:'data:image/png;base64,BBB',loc:1,titel:'EG'},{id:'b3',n:'energie.pdf',art:'Dokument',typ:'application/pdf',th:'',loc:1}]})`);
+    const bh = ev('exBildHtml("exF1",L("expose").find(r=>r.id=="exF1"))');
+    ok(/★ Titelbild · kueche.jpg/.test(bh) && /grundriss.png/.test(bh) && /📄/.test(bh) && /type="file"/.test(bh), 'Bilderleiste zeigt Titelbild, Grundriss, Dokument und Upload');
+    ok(/<td>2<\/td>/.test(ev('exView()')), 'Exposé-Liste zählt die Bilder');
+    ev('(function(){const r=L("expose").find(r=>r.id=="exF1");r.bilder=r.bilder.concat([{id:"b4",n:"bad.jpg",art:"Foto",typ:"image/jpeg",th:"data:image/jpeg;base64,CCC",loc:1}]);const _o=exOpen;exOpen=function(){};try{exBildTitel("exF1","b4")}finally{exOpen=_o}})()');
+    ok(ev('L("expose").find(r=>r.id=="exF1").bilder.map(b=>b.id).join()') === 'b4,b1,b2,b3', 'Titelbild wechseln schiebt das Foto nach vorn');
+    const xml = ev('oiXml(L("expose").find(r=>r.id=="exF1"),"is24","CHANGE",[{pfad:"bild1.jpg",format:"jpg",gruppe:"TITELBILD",titel:"Bad"},{pfad:"bild2.png",format:"png",gruppe:"GRUNDRISS",titel:"EG"}])');
+    ok(/<anhaenge><anhang location="EXTERN" gruppe="TITELBILD"><anhangtitel>Bad<\/anhangtitel><format>jpg<\/format><daten><pfad>bild1.jpg<\/pfad>/.test(xml) && /gruppe="GRUNDRISS"/.test(xml) && xml.indexOf('<anhaenge>') < xml.indexOf('<verwaltung_objekt>') && xml.indexOf('<anhaenge>') > xml.indexOf('</freitexte>'), 'OpenImmo-Datei führt die Bilder als Anhänge an der richtigen Stelle');
+    ok(!/<anhaenge>/.test(ev('oiXml(L("expose").find(r=>r.id=="exF1"),"is24","CHANGE",[])')), 'Ohne Bilder keine Anhänge');
+    const zip = await ev('exBilderZip(L("expose").find(r=>r.id=="exF1"))');
+    ok(Array.isArray(zip.files) && zip.files.length === 0 && zip.meta.length === 0, 'Ohne Gerätespeicher bleibt die Zip-Datei ohne Bilder, die Übertragung bricht nicht ab');
+    const pdf = await ev('(async function(){let out="";const _p=plPrint;plPrint=function(t,h){out=h};try{await exDruck("exF1")}finally{plPrint=_p}return out})()');
+    ok(/Fototest/.test(pdf) && /900,00/.test(pdf) && /Bildweg 4, 10115 Berlin/.test(pdf) && /Helle Wohnung/.test(pdf) && (pdf.match(/<img /g) || []).length === 3 && /Grundriss|EG/.test(pdf) && /Energieausweis nicht erforderlich/.test(pdf) && /Test Hausverwaltung GmbH/.test(pdf), 'Exposé als PDF: Titel, Preis, Adresse, Text, Titelbild plus zwei Bilder, Energieausweis, Absender', pdf.slice(0, 200));
+    ev('D.expose=L("expose").filter(r=>r.id!="exF1");D.provisionen=L("provisionen").filter(p=>p.id!="opP1")');
+    ev('(function(s){D.firma=s.firma;D.hr=s.hr;D.ak=s.ak;D.tickets=s.tickets;D.ausg=s.ausg;D.rechnungen=s.rechnungen;D.bank=s.bank;S.mq=null;sv()})(' + snap + ')');
   }
   /* Sicherheit: Werte in Klick-Befehlen (jq) und Listen ohne Leserecht im Servermodus (plHid) */
   {

@@ -101,5 +101,28 @@ function strom(cookie) {
   ok(!l.ids.includes('selbst.a~0') && l.vb.includes('selbst'), 'Konto ohne Mitarbeiter-Eintrag sieht keine Bewerberdaten', l);
   const m2 = await liste(await login('mona', pwM));
   ok(m2.ids.includes('selbst.a~0'), 'Rechte gelten nach einem Neustart weiter (aus den gespeicherten Dokumenten)');
+
+  /* Rechnungsnummern: fortlaufend je Reihe und Jahr, nie doppelt, nie unter der bekannten Nummer, nur für Schreibende, über den Neustart hinweg */
+  const C2 = await login('chef', pwC), nr = async (c, body) => req('POST', '/api/nummer', body, c);
+  let r = await nr(C2, { reihe: 'RE', jahr: '2026', min: 0 });
+  ok(r.st === 200 && r.j.nr === 1 && r.j.text === 'RE-2026-0001', 'Erste Rechnungsnummer eines Jahres', r.j);
+  r = await nr(C2, { reihe: 'RE', jahr: '2026', min: 0 });
+  ok(r.st === 200 && r.j.text === 'RE-2026-0002', 'Zweite Nummer folgt', r.j);
+  r = await nr(C2, { reihe: 'RE', jahr: '2026', min: 7 });
+  ok(r.st === 200 && r.j.text === 'RE-2026-0008', 'Die App kennt schon Nummer 7 (aus der Zeit vor dem Server): der Server springt auf 8', r.j);
+  const par = await Promise.all([1, 2, 3, 4, 5].map(() => nr(C2, { reihe: 'RE', jahr: '2026', min: 0 })));
+  const nums = par.map(x => x.j && x.j.nr).sort((a, b) => a - b);
+  ok(nums.join() === '9,10,11,12,13', 'Fünf gleichzeitige Anfragen bekommen fünf verschiedene Nummern', nums);
+  r = await nr(C2, { reihe: 'RE', jahr: '2027' });
+  ok(r.st === 200 && r.j.text === 'RE-2027-0001', 'Jedes Jahr zählt für sich', r.j);
+  r = await nr(La, { reihe: 'RE', jahr: '2026' });
+  ok(r.st === 403, 'Rolle „lesen“ bekommt keine Nummer', r.st);
+  r = await nr(C2, { reihe: 're-1', jahr: '26' });
+  ok(r.st === 400, 'Ungültige Reihe oder Jahr werden abgewiesen', r.st);
+  SRV.kill(); await warte(500);
+  SRV = cp.spawn(process.execPath, [SJS], { env, stdio: 'ignore' });
+  for (let i = 0; i < 60; i++) { await warte(150); try { const x = await req('GET', '/login'); if (x.st === 200) break; } catch (e) { /* startet noch */ } }
+  r = await nr(await login('chef', pwC), { reihe: 'RE', jahr: '2026', min: 0 });
+  ok(r.st === 200 && r.j.text === 'RE-2026-0014', 'Der Zähler überlebt den Neustart', r.j);
   done();
 })().catch(e => { OUT.push('ABBRUCH ' + e.stack); fail++; done(); });

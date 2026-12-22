@@ -258,7 +258,18 @@ Die Bereichsrechte aus Einstellungen › Mitarbeiter und Zugänge gelten für di
 - Einträge in einer gesperrten Liste speichert der Server nicht. Die App sagt das einmal und verwirft sie, statt es immer wieder zu versuchen.
 - Arbeitszeit, Urlaub und Überstunden bleiben für alle lesbar, weil jede Person ihre eigenen Zeiten bucht. Kennzahlen und Bonus rechnet nur die Admin-Ansicht.
 - Die Rollenvorlagen (Hausmeister, Buchhaltung, Vermietung, Beirat, Sachbearbeitung) setzen die heutigen Bereichsnamen. Ältere Vorlagen setzten Namen wie „Vermietung“ oder „Rechnungen“, die als Recht nicht mehr gelten. Bitte die Rechte bestehender Mitarbeiter einmal ansehen.
-- Test: `node tests/leserechte-test.js` (startet einen Server mit leerem Datenordner, 24 Prüfungen).
+- Test: `node tests/leserechte-test.js` (startet einen Server mit leerem Datenordner, 32 Prüfungen einschließlich der Rechnungsnummern aus Abschnitt 23).
+
+## 23. Rechnungsnummern und Offene Posten
+
+Honorar- und Provisionsrechnungen der Verwaltung tragen fortlaufende Nummern `RE-JAHR-NNNN`. Mit Server vergibt der Server die Nummer (`POST /api/nummer`, Datei `data/nummern.json`), damit auch bei mehreren gleichzeitig arbeitenden Browsern keine Nummer doppelt oder zweimal vergeben wird:
+
+- Jede Anfrage nennt Reihe (`RE`), Jahr und die höchste Nummer, die die App schon kennt. Der Server zählt ab dem Maximum aus Datei und gemeldeter Nummer weiter; so entstehen nach der Umstellung einer bestehenden Installation keine Dubletten. Lesen und Schreiben der Datei passieren ohne Unterbrechung, deshalb bekommen gleichzeitige Anfragen verschiedene Nummern.
+- Nur Rollen mit Schreibrecht erhalten Nummern; jede Vergabe steht im Audit-Protokoll (`rechnungsnummer`).
+- Ohne Server zählt die App im Browser weiter (für den Einzelplatz ausreichend).
+- Rechnungen werden nicht gelöscht. **Storno** (in der Rechnungsansicht, unter Firma › Honorarrechnungen und Firma › Offene Posten) erzeugt eine Stornorechnung mit eigener Nummer, negativen Beträgen, XRechnung-Typ 384 und Bezug auf die Ursprungsrechnung. Ein noch nicht bezahltes Honorar wird im Rechnungseingang storniert, ein bezahltes erzeugt ein Ticket „Gutschrift auszahlen“; eine stornierte Provisionsrechnung gibt die Provision wieder frei (ohne erneute Automatik).
+- **Firma › Offene Posten** zeigt alle Ausgangsrechnungen mit Fälligkeit, Stand und Mahnstufe. Wird der Kontoauszug des Geschäftskontos unter Finanzen › Bank ohne gewähltes Objekt eingelesen, ordnet die App Eingänge mit Rechnungsnummer im Verwendungszweck sofort zu (auch ohne Bindestriche geschrieben) und schlägt gleiche Beträge mit passendem Namen vor. Für Provisionsrechnungen gibt es Zahlungserinnerung, Mahnung und letzte Mahnung als E-Mail-Entwurf; überfällige Rechnungen stehen im Cockpit.
+- Die Dateien `nummern.json` und `audit.log` gehören zur Sicherung (Abschnitt 9).
 
 ## 10. Bankzugänge (Kontoauszüge direkt von der Bank)
 
@@ -444,7 +455,7 @@ Die Fristen der rechtlichen Automatiken (Eichfristen je Zählerart, Sperrfrist n
 
 ## Technik in Kürze
 
-- `server.js`: HTTP-Server, Anmeldung (Passwörter mit scrypt), Rollen, Datenhaltung als JSON-Dateien, Live-Änderungen per Server-Sent Events, Dateiablage mit Range-Anfragen (Videos lassen sich spulen), SMTP- und Microsoft-Graph-Versand, ICS-Feed, Zeitplan, Portal-Schnittstelle (Meldungen, Zählerstände, Stimmen), Web Push, VPI-Abruf
+- `server.js`: HTTP-Server, Anmeldung (Passwörter mit scrypt), Rollen, Datenhaltung als JSON-Dateien, Live-Änderungen per Server-Sent Events, Dateiablage mit Range-Anfragen (Videos lassen sich spulen), SMTP- und Microsoft-Graph-Versand, ICS-Feed, Zeitplan, Portal-Schnittstelle (Meldungen, Zählerstände, Stimmen), Web Push, VPI-Abruf, fortlaufende Rechnungsnummern (`nummern.json`)
 - `protokoll.js`: Änderungsprotokoll mit Hash-Kette, Ausgangsstand, Prüfung der Dokumentdateien und Anker der Zentrale
 - `pwa.js`: Manifest, Service Worker und Symbol für die App-Installation; Web Push nach RFC 8291/8292 ohne fremde Pakete
 - `core.js`: Datenspeicher, Kalender-Feed, Portal-Daten und der Kopflos-Betrieb. Für die nächtliche Prüfung führt der Server die App selbst ohne Bildschirm aus. So gelten dieselben Regeln wie im Browser, und die Prüflogik muss nicht doppelt gepflegt werden.
