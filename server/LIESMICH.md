@@ -298,6 +298,18 @@ Die Honorar- und Provisionsrechnungen der Verwaltung entstehen als XRechnung (UB
 
 Geprüft in `tests/app-test.js` (Block 25) und `tests/erechnung-test.js` (Mailaufbau mit Anhängen).
 
+## 26. Rücklastschriften als Prozess
+
+Kommt eine Lastschrift zurück, läuft seit diesem Stand ein fester Ablauf statt nur „Sollstellung wieder öffnen“:
+
+- **Erkennung im Kontoauszug.** Im CAMT-Auszug erkennt die Software eine Rückgabe am Rückgabegrund (`RtrInf`, z. B. AM04 „Konto nicht gedeckt“, MD01 „Kein gültiges Mandat“, MD06 „Widerspruch“), an der Buchungsart (Unterfamilie RRTN, Geschäftsvorfallcode 109) oder am Verwendungszweck (Rücklastschrift, Retoure, Rückgabe). Steht die Ende-zu-Ende-Kennung aus dem eigenen Lastschriftlauf oder die Mandatsreferenz mit passendem Betrag dabei, wird die Rückgabe sofort verbucht; sonst bleibt die Buchung als „mögliche Rücklastschrift“ markiert und wird im Kontoauszug von Hand der Forderung zugeordnet.
+- **Verbuchung.** Die Forderung ist wieder offen (eine bereits zugeordnete Gutschrift wird durch die Rückgabe neutralisiert, nicht gelöscht), der Rückgabegrund steht an der Forderung, ein Protokolleintrag auch. Das Schreiben erscheint als Entwurf unter Büro › Schreiben (Vorlage „Rücklastschrift“, anpassbar) und zählt als Zahlungserinnerung (Mahnstufe 1); danach macht das normale Mahnwesen mit Mahnung und letzter Mahnung weiter, auch der automatische Mahnlauf überspringt die Erinnerung.
+- **Sperre.** Für den Zahler wird der Lastschrifteinzug ausgesetzt: Der nächste Lauf zieht bei ihm nichts ein und zeigt den Grund. Wieder zugelassen wird unter Mahnwesen › Rücklastschriften, unter Mandate oder im Lastschrift-Einzug mit „Wieder zulassen“ (wer und wann steht im Protokoll des Zahlers). Bei „Kein Mandat“ oder „Widerspruch“ vorher ein neues Mandat einholen.
+- **Gebühren.** Ist in der Rückgabe ein Bankentgelt enthalten (Rückgabebetrag über dem eingezogenen Betrag), entsteht eine eigene Forderung „Rücklastschriftgebühr“, 14 Tage fällig, dem Zahler zugeordnet. In den Einstellungen lässt sich eine Pauschale je Rücklastschrift ergänzen; sie ist nur zulässig, wenn ein entsprechender Aufwand nachweisbar ist, Standard 0. Gebühren werden nie per Lastschrift eingezogen, der Zahler überweist sie mit dem Rückstand.
+- **Zweite Rückgabe.** Bei der zweiten Rücklastschrift desselben Zahlers wird das Schreiben deutlicher (Einzug dauerhaft ausgesetzt, Zahlung nur noch per Überweisung) und die Software weist auf die anwaltliche Prüfung einer Kündigung nach § 543 Abs. 2 Nr. 3 BGB hin.
+
+Geprüft in `tests/app-test.js` (Block 26): CAMT-Erkennung mit Rückgabegrund, automatische Zuordnung über die Ende-zu-Ende-Kennung, Sperre und Wiederaufnahme, Gebührenforderung mit Pauschale, zweite Rückgabe, Markierung ohne Kennungen.
+
 ## 10. Bankzugänge (Kontoauszüge direkt von der Bank)
 
 Unter `…/bank` (nur Admins) holt der Server Kontoauszüge selbst ab, standardmäßig alle 6 Stunden (`"bankEveryHours"` in `config.json`). Neue Buchungen landen als camt-Auszug im Posteingang und werden dort wie hochgeladene Auszüge zugeordnet. Bereits abgerufene Buchungen erkennt der Server und übernimmt sie nicht doppelt. Über denselben Zugang lassen sich auch Überweisungen und Lastschriften einreichen (Abschnitt 11). Das geschieht nie automatisch.
