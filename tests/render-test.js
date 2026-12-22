@@ -17,7 +17,9 @@ if (!fs.existsSync(bestand)) { console.log('tests/testbestand.json fehlt – zue
 
 /* ---- Sandbox wie in app-test.js (lokaler Modus) ---- */
 const stub = Core.makeStub(), doc = Core.makeDocument(stub), ls = Core.memStorage();
-ls.setItem('hv2', fs.readFileSync(bestand, 'utf8'));
+/* Ein Objektname mit Apostroph, Anführungszeichen und Tag: Klick-Befehle müssen ihn sicher als Text tragen (jq in index.html) */
+const NAME_ALT = 'Lindenweg 4, 30159 Hannover', NAME_NEU = 'Lindenweg 4 "O\'Brien" <i>x</i>, 30159 Hannover';
+ls.setItem('hv2', fs.readFileSync(bestand, 'utf8').split(JSON.stringify(NAME_ALT).slice(1, -1)).join(JSON.stringify(NAME_NEU).slice(1, -1)));
 const errors = [];
 const T = { setTimeout: (f, ms, ...a) => setTimeout(() => { try { typeof f === 'function' && f(...a); } catch (e) { errors.push('Ablauf: ' + e.message); } }, Math.max(0, +ms || 0)), clearTimeout: h => clearTimeout(h), setInterval: () => 0, clearInterval: () => {} };
 const sb = Object.assign({
@@ -49,6 +51,12 @@ function pruefe(name, run) {
   const txt = h.replace(/<[^>]*>/g, ' ');
   const roh = ROH.filter(r => r.test(txt)).map(r => r.source.replace(/\\b|\(\?.*\)/g, ''));
   if (err || errors.length) { fail++; OUT.push('FAIL ' + name + ' – ' + (err || errors.join('; ')).slice(0, 300)); return; }
+  /* jeden Klick-/Eingabe-Befehl so übersetzen, wie der Browser es tut (Attribut entschlüsseln, als Funktion kompilieren) */
+  const ent = s => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  const kaputt = []; const AR = /\son[a-z]+=(?:"([^"]*)"|'([^']*)')/g; let am;
+  while ((am = AR.exec(h))) { const c = ent(am[1] != null ? am[1] : am[2]); try { new Function('event', c); } catch (e) { kaputt.push(c.slice(0, 120)); } }
+  if (kaputt.length) { fail++; OUT.push('FAIL ' + name + ' – ' + kaputt.length + ' Klick-Befehl(e) mit Syntaxfehler, z. B. ' + kaputt[0]); return; }
+  if (/<i>x<\/i>/.test(h)) { fail++; OUT.push('FAIL ' + name + ' – Objektname ungeschützt im HTML (Tag aus dem Namen wirkt)'); return; }
   if (!h.trim()) { warn++; OUT.push('LEER ' + name); return; }
   if (roh.length) { warn++; OUT.push('ROH  ' + name + ' – ' + roh.join(', ') + ' im Text: „' + txt.replace(/\s+/g, ' ').match(new RegExp('.{0,40}(' + roh.join('|') + ').{0,40}'))[0].trim() + '“'); return; }
   OUT.push('ok   ' + name + (ms > 400 ? ' (' + ms + ' ms)' : ''));

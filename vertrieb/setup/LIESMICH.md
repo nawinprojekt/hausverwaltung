@@ -20,7 +20,7 @@ Standard: Installation nach `C:\Hausverwaltung`, Port 8080, erreichbar im Haus u
 | Dienst | `HausverwaltungMitWissen` (Anzeige „Hausverwaltung mit Wissen“), Konto LocalService, Start automatisch, Neustart bei Absturz nach 5 s / 30 s / 60 s. Der Wächter `HvDienst.exe` wird beim Setup aus `HvDienst.cs` übersetzt (Compiler ist Teil von Windows) und startet den Server, schreibt sein Protokoll nach `protokoll\dienst.log` und startet ihn neu, wenn er endet. |
 | Firewall | Eingehend TCP auf dem Port, nur Profile „privat“ und „Domäne“ |
 | Dauerbetrieb | Kein Ruhezustand und kein Standby im Netzbetrieb |
-| Virenschutz | Installationsordner als Ausnahme bei Windows Defender; bei anderem Virenschutz von Hand eintragen |
+| Virenschutz | Nur `daten\docs` (Dokumente des Servers, viele kleine JSON-Dateien) als Ausnahme bei Windows Defender. Hochgeladene Dateien in `daten\files`, auch von der öffentlichen Bewerbungsseite, prüft der Virenschutz weiter. Eine Ausnahme für den ganzen Ordner aus einem älteren Setup nimmt das Setup oder das nächste nächtliche Update zurück. Bei anderem Virenschutz von Hand eintragen, nicht für den ganzen Ordner. |
 | Update | Aufgabe „Hausverwaltung mit Wissen - Update“, täglich 03:30–03:59 Uhr (Minute zufällig), als SYSTEM, nur mit Netz |
 | Wartung | Aufgabe „Hausverwaltung mit Wissen - Wartung“, alle 5 Minuten als SYSTEM. Sie tut nur etwas, wenn die Fernwartung einen Auftrag (`protokoll\wartung-auftrag.json`, Update oder Rückfall) abgelegt hat, und ruft dann `Update.ps1 -Auftrag` auf. |
 
@@ -28,14 +28,14 @@ Setup noch einmal laufen lassen bringt die Software auf die Paketversion und lä
 
 ### Nächtliches Update
 
-`werkzeug\Update.ps1` läuft über die Aufgabe und geht so vor:
+`werkzeug\Update.ps1` läuft über die Aufgabe. Zuerst kopiert es bei jedem Lauf die Nachtsicherungen der letzten drei Tage aus `daten\backups` nach `sicherung\daten-nacht`. Diesen Ordner darf der Dienst nur lesen; vorhandene Kopien werden nie überschrieben, es bleiben 14 Nächte. Dann geht es so vor:
 
 1. Manifest `<Update-Adresse>/<Kanal>.json` holen. Kanäle `stabil` und `test`: der Kanal steht in der Lizenz der Zentrale, sonst in `config.json` unter `update`. Die Update-Adresse steht in `config.json` (`update.quelle`), sonst gilt `<Zentrale>/updates`.
 2. **Signatur** des Manifests mit `werkzeug\oeffentlich.xml` prüfen. Ohne gültige Signatur wird nichts eingespielt. Ohne Schlüsseldatei auch nicht.
 3. Versionsvergleich. Ist die installierte Version aktuell, endet der Lauf.
 4. Paket laden, **SHA-256** prüfen, entpacken und prüfen, ob Version und `server\server.js` enthalten sind.
-5. **Sichern:** bisherige Software nach `sicherung\app-<Version>`, die Stammdateien der Daten nach `sicherung\daten-vor-<Version>.zip`. Es bleiben je fünf.
-6. Dienst anhalten, Ordner tauschen, Dienst starten, bis zu 90 Sekunden auf `/health` warten.
+5. **Sichern:** bisherige Software nach `sicherung\app-<Version>`.
+6. Dienst anhalten. Bei angehaltenem Dienst die Daten nach `sicherung\daten-vor-<Version>.zip` sichern: Stammdateien, alle Dokumente (`daten\docs`) und Kontoauszüge, ohne Uploads und Nachtsicherungen. Eine Rückkehr auf die alte Version passt so auch nach einer Datenumstellung (Zip von Hand nach `daten` entpacken). Es bleiben je fünf. Dann Ordner tauschen, Dienst starten, bis zu 90 Sekunden auf `/health` warten.
 7. Antwortet der Server nicht, wird **zurückgenommen**: alte Software zurück, Dienst starten, fehlgeschlagenes Paket liegt unter `sicherung\app-fehler-<Version>`.
 8. Nach einem erfolgreichen Update ersetzt die im Paket mitgelieferte `werkzeug\Update.ps1` das Update-Skript selbst.
 

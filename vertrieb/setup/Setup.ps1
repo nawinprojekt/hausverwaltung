@@ -143,7 +143,16 @@ Sag "Firewall: Port $Port (Büronetz) sowie 80 und 443 (Zugang von außen, nur w
 & powercfg /change standby-timeout-ac 0 | Out-Null
 & powercfg /change hibernate-timeout-ac 0 | Out-Null
 Sag "Energie: kein Ruhezustand im Netzbetrieb."
-try { Add-MpPreference -ExclusionPath $Ziel -ErrorAction Stop; Sag "Virenschutz: $Ziel als Ausnahme eingetragen (Windows Defender)." } catch { Sag "Virenschutz: Ausnahme für $Ziel bitte im eingesetzten Programm eintragen." Yellow }
+# Virenschutz: ausgenommen wird nur der Dokumentordner (viele kleine JSON-Dateien, die der Server laufend schreibt).
+# Hochgeladene Dateien (daten\files, auch von der öffentlichen Bewerbungsseite) prüft der Virenschutz weiter.
+# Eine Ausnahme für den ganzen Ordner aus einem früheren Setup wird entfernt.
+$docs = Join-Path $Ziel 'daten\docs'
+try {
+  $mp = Get-MpPreference -ErrorAction Stop
+  @($mp.ExclusionPath) | Where-Object { $_ -and $_.TrimEnd('\') -eq $Ziel.TrimEnd('\') } | ForEach-Object { Remove-MpPreference -ExclusionPath $_ -ErrorAction Stop }
+  Add-MpPreference -ExclusionPath $docs -ErrorAction Stop
+  Sag "Virenschutz: nur $docs als Ausnahme (Windows Defender); Uploads werden weiter geprüft."
+} catch { Sag "Virenschutz: Ausnahme nur für $docs bitte im eingesetzten Programm eintragen – nicht für den ganzen Ordner." Yellow }
 
 # ---------------- Nächtliches Update ----------------
 Schritt "Nächtliches Update"

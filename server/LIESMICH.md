@@ -103,7 +103,7 @@ Caddy holt das HTTPS-Zertifikat automatisch. Der Node-Server selbst ist nur inte
    - Zuerst im **bisherigen Browser** unter Büro › Datensicherung eine Sicherungsdatei herunterladen.
    - Auf dem Server „Leer starten“ wählen.
    - Dann unter Büro › Datensicherung die Sicherungsdatei einspielen.
-5. Mitarbeiter anlegen: oben rechts über **/benutzer** (Adresse `…/benutzer`). Jede Person erhält ein Startpasswort, das sie danach selbst ändert. Danach in der Software unter Einstellungen › Mitarbeiter und Zugänge die Rechte vergeben.
+5. Mitarbeiter anlegen: oben rechts über **/benutzer** (Adresse `…/benutzer`). Jede Person erhält ein Startpasswort, das sie danach selbst ändert. Danach in der Software unter Einstellungen › Mitarbeiter und Zugänge die Rechte vergeben. Bewerber- und Interessentendaten bekommt nur, wer den Bereich „Vermietung“ hat (Abschnitt 22).
 
 Rollen auf dem Server:
 
@@ -231,6 +231,7 @@ Als Büronetz gelten Privat- und Loopback-Adressen (10.x, 172.16–31.x, 192.168
 - `server/data/files` enthält Fotos, Videos, Belege und Mail-Anhänge.
 - **Zweitkopie:** Mit `"filesBackupDir"` in `config.json` kopiert der Server jede Nacht alle neuen Dateien und die Sicherungen in einen zweiten Ordner. Das kann eine eingebundene Hetzner Storage Box sein, ein NAS oder ein zweites Laufwerk. Am besten zusätzlich die Server-Backups beim Anbieter einschalten (Hetzner: 20 % Aufpreis).
 - `server/data/protokoll/` hält fest, wer wann was gespeichert, versendet oder gelöscht hat (Abschnitt 21).
+- **Mit dem Windows-Setup** kopiert die nächtliche Update-Aufgabe (als SYSTEM) die Sicherungen der letzten drei Tage nach `sicherung\daten-nacht`. Diesen Ordner darf der Dienst nur lesen. Ein übernommener Serverprozess oder eine Schadsoftware unter dem Dienstkonto kann ihn also nicht löschen. Vorhandene Kopien werden nie überschrieben; es bleiben 14 Nächte.
 
 ## 21. Änderungsprotokoll mit Hash-Kette
 
@@ -242,6 +243,22 @@ Jeder Eintrag (wer, wann, was, bei gespeicherten Dokumenten der SHA-256-Hash des
 - **Stromausfall:** Eine halb geschriebene letzte Zeile wird beim Start entfernt und als eigener Eintrag vermerkt.
 - **Eine alte Sicherung einspielen** (Dateien in `data/docs` von Hand ersetzen) zeigt sich ebenfalls als Befund. Das ist gewollt: Es bleibt sichtbar, wann der Datenbestand außerhalb der Software ersetzt wurde. Die Sicherung über die App (⚙ Einstellungen › Datensicherung) läuft dagegen über die Software und wird normal protokolliert.
 - Test: `node tests/protokoll-test.js` (Eingriffe aller Art, Anker, Monatswechsel, abgeschnittene Zeile, 5.000 Einträge).
+
+## 22. Leserechte je Bereich
+
+Die Bereichsrechte aus Einstellungen › Mitarbeiter und Zugänge gelten für die sensiblen Listen auch auf dem Server, nicht nur in der Ansicht. Ohne sie liefert der Server diese Listen nicht aus, weder beim Laden noch als Live-Änderung, und nimmt auch keine Änderungen daran an:
+
+| Liste | Nötiges Recht |
+|---|---|
+| Selbstauskünfte, Anfragen, Suchprofile, Besichtigungen, GwG-Prüfungen, Maklerverträge, Provisionen | Bereich „Vermietung“ (intern `Vermarktung`) |
+| Festgehaltene Bonusverteilungen | nur Admins |
+
+- Maßgeblich ist der Mitarbeiter-Eintrag, der mit dem Anmeldekonto verknüpft ist („freigeschaltet“). Ein Konto ohne verknüpften Eintrag sieht diese Listen nicht. Admins sehen alles.
+- Ändert der Admin die Rechte, laden die offenen Browser der betroffenen Person die Daten sofort neu. Kommt ein Recht hinzu, erscheinen die Listen. Fällt es weg, verschwinden sie aus dem Browser.
+- Einträge in einer gesperrten Liste speichert der Server nicht. Die App sagt das einmal und verwirft sie, statt es immer wieder zu versuchen.
+- Arbeitszeit, Urlaub und Überstunden bleiben für alle lesbar, weil jede Person ihre eigenen Zeiten bucht. Kennzahlen und Bonus rechnet nur die Admin-Ansicht.
+- Die Rollenvorlagen (Hausmeister, Buchhaltung, Vermietung, Beirat, Sachbearbeitung) setzen die heutigen Bereichsnamen. Ältere Vorlagen setzten Namen wie „Vermietung“ oder „Rechnungen“, die als Recht nicht mehr gelten. Bitte die Rechte bestehender Mitarbeiter einmal ansehen.
+- Test: `node tests/leserechte-test.js` (startet einen Server mit leerem Datenordner, 24 Prüfungen).
 
 ## 10. Bankzugänge (Kontoauszüge direkt von der Bank)
 
@@ -378,11 +395,11 @@ Unter `…/ki` (Admin, verlinkt auf „Benutzer und Server“) wird die KI einge
 
 Unter `…/fernwartung` (Admin, verlinkt auf „Benutzer und Server“ und „Zentrale und Lizenz“) steht, wie der Hersteller helfen darf. Der Weg geht immer über die Zentrale: Der Server fragt sie alle zwei Minuten (`POST <Zentrale>/api/fernwartung`, angemeldet mit Kundennummer und Schlüssel aus Abschnitt 18). Von außen wird nichts hereingeschoben, eine Bildschirmfernsteuerung gibt es nicht. Welche Stufen gebucht sind, steht in der Lizenz; nicht gebuchte sieht der Admin ausgegraut.
 
-- **Ferndiagnose** (im Grundpreis): Auf Anforderung der Zentrale schickt der Server Version, Rechnerwerte, Konfiguration ohne Passwörter und Schlüssel, Dateigrößen und die technischen Zeilen der Protokolle (Server, Dienst-Wächter, Update). Darin werden E-Mail-Adressen, IBAN, Telefonnummern, das letzte Stück von IP-Adressen, Texte in Anführungszeichen, Pfade unter den Datenordnern und Kontonamen in Pfaden unkenntlich gemacht. Kundendaten gehen nicht hinaus. „Was gesendet würde“ zeigt den genauen Inhalt. Ohne „automatisch senden“ wartet die Anforderung, bis der Admin „Diagnose jetzt senden“ wählt.
+- **Ferndiagnose** (im Grundpreis): Auf Anforderung der Zentrale schickt der Server Version, Rechnerwerte, Konfiguration ohne Passwörter und Schlüssel, Dateigrößen und Zeilen der Protokolle. Vom Server- und Dienstprotokoll gehen nur Zeilen mit einer bekannten Form hinaus (Positivliste in `server/fernwartung.js`, `ZEILEN`). Variable Teile aus den Daten werden darin zu „…“: Betreff, Namen von Bankkonten, Personen, Dateien und Browsern, der Einrichtungscode. Alle anderen Zeilen fallen weg; die Diagnose nennt nur ihre Anzahl. Neue Protokollzeilen im Server brauchen deshalb einen Eintrag in der Liste, sonst fehlen sie in der Diagnose. Vom Update-Protokoll gehen die technischen Zeilen hinaus. Überall werden E-Mail-Adressen, IBAN, Telefonnummern, das letzte Stück von IP-Adressen, Texte in Anführungszeichen, Pfade unter den Datenordnern und Kontonamen in Pfaden unkenntlich gemacht. Kundendaten gehen nicht hinaus. „Was gesendet würde“ zeigt den genauen Inhalt. Ohne „automatisch senden“ wartet die Anforderung, bis der Admin „Diagnose jetzt senden“ wählt.
 - **Wartungsbefehle** (Stufe „Wartungsbefehle“): Dienst neu starten, Update jetzt holen, auf die vorige Version zurück, Daten prüfen (wie die Nachtprüfung), Sicherung jetzt. Jeder Befehl ist von der Zentrale mit dem Lizenzschlüssel signiert (geprüft mit `server/lizenz-oeffentlich.pem`), gehört zu genau einer Kundennummer, gilt 24 Stunden und läuft nur einmal. Einstellung je Server: automatisch ausführen, erst nach Freigabe (Hinweis im Posteingang, Admin gibt frei oder lehnt ab) oder aus. Neustart geht nur unter dem Dienst-Wächter des Setups, Update und Rückfall nur mit dem Setup: Der Server legt `protokoll\wartung-auftrag.json` ab, die Aufgabe „Hausverwaltung mit Wissen - Wartung“ führt `Update.ps1 -Auftrag` innerhalb von fünf Minuten aus und schreibt das Ergebnis zurück.
 - **Support-Sitzung** (Stufe „Support-Sitzung“): Der Admin gibt sie je Fall frei, mit Dauer (30 Minuten bis 4 Stunden) und Rechten (nur lesen, Mitarbeiter oder Admin). Die Zentrale bekommt einen Link `<Adresse>/support/<Zeichen>`, die sechsstellige PIN sieht nur der Admin und nennt sie am Telefon. Der Support arbeitet als eigener Benutzer „Support Hersteller“ in der normalen Oberfläche; jede Änderung steht im Änderungsprotokoll. Benutzer, Passwörter, Zugang von außen, Zentrale und Fernwartung bleiben für ihn gesperrt. Nach Ablauf, „Sitzung beenden“ oder fünf falschen PINs ist der Benutzer gelöscht und der Link ungültig. Ohne Adresse von außen (Abschnitt 17) erreicht der Support den Server nicht; die Seite sagt das.
 - **Fälle:** Jede Hilfe bekommt in der Zentrale einen Fall mit Ursache. Softwarefehler sind kostenlos; Bedienfehler, Hardware oder Netz des Kunden und Kundenwünsche werden nach Aufwand berechnet. Der Admin sieht alle Fälle mit Ursache und Minuten und kann unter „Hilfe anfordern“ selbst einen Fall eröffnen.
-- **Dateien und Test:** Stand in `data/fernwartung.json` (Befehle, Sitzungen, Fälle, Diagnosen). Freigaben, Anmeldungen, Befehle und Anfragen stehen im Audit. Test: `node tests/fernwartung-test.js` (startet eine Zentrale auf 127.0.0.1, 44 Prüfungen).
+- **Dateien und Test:** Stand in `data/fernwartung.json` (Befehle, Sitzungen, Fälle, Diagnosen). Freigaben, Anmeldungen, Befehle und Anfragen stehen im Audit. Test: `node tests/fernwartung-test.js` (startet eine Zentrale auf 127.0.0.1, 45 Prüfungen).
 
 ## Befehle
 

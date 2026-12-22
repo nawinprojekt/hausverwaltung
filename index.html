@@ -69,7 +69,7 @@ span.w{background:color-mix(in srgb,#e5484d 13%,transparent);color:#e5484d;paddi
  function emit(col,ch){if(!ch.length)return;SUB[col].forEach(function(f){try{f.cb(snap(ch))}catch(e){console.error(e)}})}
  function apply(col,id,b){if(!K[col])return;var had=K[col].has(id);if(b==null){if(had){K[col].delete(id);emit(col,[chg('removed',id)])}return}
   if(had&&JSON.stringify(K[col].get(id))===JSON.stringify(b))return;K[col].set(id,b);emit(col,[chg(had?'modified':'added',id,b)])}
- async function fetchAll(){var a=await api('GET','/api/col?c=c'),b=await api('GET','/api/col?c=d');return{c:a,d:b,seq:a.seq<b.seq?a.seq:b.seq}}
+ async function fetchAll(){var a=await api('GET','/api/col?c=c'),b=await api('GET','/api/col?c=d');window.HV_VERBORGEN=b.verborgen||a.verborgen||[];return{c:a,d:b,seq:a.seq<b.seq?a.seq:b.seq}}
  async function resync(){try{var r=await fetchAll();['c','d'].forEach(function(col){var seen={};r[col].docs.forEach(function(x){seen[x.id]=1;apply(col,x.id,x.data)});Array.from(K[col].keys()).forEach(function(id){if(!seen[id])apply(col,id,null)})})}catch(e){}}
  function openES(since){if(es)try{es.close()}catch(e){}
   es=new EventSource('/api/events?since='+encodeURIComponent(since||''));
@@ -141,6 +141,8 @@ const L=k=>D[k]||(D[k]=[]),sv=()=>{try{localStorage.setItem('hv2',JSON.stringify
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const N=(k,f)=>L(k).map(r=>r[f||'name']).filter(Boolean),KO=()=>L('konten').filter(r=>!r.obj||!S.o||r.obj==cob()).map(r=>r.nr+' '+r.bez);
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+/* Wert als JavaScript-Text in einem HTML-Attribut (onclick="f(${jq(name)})"): JSON-Anführung, danach für HTML maskiert. Nie zusätzlich in '…' setzen. */
+const jq=x=>JSON.stringify(String(x==null?'':x)).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=i=>document.getElementById(i),dt=d=>d?new Date(d).toLocaleDateString('de-DE'):'',days=d=>Math.round((new Date(d)-new Date())/864e5);
 const mo=(t,h)=>{$('mo').innerHTML=`<div class="modal" onclick="if(event.target==this)this.remove()"><div class="card"><h3>${t}</h3>${h}<p><button class="btn" onclick="this.closest('.modal').remove()">Schließen</button></p></div></div>`};
 let S={t:'Verwaltungsvertrag',s:{},o:null,ot:'Stammdaten',f:{},set:false,sel:{}};
@@ -1949,10 +1951,12 @@ async function plBlobs(){if(PL._bb||!PL.db)return;PL._bb=1;try{for(const h of[..
   let n=0;const walk=v=>{if(Array.isArray(v)){for(let i=0;i<v.length;i++){const x=v[i];if(typeof x=='string'){if(x.startsWith('blob~')&&BL.d[x.slice(5)]){v[i]=BL.d[x.slice(5)];n++}}else walk(x)}}else if(v&&typeof v=='object')for(const k in v){const x=v[k];if(typeof x=='string'){if(x.startsWith('blob~')&&BL.d[x.slice(5)]){v[k]=BL.d[x.slice(5)];n++}}else walk(x)}};walk(D);if(n){plCache();plRender()}}finally{PL._bb=0}}
 
 /* ---------- Abgleich: lokale Änderungen hochladen ---------- */
+/* Listen ohne Leserecht (Servermodus, z. B. Bewerberdaten ohne den Bereich Vermietung) werden weder hochgeladen noch gelöscht */
+const plHid=k=>!!(window.HV_VERBORGEN&&window.HV_VERBORGEN.indexOf(k)>=0);
 function plDiff(){const ops=[],seen={};
- for(const k of Object.keys(D)){if(LOCK.includes(k)||D[k]===undefined)continue;const{t,m}=atomsOf(D[k]),kt=k+'|'+t;seen[kt]=1;const b=BASE[kt]||{};
+ for(const k of Object.keys(D)){if(LOCK.includes(k)||D[k]===undefined)continue;if(plHid(k)){const v=D[k];if(v&&typeof v=='object'&&(Array.isArray(v)?v.length:Object.keys(v).length)){D[k]=Array.isArray(v)?[]:{};if(!PL.hidT){PL.hidT=1;plToast('Einträge aus einem Bereich, für den du keine Berechtigung hast (z. B. Vermietung), speichert der Server nicht.')}}continue}const{t,m}=atomsOf(D[k]),kt=k+'|'+t;seen[kt]=1;const b=BASE[kt]||{};
   for(const id in m)if(b[id]!==m[id]&&!(t=='a'&&!IDRX.test(id)))ops.push([k,t,id,m[id]]);for(const id in b)if(!(id in m))ops.push([k,t,id,null])}
- for(const kt in BASE){if(seen[kt])continue;const i=kt.lastIndexOf('|'),k=kt.slice(0,i);if(LOCK.includes(k))continue;for(const id in BASE[kt])ops.push([k,kt.slice(i+1),id,null])}
+ for(const kt in BASE){if(seen[kt])continue;const i=kt.lastIndexOf('|'),k=kt.slice(0,i);if(LOCK.includes(k)||plHid(k))continue;for(const id in BASE[kt])ops.push([k,kt.slice(i+1),id,null])}
  return ops}
 function plPick(k,t,len,proj){const col=ADMK.includes(k)?'c':'d',pre=col+'/'+k+'.'+t+'~';let max=-1;
  for(const p in RD)if(p.startsWith(pre))max=Math.max(max,RD[p].n);for(const p in proj)if(p.startsWith(pre))max=Math.max(max,+p.slice(pre.length));
@@ -2932,7 +2936,7 @@ function joinNo(u){D.joins=L('joins').filter(j=>j.uid!=u);sv();R()}
 async function pnLoad(ids){if(!PL.user||!ids.length)return;PL.pn=PL.pn||{};const need=ids.filter(i=>!(i in PL.pn));if(!need.length)return;need.forEach(i=>PL.pn[i]='');try{const p=await PL.user.profiles(need);need.forEach(i=>{PL.pn[i]=(p[i]&&p[i].name)||''});if(S.set&&!($('mo')&&$('mo').innerHTML))R()}catch(e){}}
 function teamCard(){const db=PL.mode=='db',ma=L('ma'),jo=db?L('joins'):[],free=ma.filter(m=>!m.uid);if(db)pnLoad(jo.map(j=>j.uid).concat(ma.map(m=>m.uid).filter(Boolean)));const pn=PL.pn||{};
  return `<div class="card"><h3>Mitarbeiter und Zugänge</h3>
- ${jo.length?`<div class="hint wa"><b>${jo.length} neue Anmeldung(en)</b> – diese Personen haben die Seite geöffnet und warten auf die Freischaltung.</div>${tbl(['Person','Seit','Zuordnen zu',''],jo.map(j=>`<tr><td>${esc(pn[j.uid]||'Name wird geladen …')}</td><td>${dt(j.datum)}</td><td><select id="jl_${esc(j.uid)}"><option value="neu">Als neuen Mitarbeiter anlegen</option>${free.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></td><td><button class="btn p" onclick="maLink('${esc(j.uid)}',$('jl_${esc(j.uid)}').value)">Freischalten</button> <button class="btn" onclick="joinNo('${esc(j.uid)}')">Ablehnen</button></td></tr>`))}`:''}
+ ${jo.length?`<div class="hint wa"><b>${jo.length} neue Anmeldung(en)</b> – diese Personen haben die Seite geöffnet und warten auf die Freischaltung.</div>${tbl(['Person','Seit','Zuordnen zu',''],jo.map(j=>`<tr><td>${esc(pn[j.uid]||'Name wird geladen …')}</td><td>${dt(j.datum)}</td><td><select id="jl_${esc(j.uid)}"><option value="neu">Als neuen Mitarbeiter anlegen</option>${free.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></td><td><button class="btn p" onclick="maLink(${jq(j.uid)},$('jl_${esc(j.uid)}').value)">Freischalten</button> <button class="btn" onclick="joinNo(${jq(j.uid)})">Ablehnen</button></td></tr>`))}`:''}
  ${tbl(['Name','Zugang','Zahlungen freigeben','Schreiben freigeben','Rechte',''],ma.map(m=>{const n=Object.values(m.r||{}).filter(Boolean).length;return `<tr><td>${esc(m.name)}</td><td>${db?(m.uid?`<span class="tag g">verknüpft</span> <span class="mu">${esc(pn[m.uid]||'')}</span>${m.uid==PL.uid?' <span class="mu">(du)</span>':''}`:'<span class="tag">kein Zugang</span>'):'<span class="mu">–</span>'}</td><td><input type="checkbox" ${m.zf?'checked':''} onchange="upd('ma','${m.id}','zf',this.checked)"></td><td><input type="checkbox" ${m.sf?'checked':''} onchange="upd('ma','${m.id}','sf',this.checked)"></td><td>${n} von ${MOD.length} Bereichen <button class="btn" onclick="maAllR('${m.id}',1)">Alle</button> <button class="btn" onclick="maAllR('${m.id}',0)">Keine</button></td><td>${db&&m.uid?`<button class="btn" onclick="maUnlink('${m.id}')">Zugang trennen</button>`:''}</td></tr>`}))}
  <div class="f" style="margin-top:10px"><input id="ma_n" placeholder="Name des Mitarbeiters"><button class="btn p" onclick="maNew()">Mitarbeiter anlegen</button></div>
  <p class="mu">${db?'So kommt ein Mitarbeiter hinein: 1. Im Teilen-Menü des Artefakts die Person als <b>Mitwirkenden</b> einladen. 2. Die Person öffnet die Seite – ihre Anmeldung erscheint hier. 3. Du schaltest sie frei und legst die Rechte fest. Einstellungen, Vorlagen, Mitarbeiter und Regeln kann nur der Admin ändern (Eigentümer oder Bearbeiter des Artefakts); das setzt die Datenbank durch, nicht nur die Oberfläche. Die Bereichs-Rechte unten blenden Reiter aus – technisch können freigeschaltete Mitarbeiter alle gemeinsamen Daten lesen.':'Ohne gemeinsame Datenbank gibt es keine echten Zugänge: „Ich bin …“ oben rechts ist nur eine Auswahl. Echte Anmeldung und Rechte greifen, wenn die Seite als Claude-Artefakt geöffnet wird.'} „Zahlungen freigeben“ erlaubt die Freigabe von Rechnungen; welche Bereiche jemand sieht, legst du in der Tabelle „Zugriffsrechte“ weiter unten genau fest.</p></div>`}
@@ -3763,7 +3767,7 @@ function akView(){S.ak=S.ak||{q:'',t:''};const q=S.ak.q.toLowerCase().split(/\s+
 function akOpen(key){const a=akInfo(key),sd=stammData(key);if(!a||!sd)return;S.ako=key;const dk=L('doks').filter(d=>akKey(d.zt,d.zi)==key).sort((x,y)=>((x.datum||'')+(x.zeit||''))<((y.datum||'')+(y.zeit||''))?1:-1),pf=(D.aktp||{})[key];
  mo(esc(sd.titel),`<div class="vg"><p class="mu">${esc(sd.unter)}</p>
  <p><button class="btn p" data-k="${esc(key)}" onclick="dkNeu(this.dataset.k)">Neues Schreiben</button> <button class="btn" data-k="${esc(key)}" onclick="stammPdf(this.dataset.k)">Stammblatt als PDF</button>${ablOn()&&pf&&AB.st.show?` <button class="btn" data-k="${esc(key)}" onclick="akOrdner(this.dataset.k)">Ordner öffnen</button>`:''}</p>
- ${a.t=='p'?`<p><label>Postanschrift, falls sie von der Objektadresse abweicht (Straße, PLZ Ort)<br><input value="${esc(a.rec.adr||'')}" style="width:100%;max-width:520px" onchange="upd('zugaenge','${esc(a.rec.id)}','adr',this.value.trim())"></label></p>`:''}
+ ${a.t=='p'?`<p><label>Postanschrift, falls sie von der Objektadresse abweicht (Straße, PLZ Ort)<br><input value="${esc(a.rec.adr||'')}" style="width:100%;max-width:520px" onchange="upd('zugaenge',${jq(a.rec.id)},'adr',this.value.trim())"></label></p>`:''}
  <h3>Schreiben und Entwürfe</h3>${dk.length?tbl(['Datum','Titel','Art','Status'],dk.slice(0,100).map(d=>`<tr class="cl" onclick="dkOpen('${d.id}')"><td>${dD(d.datum)}</td><td style="white-space:normal">${esc(d.titel)}</td><td>${esc(d.art||'')}</td><td>${dkTag(d)}</td></tr>`)):'<p class="mu">Noch keine Schreiben in dieser Akte.</p>'}
  <div id="ak_files"></div>${stammHtml({sek:sd.sek.filter(s=>s.h!='Schreiben in der Akte')})}</div>`);moWide();if(typeof akFiles=='function')akFiles(key)}
 
@@ -5929,17 +5933,17 @@ function rlView(){
  '<div class="f"><select onchange="S.rlo=this.value;R()">'+L('objekte').filter(isW).map(function(o){return '<option '+(o.name==obj?'selected':'')+'>'+esc(o.name)+'</option>'}).join('')+'</select></div>'+
  '<p>Gesamtfläche: '+String(r.fl).replace('.',',')+' m² · Gebäudealter: '+(r.alter||'unbekannt')+' Jahre'+(fnum(L('objekte').find(function(x){return x.name==obj}).baujahr)?'':' <span class="w">(Baujahr im Objekt eintragen!)</span>')+'</p>'+
  tbl(['','Bauteil','Kosten €/m²','Lebensdauer (J.)','Erneuerungskosten','Jährl. Rücklage'],r.bt.map(function(x,i){
-  return '<tr data-rl=\''+esc(JSON.stringify({name:x.name,kosten:x.kosten,lz:x.lz,aktiv:x.aktiv}))+'\'>'+
-  '<td><input type="checkbox" '+(x.aktiv?'checked':'')+' onchange="rlSave(\''+esc(obj)+'\')" title="Aktiv"></td>'+
+  return '<tr data-rl="'+esc(JSON.stringify({name:x.name,kosten:x.kosten,lz:x.lz,aktiv:x.aktiv}))+'">'+
+  '<td><input type="checkbox" '+(x.aktiv?'checked':'')+' onchange="rlSave('+jq(obj)+')" title="Aktiv"></td>'+
   '<td>'+esc(x.name)+'</td>'+
-  '<td><input type="number" value="'+esc(x.kosten)+'" style="width:80px" onchange="rlSave(\''+esc(obj)+'\')" title="€/m²"></td>'+
-  '<td><input type="number" value="'+esc(x.lz)+'" style="width:60px" onchange="rlSave(\''+esc(obj)+'\')" title="Jahre"></td>'+
+  '<td><input type="number" value="'+esc(x.kosten)+'" style="width:80px" onchange="rlSave('+jq(obj)+')" title="€/m²"></td>'+
+  '<td><input type="number" value="'+esc(x.lz)+'" style="width:60px" onchange="rlSave('+jq(obj)+')" title="Jahre"></td>'+
   '<td>'+eur(x.ek||0)+'</td>'+
   '<td><b>'+eur(x.jrl||0)+'</b></td></tr>'}))+
  '<tr><td colspan="5" style="text-align:right"><b>Empfohlene Rücklage / Jahr</b></td><td><b>'+eur(r.sum)+'</b></td></tr>'+
  '<tr><td colspan="5" style="text-align:right"><b>Empfohlene Rücklage / Monat</b></td><td><b>'+eur(r.monat)+'</b></td></tr></table></div>'+
  (totalMea?'<div class="card"><h3>Rücklage je Einheit</h3>'+tbl(['Einheit','MEA','Anteil %','Rücklage / Monat'],es.map(function(e){var anteil=fnum(e.mea)/totalMea;return '<tr><td>'+esc(e.einh)+'</td><td>'+String(fnum(e.mea))+'</td><td>'+String(Math.round(anteil*10000)/100).replace('.',',')+'</td><td><b>'+eur(Math.round(r.monat*anteil*100)/100)+'</b></td></tr>'}))+
- '<p><button class="btn p" onclick="rlApply(\''+esc(obj)+'\','+r.sum+')">Rücklage ins Objekt übernehmen ('+eur(r.sum)+'/Jahr)</button></p></div>':'')+
+ '<p><button class="btn p" onclick="rlApply('+jq(obj)+','+r.sum+')">Rücklage ins Objekt übernehmen ('+eur(r.sum)+'/Jahr)</button></p></div>':'')+
  '<div class="card"><p class="mu" style="white-space:normal"><b>Peters\'sche Formel:</b> Jährliche Rücklage = Erneuerungskosten ÷ Restlebensdauer. Die Erneuerungskosten ergeben sich aus den Kosten je Quadratmeter (Richtwerte, anpassbar) × Gesamtfläche. Die Restlebensdauer berücksichtigt das Gebäudealter. Die Werte sind Richtwerte – die tatsächlichen Kosten hängen von Bauweise, Zustand und Region ab. Die Peters\'sche Formel ist eine anerkannte Methode, aber kein Gesetz; der BGH hat sie 2021 als Orientierung bestätigt. Ergänzend empfiehlt sich eine Zustandserfassung (Instandhaltungsplan).</p></div>'}
 function rlApply(obj,sum){
  var o=L('objekte').find(function(x){return x.name==obj});
@@ -6007,7 +6011,7 @@ function nkAnpassung(obj,jahr){
    var vorschlag=Math.round(istMonat*1.1*100)/100;
    var diff=Math.round((vorschlag-vzMonat)*100)/100;
    return '<tr><td>'+esc(x.mieter)+'</td><td>'+esc(x.einh)+'</td><td>'+eur(istMonat)+'</td><td>'+eur(vzMonat)+'</td><td><b>'+eur(vorschlag)+'</b></td><td class="'+(diff>0?'w':'ok')+'">'+eur(diff)+'</td></tr>'}))+
-  '<p><button class="btn p" onclick="nkAnpApply(\''+esc(obj)+'\',\''+esc(jahr)+'\')">Vorauszahlungen im Mietvertrag aktualisieren</button></p>'+
+  '<p><button class="btn p" onclick="nkAnpApply('+jq(obj)+','+jq(jahr)+')">Vorauszahlungen im Mietvertrag aktualisieren</button></p>'+
   '<p class="mu">Die Anpassung erfolgt mit 10 % Aufschlag auf die tatsächlichen Kosten. Eine Anpassung der NK-Vorauszahlung ist nach § 560 BGB bei jeder Abrechnung möglich.</p>';
  mo('NK-Vorauszahlung anpassen – '+esc(obj),html)}
 function nkAnpApply(obj,jahr){
@@ -6030,9 +6034,9 @@ XV.NkAbrV=function(){
  var workflow='<div class="card"><h3>Workflow</h3>'+
   '<p>Status: <b>'+esc(st)+'</b></p>'+
   '<div class="f">'+
-  (st=='Entwurf'?'<button class="btn p" onclick="nkSetStatus(\''+esc(obj)+'\',\''+esc(j)+'\',\'beschlossen\')">Als beschlossen markieren</button>':'')+
-  (st=='beschlossen'?'<button class="btn p" onclick="nkSoll(\''+esc(obj)+'\',\''+esc(j)+'\');nkAuszahlung(\''+esc(obj)+'\',\''+esc(j)+'\');nkSetStatus(\''+esc(obj)+'\',\''+esc(j)+'\',\'abgerechnet\')">Sollstellungen + Auszahlungen erzeugen</button>':'')+
-  ' <button class="btn" onclick="nkAnpassung(\''+esc(obj)+'\',\''+esc(j)+'\')">NK-Vorauszahlung anpassen</button>'+
+  (st=='Entwurf'?'<button class="btn p" onclick="nkSetStatus('+jq(obj)+','+jq(j)+',\'beschlossen\')">Als beschlossen markieren</button>':'')+
+  (st=='beschlossen'?'<button class="btn p" onclick="nkSoll('+jq(obj)+','+jq(j)+');nkAuszahlung('+jq(obj)+','+jq(j)+');nkSetStatus('+jq(obj)+','+jq(j)+',\'abgerechnet\')">Sollstellungen + Auszahlungen erzeugen</button>':'')+
+  ' <button class="btn" onclick="nkAnpassung('+jq(obj)+','+jq(j)+')">NK-Vorauszahlung anpassen</button>'+
   '</div>'+
   '<p class="mu">Entwurf → nach Beschluss in der ETV als „beschlossen" markieren → dann Sollstellungen (Nachzahlung/Guthaben) und Überweisungsaufträge (Guthaben-Auszahlung) erzeugen.</p></div>';
  return base+workflow}}
@@ -6062,8 +6066,8 @@ function kautAbr(mvid){
   '<p><b>Auszahlungsbetrag: '+eur(Math.max(0,auszahlung))+'</b></p>'+
   (auszahlung<0?'<p class="w">Der Mieter schuldet noch '+eur(Math.abs(auszahlung))+'.</p>':'')+
   '<p>Kautionskonto: '+esc(kbank)+'</p>'+
-  '<div class="f"><button class="btn p" onclick="kautBrief(\''+esc(mvid)+'\','+auszahlung+')">Abrechnungsschreiben erzeugen</button>'+
-  (auszahlung>0?' <button class="btn" onclick="kautUew(\''+esc(mvid)+'\','+auszahlung+')">Überweisung anlegen</button>':'')+
+  '<div class="f"><button class="btn p" onclick="kautBrief('+jq(mvid)+','+auszahlung+')">Abrechnungsschreiben erzeugen</button>'+
+  (auszahlung>0?' <button class="btn" onclick="kautUew('+jq(mvid)+','+auszahlung+')">Überweisung anlegen</button>':'')+
   '</div>'+
   '<p class="mu">Die Kaution muss innerhalb einer angemessenen Frist (3–6 Monate) nach Mietende abgerechnet werden. Der Vermieter darf einen angemessenen Teil für noch nicht abgerechnete Betriebskosten einbehalten.</p>';
  mo('Kautionsabrechnung',html)}
@@ -6088,7 +6092,7 @@ XV.Kaution=function(s){
  if(mvEnde.length){
   base+='<div class="card"><h3>Kautionsabrechnungen fällig</h3>'+
   tbl(['Mieter','Objekt','Mietende','Kaution','Aktion'],mvEnde.map(function(m){
-   return '<tr><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td>'+dt(m.ende)+'</td><td>'+eur(fnum(m.kaution))+'</td><td><button class="btn" onclick="kautAbr(\''+esc(m.id)+'\')">Abrechnen</button></td></tr>'}))+
+   return '<tr><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td>'+dt(m.ende)+'</td><td>'+eur(fnum(m.kaution))+'</td><td><button class="btn" onclick="kautAbr('+jq(m.id)+')">Abrechnen</button></td></tr>'}))+
   '</div>'}
  return base}}
 
@@ -6196,7 +6200,7 @@ function vbGen(obj){
   '<table><tr><td><b>Vermögen der WEG</b></td><td><b>'+eur(vermoegen)+'</b></td></tr></table>'+
   (totalMea?'<h4>Je Einheit (nach MEA)</h4>'+tbl(['Einheit','MEA','Anteil am Vermögen'],es.map(function(e){var anteil=fnum(e.mea)/totalMea;return '<tr><td>'+esc(e.einh)+'</td><td>'+String(fnum(e.mea))+'</td><td>'+eur(Math.round(vermoegen*anteil*100)/100)+'</td></tr>'}))+
   '<p class="mu">Pflicht seit WEG-Reform 2020 (§ 28 Abs. 4 WEG). Der Vermögensbericht wird zusammen mit der Jahresabrechnung auf der Eigentümerversammlung vorgelegt.</p>':'')+
-  '<p><button class="btn p" onclick="vbBrief(\''+esc(obj)+'\')">Als Entwurf speichern</button></p>')}
+  '<p><button class="btn p" onclick="vbBrief('+jq(obj)+')">Als Entwurf speichern</button></p>')}
 function vbBrief(obj){
  var text='Vermögensbericht der WEG '+obj+'\nStichtag: '+dt(td())+'\n\nDer Vermögensbericht wird in der Eigentümerversammlung vorgelegt (§ 28 Abs. 4 WEG).\n\nErstellt am '+dt(td())+' durch die Hausverwaltung.';
  dkMake({key:'vb|'+obj+'|'+td(),art:'Bericht',quelle:'Vermögensbericht',text:text});
@@ -6250,7 +6254,7 @@ function idxCalc(){
  if(!idxMv.length)return '<div class="card mu">Keine Indexmietverträge vorhanden. Markiere Mietverträge mit dem Feld „Index" (z. B. VPI-Basisjahr).</div>';
  var html='<div class="card"><h3>Indexmietverträge</h3>'+
   tbl(['Mieter','Objekt','Aktuelle Miete','Index-Basis','Letzte Anpassung','Aktion'],idxMv.map(function(m){
-   return '<tr><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td>'+eur(fnum(m.miete))+'</td><td>'+esc(m.idx)+'</td><td>'+(m.idxdat?dt(m.idxdat):'nie')+'</td><td><button class="btn" onclick="idxErh(\''+esc(m.id)+'\')">Erhöhung berechnen</button></td></tr>'}))+
+   return '<tr><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td>'+eur(fnum(m.miete))+'</td><td>'+esc(m.idx)+'</td><td>'+(m.idxdat?dt(m.idxdat):'nie')+'</td><td><button class="btn" onclick="idxErh('+jq(m.id)+')">Erhöhung berechnen</button></td></tr>'}))+
   '<p class="mu">Indexmiete (§ 557b BGB): Die Miete ändert sich im gleichen Verhältnis wie der VPI (Verbraucherpreisindex). Die Erhöhung muss schriftlich erklärt werden und gilt frühestens ab dem übernächsten Monat. Trage im Mietvertrag das Feld „Index" ein (z. B. „VPI 2020=100") und den aktuellen VPI-Wert.</p></div>';
  return html}
 function idxErh(mvid){
@@ -6269,7 +6273,7 @@ function idxErh(mvid){
   '<tr><td>Steigerung</td><td>'+String(prozent).replace('.',',')+' %</td></tr>'+
   '<tr><td>Bisherige Miete</td><td>'+eur(fnum(m.miete))+'</td></tr>'+
   '<tr><td><b>Neue Miete</b></td><td><b>'+eur(neueMiete)+'</b> (+'+eur(diff)+')</td></tr></table>'+
-  '<p><button class="btn p" onclick="idxApply(\''+esc(mvid)+'\','+neueMiete+')">Erhöhung anwenden + Schreiben erzeugen</button></p>')}
+  '<p><button class="btn p" onclick="idxApply('+jq(mvid)+','+neueMiete+')">Erhöhung anwenden + Schreiben erzeugen</button></p>')}
 function idxApply(mvid,neueMiete){
  var m=L('mv').find(function(x){return x.id==mvid});
  var alt=fnum(m.miete);
@@ -6324,7 +6328,7 @@ XV.P35aV=function(){
  return '<div class="card"><h3>§ 35a-Bescheinigungen erzeugen</h3>'+
   '<div class="f"><select onchange="S.p35o=this.value;R()">'+L('objekte').map(function(o){return '<option '+(o.name==obj?'selected':'')+'>'+esc(o.name)+'</option>'}).join('')+'</select>'+
   '<input type="number" value="'+esc(j)+'" style="max-width:100px" onchange="S.p35j=this.value;R()">'+
-  '<button class="btn p" onclick="p35a(\''+esc(obj)+'\',\''+esc(j)+'\')">Bescheinigungen erzeugen</button></div>'+
+  '<button class="btn p" onclick="p35a('+jq(obj)+','+jq(j)+')">Bescheinigungen erzeugen</button></div>'+
   '<p class="mu">Erzeugt für jeden Mieter eine Bescheinigung über die haushaltsnahen Dienstleistungen und Handwerkerleistungen (§ 35a EStG). Die Beträge werden aus den Buchungen mit entsprechenden Kontobezeichnungen ermittelt und nach Wohnflächenanteil verteilt.</p></div>'};
 
 if(!GR.Abrechnung.some(function(e){return e[0]=='CO2-Aufteilung'}))GR.Abrechnung.push(['CO2-Aufteilung','Co2V',null]);
@@ -6335,7 +6339,7 @@ XV.LeerV=function(){return leerstandView()};
 
 XO.Vermögensbericht=function(o){
  if(!isW(o))return '<div class="card mu">Vermögensbericht nur für WEG-Objekte.</div>';
- return '<div class="card"><h3>Vermögensbericht</h3><div class="f"><button class="btn p" onclick="vbGen(\''+esc(o.name)+'\')">Vermögensbericht erstellen</button></div><p class="mu">Pflicht seit WEG-Reform 2020 (§ 28 Abs. 4 WEG). Zeigt Aktiva, Passiva und Rücklage der WEG.</p></div>'};
+ return '<div class="card"><h3>Vermögensbericht</h3><div class="f"><button class="btn p" onclick="vbGen('+jq(o.name)+')">Vermögensbericht erstellen</button></div><p class="mu">Pflicht seit WEG-Reform 2020 (§ 28 Abs. 4 WEG). Zeigt Aktiva, Passiva und Rücklage der WEG.</p></div>'};
 
 if(GR.Vermarktung&&!GR.Vermarktung.some(function(e){return e[0]=='Indexmieterhöhung'}))GR.Vermarktung.push(['Indexmieterhöhung','Indexmieterhöhung',null]);
 XV.Indexmieterhöhung=function(){return idxCalc()};
@@ -6376,7 +6380,7 @@ function mahnView(){
    var o=sOpen?sOpen(s):fnum(s.betrag);
    var stufe=mahnStufe(s);
    var stufeT=stufe==0?'–':stufe==1?'Erinnerung':stufe==2?'1. Mahnung':stufe==3?'2. Mahnung':'Letzte';
-   return '<tr><td>'+esc(s.name||'')+'</td><td>'+esc(s.obj||'')+'</td><td>'+esc(s.art||'')+'</td><td>'+eur(o)+'</td><td>'+(s.faellig?dt(s.faellig):'–')+'</td><td>'+stufeT+'</td><td><button class="btn" onclick="mahnNext(\''+esc(s.id)+'\')">Nächste Mahnstufe</button></td></tr>'}))+
+   return '<tr><td>'+esc(s.name||'')+'</td><td>'+esc(s.obj||'')+'</td><td>'+esc(s.art||'')+'</td><td>'+eur(o)+'</td><td>'+(s.faellig?dt(s.faellig):'–')+'</td><td>'+stufeT+'</td><td><button class="btn" onclick="mahnNext('+jq(s.id)+')">Nächste Mahnstufe</button></td></tr>'}))+
   '<p class="mu">Zahlungserinnerung → 1. Mahnung (14 Tage) → 2. Mahnung (14 Tage) → Letzte Mahnung (7 Tage). Ab 2 Monaten Rückstand: fristlose Kündigung möglich (§ 543 Abs. 2 Nr. 3 BGB).</p></div>'}
 
 /* ==================== 12. STAFFELMIETERHÖHUNG (§557a BGB) ==================== */
@@ -6388,7 +6392,7 @@ function staffelCalc(){
    var stufen=[];
    try{stufen=JSON.parse(m.staffel)}catch(e){stufen=[]}
    var naechste=stufen.find(function(s){return s.ab&&s.ab>td()});
-   return '<tr><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td>'+eur(fnum(m.miete))+'</td><td>'+(naechste?dt(naechste.ab)+': '+eur(fnum(naechste.miete)):'keine weitere')+'</td><td><button class="btn" onclick="staffelApply(\''+esc(m.id)+'\')">Fällige Stufen anwenden</button></td></tr>'}))+
+   return '<tr><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td>'+eur(fnum(m.miete))+'</td><td>'+(naechste?dt(naechste.ab)+': '+eur(fnum(naechste.miete)):'keine weitere')+'</td><td><button class="btn" onclick="staffelApply('+jq(m.id)+')">Fällige Stufen anwenden</button></td></tr>'}))+
   '<p class="mu">Staffelmiete (§ 557a BGB): Die Miete erhöht sich zu festgelegten Zeitpunkten um einen bestimmten Betrag. Trage Staffelstufen als JSON im MV-Feld „Staffel" ein: [{\"ab\":\"2025-01-01\",\"miete\":\"650\"}]</p></div>';
  return html}
 function staffelApply(mvid){
@@ -6435,7 +6439,7 @@ function mietspiegelView(){
    var istQm=Math.round(fnum(m.miete)/fl*100)/100;
    var vgl=fnum(m.vglmiete)||0;
    var diff=vgl?Math.round((vgl-istQm)*100)/100:0;
-   return '<tr><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td>'+esc(m.einh)+'</td><td>'+String(fl).replace('.',',')+'</td><td>'+eur(istQm)+'</td><td>'+(vgl?eur(vgl):'<span class="w">eintragen</span>')+'</td><td class="'+(diff>0?'ok':'')+'">'+eur(diff)+'</td><td>'+(diff>0.01?'<button class="btn" onclick="mspErhoehung(\''+esc(m.id)+'\')">Erhöhung</button>':'–')+'</td></tr>'}))+
+   return '<tr><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td>'+esc(m.einh)+'</td><td>'+String(fl).replace('.',',')+'</td><td>'+eur(istQm)+'</td><td>'+(vgl?eur(vgl):'<span class="w">eintragen</span>')+'</td><td class="'+(diff>0?'ok':'')+'">'+eur(diff)+'</td><td>'+(diff>0.01?'<button class="btn" onclick="mspErhoehung('+jq(m.id)+')">Erhöhung</button>':'–')+'</td></tr>'}))+
   '<p class="mu">Trage im Mietvertrag das Feld „Vergleichsmiete" (€/m²) ein. Mieterhöhung bis zur ortsüblichen Vergleichsmiete: max. 20 % in 3 Jahren (Kappungsgrenze, §558 Abs. 3 BGB). Zustimmungsfrist: 2 Monate.</p></div>'}
 function mspErhoehung(mvid){
  var m=L('mv').find(function(x){return x.id==mvid});
@@ -6486,7 +6490,7 @@ function beschlView(){
  var gefiltert=bs.filter(function(b){return b.obj==obj});
  return '<div class="card"><h3>Beschlusssammlung – '+esc(obj)+'</h3>'+
   '<div class="f"><select onchange="S.bsObj=this.value;R()">'+L('objekte').filter(function(o){return isW(o)}).map(function(o){return '<option '+(o.name==obj?'selected':'')+'>'+esc(o.name)+'</option>'}).join('')+'</select>'+
-  '<button class="btn p" onclick="beschlNeu(\''+esc(obj)+'\')">+ Beschluss erfassen</button></div>'+
+  '<button class="btn p" onclick="beschlNeu('+jq(obj)+')">+ Beschluss erfassen</button></div>'+
   (gefiltert.length?tbl(['Nr.','Datum','TOP','Beschluss','Ergebnis','Status'],gefiltert.map(function(b,i){
    return '<tr><td>'+(i+1)+'</td><td>'+dt(b.datum||'')+'</td><td>'+esc(b.top||'')+'</td><td>'+esc(b.text||'')+'</td><td>'+esc(b.ergebnis||'')+'</td><td>'+esc(b.status||'gültig')+'</td></tr>'})):'<p class="mu">Noch keine Beschlüsse erfasst.</p>')+
   '<p class="mu">Die Beschlusssammlung ist Pflicht nach § 24 Abs. 7 WEG. Jeder Eigentümer hat Einsichtsrecht.</p></div>'}
@@ -6528,11 +6532,11 @@ function rwmView(){
  var objRwm=rwm.filter(function(r){return r.obj==obj});
  return '<div class="card"><h3>Rauchwarnmelder – '+esc(obj)+'</h3>'+
   '<div class="f"><select onchange="S.rwmObj=this.value;R()">'+L('objekte').map(function(o){return '<option '+(o.name==obj?'selected':'')+'>'+esc(o.name)+'</option>'}).join('')+'</select>'+
-  '<button class="btn p" onclick="rwmNeu(\''+esc(obj)+'\')">+ Melder erfassen</button>'+
-  '<button class="btn" onclick="rwmProtokoll(\''+esc(obj)+'\')">Prüfprotokoll erzeugen</button></div>'+
+  '<button class="btn p" onclick="rwmNeu('+jq(obj)+')">+ Melder erfassen</button>'+
+  '<button class="btn" onclick="rwmProtokoll('+jq(obj)+')">Prüfprotokoll erzeugen</button></div>'+
   (objRwm.length?tbl(['Einheit','Raum','Melder-Nr.','Letzte Prüfung','Status','Aktion'],objRwm.map(function(r){
    var ueberfaellig=r.pruefung&&ad(r.pruefung,365)<td();
-   return '<tr class="'+(ueberfaellig?'w':'')+'"><td>'+esc(r.einh||'')+'</td><td>'+esc(r.raum||'')+'</td><td>'+esc(r.nr||'')+'</td><td>'+(r.pruefung?dt(r.pruefung):'nie')+'</td><td>'+(ueberfaellig?'<b>überfällig</b>':'OK')+'</td><td><button class="btn" onclick="rwmPruef(\''+esc(r.id)+'\')">Geprüft</button></td></tr>'})):'<p class="mu">Keine Melder erfasst.</p>')+
+   return '<tr class="'+(ueberfaellig?'w':'')+'"><td>'+esc(r.einh||'')+'</td><td>'+esc(r.raum||'')+'</td><td>'+esc(r.nr||'')+'</td><td>'+(r.pruefung?dt(r.pruefung):'nie')+'</td><td>'+(ueberfaellig?'<b>überfällig</b>':'OK')+'</td><td><button class="btn" onclick="rwmPruef('+jq(r.id)+')">Geprüft</button></td></tr>'})):'<p class="mu">Keine Melder erfasst.</p>')+
   '<p class="mu">Rauchwarnmelder: jährliche Funktionsprüfung Pflicht (Landesbauordnung). Zuständig: Mieter (Betriebsbereitschaft) oder Vermieter (je nach Bundesland).</p></div>'}
 function rwmNeu(obj){
  D.rwm=D.rwm||[];
@@ -6563,7 +6567,7 @@ function legioView(){
   '<table><tr><td>Letzte Prüfung</td><td>'+(letztePruef?dt(letztePruef):'<span class="w">nicht erfasst</span>')+'</td></tr>'+
   '<tr><td>Nächste Prüfung</td><td>'+(naechste?'<span class="'+(ueberfaellig?'w':'ok')+'">'+dt(naechste)+(ueberfaellig?' – ÜBERFÄLLIG':'')+'</span>':'–')+'</td></tr>'+
   '<tr><td>Intervall</td><td>alle 3 Jahre</td></tr></table>'+
-  '<div class="f"><button class="btn p" onclick="legioDone(\''+esc(obj)+'\')">Prüfung dokumentieren</button></div>'+
+  '<div class="f"><button class="btn p" onclick="legioDone('+jq(obj)+')">Prüfung dokumentieren</button></div>'+
   '<p class="mu">Trinkwasserverordnung (TrinkwV): Großanlagen zur Trinkwassererwärmung (>400 l Speicher oder >3 l Leitungsvolumen) müssen alle 3 Jahre auf Legionellen untersucht werden. Meldepflicht bei >100 KBE/100 ml ans Gesundheitsamt.</p></div>'}
 function legioDone(obj){
  var o=L('objekte').find(function(x){return x.name==obj});
@@ -6644,7 +6648,7 @@ function versSchadenView(){
  return '<div class="card"><h3>Versicherungsschäden</h3>'+
   '<button class="btn p" onclick="versSchadenNeu()">+ Schaden melden</button>'+
   (vs.length?tbl(['Datum','Objekt','Art','Versicherung','Schadensnr.','Status','Betrag','Aktion'],vs.map(function(v){
-   return '<tr><td>'+dt(v.datum||'')+'</td><td>'+esc(v.obj||'')+'</td><td>'+esc(v.art||'')+'</td><td>'+esc(v.versicherung||'')+'</td><td>'+esc(v.snr||'')+'</td><td>'+esc(v.status||'gemeldet')+'</td><td>'+(v.betrag?eur(fnum(v.betrag)):'–')+'</td><td><button class="btn" onclick="versSchadenUpdate(\''+esc(v.id)+'\')">Status</button></td></tr>'})):'<p class="mu">Keine Versicherungsschäden erfasst.</p>')+
+   return '<tr><td>'+dt(v.datum||'')+'</td><td>'+esc(v.obj||'')+'</td><td>'+esc(v.art||'')+'</td><td>'+esc(v.versicherung||'')+'</td><td>'+esc(v.snr||'')+'</td><td>'+esc(v.status||'gemeldet')+'</td><td>'+(v.betrag?eur(fnum(v.betrag)):'–')+'</td><td><button class="btn" onclick="versSchadenUpdate('+jq(v.id)+')">Status</button></td></tr>'})):'<p class="mu">Keine Versicherungsschäden erfasst.</p>')+
   '<p class="mu">Workflow: Schaden melden → Versicherung informieren → Gutachter beauftragen → Regulierung → Abschluss. Frist für Schadenmeldung beachten (meist 1 Woche)!</p></div>'}
 function versSchadenNeu(){
  D.versschaeden=D.versschaeden||[];
@@ -6674,13 +6678,13 @@ XV.Mietspiegelabgleich=function(){return mietspiegelView()};
 if(GR.Vermarktung&&!GR.Vermarktung.some(function(e){return e[0]=='Modernisierung'}))GR.Vermarktung.push(['Modernisierung','ModernView',null]);
 XV.ModernView=function(){
  var obj=cob()||L('objekte')[0]&&L('objekte')[0].name||'';
- return '<div class="card"><h3>Modernisierungsumlage (§ 559 BGB)</h3><div class="f"><select onchange="S.modObj=this.value">'+L('objekte').map(function(o){return '<option '+(o.name==obj?'selected':'')+'>'+esc(o.name)+'</option>'}).join('')+'</select><button class="btn p" onclick="modUmlage(S.modObj||\''+esc(obj)+'\')">Umlage berechnen</button></div><p class="mu">Berechnet die Mieterhöhung nach § 559 BGB (8 % der Modernisierungskosten p.a.).</p></div>'};
+ return '<div class="card"><h3>Modernisierungsumlage (§ 559 BGB)</h3><div class="f"><select onchange="S.modObj=this.value">'+L('objekte').map(function(o){return '<option '+(o.name==obj?'selected':'')+'>'+esc(o.name)+'</option>'}).join('')+'</select><button class="btn p" onclick="modUmlage(S.modObj||'+jq(obj)+')">Umlage berechnen</button></div><p class="mu">Berechnet die Mieterhöhung nach § 559 BGB (8 % der Modernisierungskosten p.a.).</p></div>'};
 
 if(!GR.Abrechnung.some(function(e){return e[0]=='Eigentümerabrechnung'}))GR.Abrechnung.push(['Eigentümerabrechnung','EigAbrV',null]);
 XV.EigAbrV=function(){
  var obj=cob()||L('objekte').filter(function(o){return isW(o)})[0]&&L('objekte').filter(function(o){return isW(o)})[0].name||'';
  var j=S.eaj||String(new Date().getFullYear()-1);S.eaj=j;
- return '<div class="card"><h3>Eigentümerabrechnung</h3><div class="f"><select onchange="S.eaObj=this.value;R()">'+L('objekte').filter(function(o){return isW(o)}).map(function(o){return '<option '+(o.name==obj?'selected':'')+'>'+esc(o.name)+'</option>'}).join('')+'</select><input type="number" value="'+esc(j)+'" style="max-width:100px" onchange="S.eaj=this.value;R()"><button class="btn p" onclick="eigAbr(\''+esc(obj)+'\',\''+esc(j)+'\')">Abrechnung erstellen</button></div></div>'};
+ return '<div class="card"><h3>Eigentümerabrechnung</h3><div class="f"><select onchange="S.eaObj=this.value;R()">'+L('objekte').filter(function(o){return isW(o)}).map(function(o){return '<option '+(o.name==obj?'selected':'')+'>'+esc(o.name)+'</option>'}).join('')+'</select><input type="number" value="'+esc(j)+'" style="max-width:100px" onchange="S.eaj=this.value;R()"><button class="btn p" onclick="eigAbr('+jq(obj)+','+jq(j)+')">Abrechnung erstellen</button></div></div>'};
 
 if(!GR.Abrechnung.some(function(e){return e[0]=='Beschlusssammlung'}))GR.Abrechnung.push(['Beschlusssammlung','BeschlV',null]);
 XV.BeschlV=function(){return beschlView()};
@@ -6728,7 +6732,7 @@ function pruefDashboard(){
  alle.sort(function(a,b){return a.tg-b.tg});
  return '<div class="card"><h3>Prüffristen-Übersicht (alle Objekte)</h3>'+
   tbl(['Objekt','Prüfung','Intervall','Letzte','Nächste','Status','Aktion'],alle.map(function(a){
-   return '<tr class="'+(a.ue?'w':(!a.last?'w':''))+'"><td>'+esc(a.obj)+'</td><td>'+esc(a.typ)+'</td><td>'+esc(a.iv)+'</td><td>'+(a.last?dt(a.last):'nie')+'</td><td>'+(a.next?dt(a.next):'–')+'</td><td>'+(a.ue?'<b>ÜBERFÄLLIG</b>':a.last?'OK':'offen')+'</td><td><button class="btn" onclick="pruefDoneFor(\''+esc(a.key)+'\',\''+esc(a.obj)+'\')">Geprüft</button></td></tr>'}))+
+   return '<tr class="'+(a.ue?'w':(!a.last?'w':''))+'"><td>'+esc(a.obj)+'</td><td>'+esc(a.typ)+'</td><td>'+esc(a.iv)+'</td><td>'+(a.last?dt(a.last):'nie')+'</td><td>'+(a.next?dt(a.next):'–')+'</td><td>'+(a.ue?'<b>ÜBERFÄLLIG</b>':a.last?'OK':'offen')+'</td><td><button class="btn" onclick="pruefDoneFor('+jq(a.key)+','+jq(a.obj)+')">Geprüft</button></td></tr>'}))+
   '<p class="mu">Rechtsgrundlagen: BetrSichV (Aufzüge), DIN EN 1176 (Spielplätze), DIN 14406/ASR A2.2 (Feuerlöscher), SchfHwG/1. BImSchV (Schornsteinfeger), §60a GEG (Heizung), §§79-88 GEG (Energieausweis), TrinkwV (Trinkwasser/Legionellen).</p></div>'}
 function pruefDoneFor(key,obj){
  var o=L('objekte').find(function(x){return x.name==obj});
@@ -6754,7 +6758,7 @@ function bkVzView(){
   tbl(['Mieter','Objekt','VZ/Monat','Letzte NK','Differenz','Neue VZ','Aktion'],mvs.map(function(m){
    var vz=fnum(m.nkVz)||0;var lnk=fnum(m.letzteNk)||0;
    var diff=lnk?Math.round((lnk/12-vz)*100)/100:0;
-   return '<tr><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td>'+eur(vz)+'</td><td>'+(lnk?eur(lnk)+'/J':'–')+'</td><td class="'+(diff>0?'w':diff<0?'ok':'')+'">'+eur(diff)+'</td><td>'+eur(Math.max(0,vz+diff))+'</td><td>'+(Math.abs(diff)>5?'<button class="btn" onclick="vzAnpassSchreiben(\''+esc(m.id)+'\')">Schreiben</button>':'–')+'</td></tr>'}))+
+   return '<tr><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td>'+eur(vz)+'</td><td>'+(lnk?eur(lnk)+'/J':'–')+'</td><td class="'+(diff>0?'w':diff<0?'ok':'')+'">'+eur(diff)+'</td><td>'+eur(Math.max(0,vz+diff))+'</td><td>'+(Math.abs(diff)>5?'<button class="btn" onclick="vzAnpassSchreiben('+jq(m.id)+')">Schreiben</button>':'–')+'</td></tr>'}))+
   '<p class="mu">§560 BGB: Nach NK-Abrechnung kann jede Partei die Vorauszahlung auf den Monatsbetrag der letzten Abrechnung anpassen. Felder im MV: „nkVz" (akt. Vorauszahlung/Mon.) und „letzteNk" (letzte NK gesamt/Jahr).</p></div>'}
 function vzAnpassSchreiben(mvid){
  var m=L('mv').find(function(x){return x.id==mvid});if(!m)return;
@@ -6789,7 +6793,7 @@ function eigenbedarfView(){
   tbl(['Mieter','Objekt','Mietbeginn','Dauer','Frist','Aktion'],mvs.map(function(m){
    var d=m.beginn?Math.round((new Date(td())-new Date(m.beginn))/86400000/365):0;
    var f=d<5?'3 Mon.':d<8?'6 Mon.':'9 Mon.';
-   return '<tr><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td>'+(m.beginn?dt(m.beginn):'–')+'</td><td>~'+d+' J.</td><td>'+f+'</td><td><button class="btn" onclick="eigenbedarfKuend(\''+esc(m.id)+'\')">Kündigung</button></td></tr>'}))+
+   return '<tr><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td>'+(m.beginn?dt(m.beginn):'–')+'</td><td>~'+d+' J.</td><td>'+f+'</td><td><button class="btn" onclick="eigenbedarfKuend('+jq(m.id)+')">Kündigung</button></td></tr>'}))+
   '<p class="mu">§573 Abs. 2 Nr. 2 BGB: Kündigung wegen Eigenbedarf. Kündigungsfrist nach §573c: bis 5 J.→3 Mon., bis 8 J.→6 Mon., ab 8 J.→9 Mon. Bedarfsperson: Vermieter, Familienangehörige, Haushaltsangehörige. Vorgetäuschter Eigenbedarf = Schadensersatz! Widerspruchsrecht des Mieters: §574 BGB (Sozialklausel).</p></div>'}
 function eigenbedarfKuend(mvid){
  var m=L('mv').find(function(x){return x.id==mvid});if(!m)return;
@@ -6816,7 +6820,7 @@ function sonderKuendView(){
  var mvs=L('mv').filter(function(m){return !m.ende||m.ende>=td()});
  return '<div class="card"><h3>Sonderkündigungsrecht nach Modernisierung (§555e BGB)</h3>'+
   tbl(['Mieter','Objekt','Aktion'],mvs.map(function(m){
-   return '<tr><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td><button class="btn" onclick="sonderKuendInfo(\''+esc(m.id)+'\')">Hinweis erzeugen</button></td></tr>'}))+
+   return '<tr><td>'+esc(m.mieter)+'</td><td>'+esc(m.obj)+'</td><td><button class="btn" onclick="sonderKuendInfo('+jq(m.id)+')">Hinweis erzeugen</button></td></tr>'}))+
   '<p class="mu">§555e BGB: Nach Modernisierungsankündigung Sonderkündigung zum Ablauf des übernächsten Monats. Vermieter muss in der Ankündigung darauf hinweisen (§555c Abs. 2 BGB).</p></div>'}
 function sonderKuendInfo(mvid){
  var m=L('mv').find(function(x){return x.id==mvid});if(!m)return;
@@ -6851,7 +6855,7 @@ function sonderumlageView(){
  var obj=cob()||'';if(!obj){var os=L('objekte').filter(function(o){return isW(o)});if(os.length)obj=os[0].name}
  return '<div class="card"><h3>Sonderumlage (§28 Abs. 1 WEG)</h3>'+
   '<div class="f"><select onchange="S._suObj=this.value;R()">'+L('objekte').filter(function(o){return isW(o)}).map(function(o){return '<option '+(o.name==obj?'selected':'')+'>'+esc(o.name)+'</option>'}).join('')+'</select>'+
-  '<button class="btn p" onclick="sonderumlageCalc(\''+esc(obj)+'\')">Sonderumlage berechnen</button></div>'+
+  '<button class="btn p" onclick="sonderumlageCalc('+jq(obj)+')">Sonderumlage berechnen</button></div>'+
   '<p class="mu">§28 Abs. 1 WEG: Sonderumlagen durch Beschluss der ETV. Verteilung nach MEA, sofern nicht anders beschlossen.</p></div>'}
 function sonderumlageCalc(obj){
  if(!isW(L('objekte').find(function(o){return o.name==obj})))return mo('Hinweis','Nur für WEG.');
@@ -6872,7 +6876,7 @@ function umlaufView(){
  var ub=L('umlaufbeschluesse')||[];
  var obj=cob()||'';if(!obj){var os=L('objekte').filter(function(o){return isW(o)});if(os.length)obj=os[0].name}
  return '<div class="card"><h3>Umlaufbeschlüsse (§23 Abs. 3 WEG)</h3>'+
-  '<button class="btn p" onclick="umlaufNeu(\''+esc(obj)+'\')">+ Umlaufbeschluss starten</button>'+
+  '<button class="btn p" onclick="umlaufNeu('+jq(obj)+')">+ Umlaufbeschluss starten</button>'+
   (ub.filter(function(b){return b.obj==obj}).length?tbl(['Datum','Beschluss','Zustimmungen','Benötigt','Status'],ub.filter(function(b){return b.obj==obj}).map(function(b){
    return '<tr><td>'+dt(b.datum||'')+'</td><td>'+esc(b.text||'')+'</td><td>'+String(b.zust||0)+'</td><td>'+String(b.ben||0)+'</td><td>'+esc(b.status||'offen')+'</td></tr>'})):'<p class="mu">Keine Umlaufbeschlüsse.</p>')+
   '<p class="mu">§23 Abs. 3 WEG: Allstimmigkeit erforderlich (alle Eigentümer in Textform). Seit WEG-Reform 2020: laufende Verwaltung auch mit einfacher Mehrheit im Umlauf möglich, wenn GO es erlaubt.</p></div>'}
@@ -6893,7 +6897,7 @@ function bauVeraendView(){
  var bv2=L('bauveraenderungen')||[];
  var obj=cob()||'';if(!obj){var os=L('objekte').filter(function(o){return isW(o)});if(os.length)obj=os[0].name}
  return '<div class="card"><h3>Bauliche Veränderungen (§20 WEG)</h3>'+
-  '<button class="btn p" onclick="bvNeu2(\''+esc(obj)+'\')">+ Antrag erfassen</button>'+
+  '<button class="btn p" onclick="bvNeu2('+jq(obj)+')">+ Antrag erfassen</button>'+
   (bv2.filter(function(b){return b.obj==obj}).length?tbl(['Datum','Antragsteller','Maßnahme','Kosten','Status'],bv2.filter(function(b){return b.obj==obj}).map(function(b){
    return '<tr><td>'+dt(b.datum||'')+'</td><td>'+esc(b.antragsteller||'')+'</td><td>'+esc(b.massnahme||'')+'</td><td>'+(b.kosten?eur(fnum(b.kosten)):'–')+'</td><td>'+esc(b.status||'beantragt')+'</td></tr>'})):'<p class="mu">Keine Anträge.</p>')+
   '<p class="mu">§20 WEG: Beschluss erforderlich. Privilegierte Maßnahmen (Barrierefreiheit, E-Mobilität, Einbruchschutz, Glasfaser) kann jeder Eigentümer verlangen. Kosten: nur Zustimmende, es sei denn 2/3 Stimmen + >50% MEA → alle.</p></div>'}
@@ -6962,7 +6966,7 @@ function vspView(){
  var ch=o.vspChecks||{};
  return '<div class="card"><h3>Verkehrssicherung – '+esc(obj)+'</h3>'+
   '<div class="f"><select onchange="S._vspO=this.value;R()">'+L('objekte').map(function(x){return '<option '+(x.name==obj?'selected':'')+'>'+esc(x.name)+'</option>'}).join('')+'</select>'+
-  '<button class="btn p" onclick="vspPruef(\''+esc(obj)+'\')">Alle geprüft</button></div>'+
+  '<button class="btn p" onclick="vspPruef('+jq(obj)+')">Alle geprüft</button></div>'+
   '<table>'+items.map(function(i){var l=ch[i]||'';var alt=l&&Math.round((new Date(td())-new Date(l))/86400000)>90;
    return '<tr class="'+(alt||!l?'w':'')+'"><td>'+esc(i)+'</td><td>'+(l?dt(l):'nie')+'</td><td>'+(alt||!l?'prüfen':'OK')+'</td></tr>'}).join('')+'</table>'+
   '<p class="mu">§823 BGB: Eigentümer/Verwalter haftet für Schäden durch mangelnde Verkehrssicherung. Regelmäßige Kontrolle aller Gemeinschaftsflächen Pflicht.</p></div>'}
@@ -6973,7 +6977,7 @@ function winterdienstView(){
  var wd=L('winterdienst')||[];var obj=cob()||L('objekte')[0]&&L('objekte')[0].name||'';
  return '<div class="card"><h3>Winterdienst – '+esc(obj)+'</h3>'+
   '<div class="f"><select onchange="S._wdO=this.value;R()">'+L('objekte').map(function(x){return '<option '+(x.name==obj?'selected':'')+'>'+esc(x.name)+'</option>'}).join('')+'</select>'+
-  '<button class="btn p" onclick="wdNeu(\''+esc(obj)+'\')">+ Einsatz dokumentieren</button></div>'+
+  '<button class="btn p" onclick="wdNeu('+jq(obj)+')">+ Einsatz dokumentieren</button></div>'+
   (wd.filter(function(w){return w.obj==obj}).length?tbl(['Datum','Uhrzeit','Wer','Maßnahme','Witterung'],wd.filter(function(w){return w.obj==obj}).map(function(w){
    return '<tr><td>'+dt(w.datum||'')+'</td><td>'+esc(w.uhrzeit||'')+'</td><td>'+esc(w.wer||'')+'</td><td>'+esc(w.massnahme||'')+'</td><td>'+esc(w.witterung||'')+'</td></tr>'})):'<p class="mu">Keine Einsätze.</p>')+
   '<p class="mu">Räum-/Streupflicht: Werktags 7-20 Uhr, Sonn-/Feiertags 8/9-20 Uhr. Räumbreite mind. 1,20 m. Dokumentation = Beweis bei Unfällen (§823 BGB).</p></div>'}
@@ -7094,9 +7098,9 @@ function schluesselView(){
  var sk=L('schluessel')||[];var obj=cob()||L('objekte')[0]&&L('objekte')[0].name||'';
  return '<div class="card"><h3>Schlüsselverwaltung – '+esc(obj)+'</h3>'+
   '<div class="f"><select onchange="S._skO=this.value;R()">'+L('objekte').map(function(x){return '<option '+(x.name==obj?'selected':'')+'>'+esc(x.name)+'</option>'}).join('')+'</select>'+
-  '<button class="btn p" onclick="skNeu3(\''+esc(obj)+'\')">+ Schlüssel ausgeben</button></div>'+
+  '<button class="btn p" onclick="skNeu3('+jq(obj)+')">+ Schlüssel ausgeben</button></div>'+
   (sk.filter(function(s){return s.obj==obj}).length?tbl(['Nr.','Typ','Person','Ausgabe','Rückgabe','Aktion'],sk.filter(function(s){return s.obj==obj}).map(function(s){
-   return '<tr><td>'+esc(s.nr||'')+'</td><td>'+esc(s.typ||'')+'</td><td>'+esc(s.person||'')+'</td><td>'+dt(s.ausgabe||'')+'</td><td>'+(s.rueckgabe?dt(s.rueckgabe):'–')+'</td><td>'+(s.rueckgabe?'zurück':'<button class="btn" onclick="skRueck3(\''+esc(s.id)+'\')">Rückgabe</button>')+'</td></tr>'})):'<p class="mu">Keine Schlüssel.</p>')+
+   return '<tr><td>'+esc(s.nr||'')+'</td><td>'+esc(s.typ||'')+'</td><td>'+esc(s.person||'')+'</td><td>'+dt(s.ausgabe||'')+'</td><td>'+(s.rueckgabe?dt(s.rueckgabe):'–')+'</td><td>'+(s.rueckgabe?'zurück':'<button class="btn" onclick="skRueck3('+jq(s.id)+')">Rückgabe</button>')+'</td></tr>'})):'<p class="mu">Keine Schlüssel.</p>')+
   '<p class="mu">Schlüsselausgabe/-rückgabe immer quittieren. Bei Schließanlagenwechsel: alle Schlüssel dokumentieren.</p></div>'}
 function skNeu3(obj){D.schluessel=D.schluessel||[];var nr=prompt('Schlüssel-Nr.:')||'';var ty=prompt('Typ (Haupt/Einheit/Keller/Briefkasten):')||'';var pe=prompt('Ausgabe an:')||'';D.schluessel.push({id:uid(),obj:obj,nr:nr,typ:ty,person:pe,ausgabe:td(),rueckgabe:null});sv();R()}
 function skRueck3(sid){var s=(D.schluessel||[]).find(function(x){return x.id==sid});if(s){s.rueckgabe=td();sv();R()}}
@@ -7106,7 +7110,7 @@ function zaehlerView(){
  var zs=L('zaehler')||[];var obj=cob()||L('objekte')[0]&&L('objekte')[0].name||'';
  return '<div class="card"><h3>Zählerstände – '+esc(obj)+'</h3>'+
   '<div class="f"><select onchange="S._zsO=this.value;R()">'+L('objekte').map(function(x){return '<option '+(x.name==obj?'selected':'')+'>'+esc(x.name)+'</option>'}).join('')+'</select>'+
-  '<button class="btn p" onclick="zsNeu3(\''+esc(obj)+'\')">+ Zählerstand erfassen</button></div>'+
+  '<button class="btn p" onclick="zsNeu3('+jq(obj)+')">+ Zählerstand erfassen</button></div>'+
   (zs.filter(function(z){return z.obj==obj}).length?tbl(['Einheit','Zähler-Nr.','Medium','Datum','Stand','Verbrauch'],zs.filter(function(z){return z.obj==obj}).sort(function(a,b){return (b.datum||'').localeCompare(a.datum||'')}).map(function(z){
    return '<tr><td>'+esc(z.einh||'Allg.')+'</td><td>'+esc(z.nr||'')+'</td><td>'+esc(z.medium||'')+'</td><td>'+dt(z.datum||'')+'</td><td>'+String(fnum(z.stand)).replace('.',',')+'</td><td>'+(z.diff!=null?String(z.diff).replace('.',','):'–')+'</td></tr>'})):'<p class="mu">Keine Zählerstände.</p>')+
   '<p class="mu">§5 HeizkostenV: Fernablesbare Zähler seit 01.12.2021 Pflicht. Jährliche Ablesung für NK-Abrechnung. Medien: Strom, Gas, Wasser (kalt/warm), Wärme.</p></div>'}
@@ -7945,13 +7949,13 @@ grAdd('Vermarktung',[['Anträge','AnV']]);XV.AnV=anView;
 /* ---------- C3 Globale Suche: ein Feld über alles, Strg+K oder „/“ ---------- */
 function gsHits(q){q=(q||'').trim().toLowerCase();if(q.length<2)return[];const ws=q.split(/\s+/),hit=s=>{s=String(s||'').toLowerCase();return ws.every(w=>s.includes(w))},out=[],add=(typ,titel,sub,go)=>{if(out.length<60)out.push({typ,titel,sub,go})};
  L('objekte').forEach(o=>{if(hit(o.name+' '+(o.eig||'')+' '+(o.vw||'')+' '+(o.iban||'')))add('Objekt',o.name,(o.art||'')+(o.eig?' · '+o.eig:''),`S.set=false;S.t='Objekte';oo('${o.id}')`)});
- L('zugaenge').forEach(z=>{if(hit(z.name+' '+(z.einh||'')+' '+(z.mail||'')+' '+(z.obj||'')))add(z.rolle||'Person',z.name,(z.obj||'')+(z.einh?' · '+z.einh:''),`S.set=false;S.t='Büro';S.ak=S.ak||{};S.ak.q='${esc(z.name).replace(/'/g,'')}';gP('Büro','Akten')`)});
+ L('zugaenge').forEach(z=>{if(hit(z.name+' '+(z.einh||'')+' '+(z.mail||'')+' '+(z.obj||'')))add(z.rolle||'Person',z.name,(z.obj||'')+(z.einh?' · '+z.einh:''),`S.set=false;S.t='Büro';S.ak=S.ak||{};S.ak.q=${jq(z.name)};gP('Büro','Akten')`)});
  L('mv').forEach(m=>{if(hit(m.mieter+' '+(m.einh||'')+' '+(m.obj||'')))add('Mietvertrag',m.mieter||'',(m.obj||'')+(m.einh?' · '+m.einh:'')+(m.ende?' · endet '+dt(m.ende):''),`S.set=false;S.t='Vermarktung';gP('Vermarktung','Mietverträge')`)});
  L('handwerker').forEach(h=>{if(hit(h.name+' '+(h.gewerk||'')+' '+(h.tel||'')))add('Dienstleister',h.name,h.gewerk||'',`S.set=false;S.t='Dienstleister';gP('Dienstleister','Handwerker');setTimeout(()=>hwOpen('${h.id}'),50)`)});
  L('rechnungen').forEach(r=>{if(hit((r.lief||'')+' '+(r.nr||'')+' '+(r.betrag||'')+' '+(r.obj||'')+' '+(r.text||'')))add('Rechnung',(r.lief||'')+' '+(r.nr||''),eur(fnum(r.betrag))+' · '+(r.status||'Offen')+(r.obj?' · '+r.obj:''),`goT('Dienstleister','Rechnungen')`)});
  L('tickets').forEach(t=>{if(hit(t.titel+' '+(t.obj||'')+' '+(t.firma||'')+' '+(t.text||'')))add('Ticket',t.titel,(t.st||'')+(t.obj?' · '+t.obj:'')+(t.wv?' · '+dt(t.wv):''),`S.set=false;tko('${t.id}')`)});
  L('doks').forEach(d=>{if(hit(d.titel+' '+(d.zn||'')+' '+(d.obj||'')))add('Schreiben',d.titel,(d.zn||'')+' · '+(d.st||'')+' · '+dt(d.datum),`S.set=false;dkGo('alle');setTimeout(()=>dkOpen('${d.id}'),50)`)});
- L('einheiten').forEach(e=>{if(hit((e.einh||'')+' '+(e.obj||'')))add('Einheit',(e.obj||'')+' '+(e.einh||''),(e.flaeche?e.flaeche+' m²':'')+(e.mea?' · '+e.mea+' ‰':''),`S.set=false;S.t='Objekte';const o=obG('${esc(e.obj).replace(/'/g,'')}');if(o.id){oo(o.id);S.ot='Verteilerschlüssel';R()}`)});
+ L('einheiten').forEach(e=>{if(hit((e.einh||'')+' '+(e.obj||'')))add('Einheit',(e.obj||'')+' '+(e.einh||''),(e.flaeche?e.flaeche+' m²':'')+(e.mea?' · '+e.mea+' ‰':''),`S.set=false;S.t='Objekte';const o=obG(${jq(e.obj)});if(o.id){oo(o.id);S.ot='Verteilerschlüssel';R()}`)});
  L('ketten').forEach(c=>{if(c.st=='läuft'&&hit((c.mieter||'')+' '+(c.obj||'')+' '+(c.einh||'')+' '+(KT_T[c.typ]||c.typ)))add('Vorgang',(KT_T[c.typ]||c.typ)+': '+(c.mieter||''),(c.obj||'')+(c.einh?' · '+c.einh:''),c.typ=='kuendigung'?`S.set=false;S.kd='${c.id}';S.t='Vermarktung';gP('Vermarktung','Kündigungen')`:`S.set=false;S.kt='${c.id}';S.t='Tickets';gP('Tickets','Heute')`)});
  const GL=[];for(const g in GR)(GR[g]||[]).forEach(e=>GL.push([g,e[0]]));GL.forEach(([g,l])=>{if(hit(l+' '+g))add('Seite',l,g,`S.set=false;S.t='${g}';gP('${g}','${l.replace(/'/g,'')}')`)});
  return out}
@@ -7985,8 +7989,8 @@ function cockpit(){const t=td(),o=cob(),K=[];const add=(n,l,sub,go,w)=>{if(n)K.p
 {const _xtC=XV.Tickets;XV.Tickets=s=>{const h=_xtC?_xtC(s):null;if(s!='Heute'||typeof h!='string')return h;let c='';try{c=cockpit()}catch(e){}return c+h}}
 
 /* ---------- C6 Rollenvorlagen für die Bereichs-Rechte ---------- */
-const MA_TPL={'Hausmeister':['Tickets','Objekte','Termine'],'Buchhaltung':['Rechnungen','Objekte','Auswertung','Verwaltungsvertrag'],'Vermietung':['Vermietung','Objekte','Portal','Tickets','Termine','E-Mails'],'Beirat / Eigentümer (lesen)':['ETV','Objekte'],'Sachbearbeitung':['Objekte','ETV','Handwerker','Vermietung','Rechnungen','E-Mails','Termine','Tickets','Portal'],'Alles':MOD.filter(x=>x!='Vorlagen')};
-function maTpl(id,name){const m=L('ma').find(x=>x.id==id),t=MA_TPL[name];if(!m||!t)return;m.r={};t.forEach(x=>m.r[x]=true);sv();R();plToast('Rechte „'+name+'“ gesetzt – Bereiche: '+t.join(', '))}
+const MA_TPL={'Hausmeister':['Tickets','Objekte','Büro','Wissen'],'Buchhaltung':['Zahlungen','Abrechnung','Dienstleister','Objekte','Auswertung','Verwaltungsvertrag','Wissen'],'Vermietung':['Vermarktung','Objekte','Tickets','Büro','Wissen'],'Beirat / Eigentümer (lesen)':['ETV','Objekte'],'Sachbearbeitung':['Objekte','ETV','Dienstleister','Vermarktung','Zahlungen','Abrechnung','Büro','Tickets','Wissen'],'Alles':null};
+function maTpl(id,name){const m=L('ma').find(x=>x.id==id),t=MA_TPL[name]||(name=='Alles'?MOD.filter(x=>x!='Vorlagen'):null);if(!m||!t)return;m.r={};t.forEach(x=>m.r[x]=true);sv();R();plToast('Rechte „'+name+'“ gesetzt – Bereiche: '+t.join(', '))}
 {const _tc=teamCard;teamCard=function(){return _tc.apply(this,arguments).replace(/<button class="btn" onclick="maAllR\('([^']+)',1\)">Alle<\/button>/g,(m,id)=>`<select onchange="if(this.value)maTpl('${id}',this.value);this.value=''" title="Rollenvorlage"><option value="">Vorlage …</option>${Object.keys(MA_TPL).map(k=>`<option>${esc(k)}</option>`).join('')}</select> ${m}`)}}
 
 /* ---------- C7 Datenimport: zwei weitere Ziele für den vorhandenen Assistenten ---------- */
@@ -8036,7 +8040,7 @@ eigenbedarfKuend=function(mvid){const m=L('mv').find(x=>x.id==mvid);if(!m)return
  const f=vkFrist(m,td());
  mo('Kündigung wegen Eigenbedarfs (§ 573 Abs. 2 Nr. 2 BGB)',`<div class="f wf"><label>Bedarfsperson (Name, Verhältnis zum Vermieter)<input id="eb_p"></label><label>Nutzungswunsch und Gründe<input id="eb_g" placeholder="z. B. Einzug der Tochter nach dem Studium"></label><label>Voraussichtlicher Zugang beim Mieter<input type="date" id="eb_z" value="${esc(ad(td(),3))}"></label></div>
   <p class="mu" style="white-space:normal">Mietdauer etwa ${f.jahre} Jahre → Kündigungsfrist ${f.monate} Monate (§ 573c BGB). Die Gründe müssen im Schreiben stehen (§ 573 Abs. 3), die Kündigung braucht Schriftform mit eigenhändiger Unterschrift (§ 568 Abs. 1) und soll auf das Widerspruchsrecht hinweisen (§ 568 Abs. 2, § 574 BGB) – fehlt der Hinweis, kann der Mieter noch im Räumungsprozess widersprechen (§ 574b Abs. 2 BGB). Die Software legt nur den Entwurf an.</p>
-  <p><button class="btn p" onclick="vkStart('${esc(mvid)}',$('eb_p').value,$('eb_g').value,$('eb_z').value)">Entwurf und Kette anlegen</button></p>`)};
+  <p><button class="btn p" onclick="vkStart(${jq(mvid)},$('eb_p').value,$('eb_g').value,$('eb_z').value)">Entwurf und Kette anlegen</button></p>`)};
 function vkStart(mvid,person,grund,zugang){const m=L('mv').find(x=>x.id==mvid);if(!m)return;if(!person||!grund)return plToast('Bedarfsperson und Gründe eintragen.');if(!bkaOk(zugang||''))zugang=td();
  const f=vkFrist(m,zugang),ende=vkEnde(zugang,f.monate),wid=dAddM(ende,-2),z=ktZ(m.obj,m.einh,m.mieter);
  const text='Betreff: Kündigung des Mietverhältnisses wegen Eigenbedarfs – '+(m.obj||'')+', '+(m.einh||'')+'\n\nSehr geehrte/r '+(m.mieter||'')+',\n\nhiermit kündige ich das Mietverhältnis über die oben genannte Wohnung ordentlich zum '+dt(ende)+' (§ 573 Abs. 2 Nr. 2, § 573c Abs. 1 BGB; Kündigungsfrist '+f.monate+' Monate bei einer Mietdauer von etwa '+f.jahre+' Jahren).\n\nGrund der Kündigung: Ich benötige die Wohnung für '+person+'. '+grund+'\n\nHinweis nach § 568 Abs. 2 BGB: Sie können der Kündigung widersprechen und die Fortsetzung des Mietverhältnisses verlangen, wenn die Beendigung für Sie, Ihre Familie oder einen anderen Angehörigen Ihres Haushalts eine Härte bedeuten würde, die auch unter Würdigung meiner berechtigten Interessen nicht zu rechtfertigen ist (§ 574 BGB). Der Widerspruch ist schriftlich zu erklären und muss mir spätestens zwei Monate vor der Beendigung des Mietverhältnisses zugehen, also bis zum '+dt(wid)+' (§ 574b BGB).\n\nBitte geben Sie die Wohnung am '+dt(ende)+' geräumt und mit allen Schlüsseln zurück.\n\nMit freundlichen Grüßen\n\n\n(eigenhändige Unterschrift)\n'+(fi().name||'');
@@ -8112,8 +8116,8 @@ pruefDashboard=function(){const t=td(),alle=[],aus=[];
   if(o.legioPruef){const nx=ad(o.legioPruef,1095);alle.push({obj:o.name,typ:'Legionellen',key:'legioPruef',last:o.legioPruef,next:nx,ue:nx<t,iv:'alle 3 Jahre',r:'TrinkwV',tg:dl(nx)})}});
  alle.sort((a,b)=>a.tg-b.tg);
  return '<div class="card"><h3>Prüffristen-Übersicht (alle Objekte)</h3><p class="mu" style="white-space:normal">Für jede Prüfung entsteht 30 Tage vor dem Termin ein Ticket. Was ein Haus nicht hat (Aufzug, Öltank, Spielplatz …), mit „entfällt“ ausblenden. Die Rechtsgrundlage erscheint, wenn die Maus auf dem Namen der Prüfung steht.</p>'+
-  tbl(['Objekt','Prüfung','Intervall','Letzte','Nächste','Status',''],alle.map(a=>`<tr class="${a.ue||!a.last?'w':''}"><td>${esc(a.obj)}</td><td title="${esc(a.r||'')}">${esc(a.typ)}</td><td>${esc(a.iv)}</td><td>${a.last?esc(dt(a.last)):'nie'}</td><td>${a.next?esc(dt(a.next)):'–'}</td><td>${a.ue?'<b>ÜBERFÄLLIG</b>':a.last?'OK':'offen'}</td><td><button class="btn" onclick="pruefDoneFor('${esc(a.key)}','${esc(a.obj)}')">Geprüft</button>${a.key=='legioPruef'?'':` <button class="btn" title="Dieses Haus hat die Anlage nicht" onclick="pruefSkip('${esc(a.key)}','${esc(a.obj)}',true)">entfällt</button>`}</td></tr>`))+
-  (aus.length?'<p class="mu" style="white-space:normal">Ausgeblendet: '+aus.map(a=>`${esc(a.obj)} – ${esc(a.typ)} <button class="btn" onclick="pruefSkip('${esc(a.key)}','${esc(a.obj)}',false)">wieder aufnehmen</button>`).join(' · ')+'</p>':'')+
+  tbl(['Objekt','Prüfung','Intervall','Letzte','Nächste','Status',''],alle.map(a=>`<tr class="${a.ue||!a.last?'w':''}"><td>${esc(a.obj)}</td><td title="${esc(a.r||'')}">${esc(a.typ)}</td><td>${esc(a.iv)}</td><td>${a.last?esc(dt(a.last)):'nie'}</td><td>${a.next?esc(dt(a.next)):'–'}</td><td>${a.ue?'<b>ÜBERFÄLLIG</b>':a.last?'OK':'offen'}</td><td><button class="btn" onclick="pruefDoneFor(${jq(a.key)},${jq(a.obj)})">Geprüft</button>${a.key=='legioPruef'?'':` <button class="btn" title="Dieses Haus hat die Anlage nicht" onclick="pruefSkip(${jq(a.key)},${jq(a.obj)},true)">entfällt</button>`}</td></tr>`))+
+  (aus.length?'<p class="mu" style="white-space:normal">Ausgeblendet: '+aus.map(a=>`${esc(a.obj)} – ${esc(a.typ)} <button class="btn" onclick="pruefSkip(${jq(a.key)},${jq(a.obj)},false)">wieder aufnehmen</button>`).join(' · ')+'</p>':'')+
   '<p class="mu" style="white-space:normal">Intervalle sind Regelwerte; Landesrecht, Herstellerangaben und Bescheide gehen vor.</p></div>'};
 function pruefRun(){let n=0;const t=td();L('objekte').forEach(o=>{Object.keys(PRUEF).forEach(k=>{const c=PRUEF[k],nx=pruefNext(o,c);if(nx&&dl(nx)<=30)n+=tauto('pr|'+(o.id||o.name)+'|'+c.key+'|'+nx,(dl(nx)<0?c.t+' überfällig seit ':c.t+' fällig am ')+dt(nx)+': '+o.name+' ('+c.iv+') – '+c.r.split(':')[0],o.name,t)})});return n}
 
@@ -8215,7 +8219,7 @@ function jpGo(key){for(const g in GR){const e=(GR[g]||[]).find(x=>x[1]==key);if(
 function jpView(){const j=String(S.jpJ||yr(td())),obj=S.jpO||'',only=!!S.jpOpen,l=jpL(j,obj),t=td();
  const st=e=>e.done?'ok':e.d<t?(JP_FIX[e.art]?'mu':'w'):'';
  const n=l.length,nd=l.filter(e=>e.done).length,nu=l.filter(e=>!e.done&&!JP_FIX[e.art]&&e.d<t).length,show=only?l.filter(e=>!e.done):l;
- const mon=m=>{const ms=show.filter(e=>e.m==m);return `<div class="card" style="margin:0"><h3 style="margin-top:0">${JP_MON[m-1]} <span class="mu" style="font-weight:normal">${ms.length||'–'}</span></h3>${ms.map(e=>`<div class="${st(e)}" style="white-space:normal;padding:3px 0;border-bottom:1px solid rgba(128,128,128,.2)"><b>${esc(e.d.slice(8,10))}.</b> <span class="tag">${esc(e.art)}</span> ${esc(e.text)}${e.obj&&!obj?' <span class="mu">· '+esc(e.obj)+'</span>':''}${e.done?' <span class="ok">✓</span>':''}${e.key&&XV[e.key]?` <a href="#" class="mu" onclick="jpGo('${esc(e.key)}');return false">öffnen</a>`:''}</div>`).join('')||'<p class="mu">Nichts geplant.</p>'}</div>`};
+ const mon=m=>{const ms=show.filter(e=>e.m==m);return `<div class="card" style="margin:0"><h3 style="margin-top:0">${JP_MON[m-1]} <span class="mu" style="font-weight:normal">${ms.length||'–'}</span></h3>${ms.map(e=>`<div class="${st(e)}" style="white-space:normal;padding:3px 0;border-bottom:1px solid rgba(128,128,128,.2)"><b>${esc(e.d.slice(8,10))}.</b> <span class="tag">${esc(e.art)}</span> ${esc(e.text)}${e.obj&&!obj?' <span class="mu">· '+esc(e.obj)+'</span>':''}${e.done?' <span class="ok">✓</span>':''}${e.key&&XV[e.key]?` <a href="#" class="mu" onclick="jpGo(${jq(e.key)});return false">öffnen</a>`:''}</div>`).join('')||'<p class="mu">Nichts geplant.</p>'}</div>`};
  return `<div class="card"><h3>Jahresplaner ${esc(j)}${obj?' – '+esc(obj):''}</h3><p class="mu" style="white-space:normal">Das Verwaltungsjahr auf einer Seite: Prüfungen, Ablesung, Abrechnungen, Versammlungen, Wirtschaftsplan, Eichfristen, Verträge, Zinsbindungen, Mietbeginn und -ende, laufende Vorgangsketten, Grundsteuer, Winterdienst und Büro-Pflichten. Alles kommt aus den vorhandenen Daten; Tickets entstehen weiterhin automatisch. ✓ erledigt, rot überfällig.</p>
  <div class="f"><button class="btn" onclick="S.jpJ=${+j-1};R()">◀ ${+j-1}</button><button class="btn" onclick="S.jpJ=${+j+1};R()">${+j+1} ▶</button><select onchange="S.jpO=this.value;R()"><option value="">Alle Objekte</option>${ob().map(x=>`<option ${x==obj?'selected':''}>${esc(x)}</option>`).join('')}</select><label><input type="checkbox" ${only?'checked':''} onchange="S.jpOpen=this.checked;R()"> nur Offenes</label><button class="btn" onclick="jpPrint()">Drucken / als Datei</button><span class="mu">${n} Einträge · ${nd} erledigt${nu?` · <b class="w">${nu} überfällig</b>`:''}</span></div></div>
  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px">${[1,2,3,4,5,6,7,8,9,10,11,12].map(mon).join('')}</div>`}
@@ -8259,7 +8263,7 @@ function rzGo(sid){const s=L('soll').find(x=>x.id==sid);if(s)S.rzKey=rzKey(s);go
 function rzView(){const g=mahnG(),sel=S.rzKey&&g.find(x=>rzKey(x.l[0])==S.rzKey)?S.rzKey:(g[0]?rzKey(g[0].l[0]):''),G=g.find(x=>rzKey(x.l[0])==sel),anz=Math.max(1,Math.min(36,fnum(S.rzAnz)||3)),st=bkaOk(S.rzStart)?S.rzStart:dAddM(td(),1);
  const all=L('raten').slice().sort((a,b)=>(a.st=='läuft'?0:1)-(b.st=='läuft'?0:1)||(a.am<b.am?1:-1));
  return `<div class="card"><h3>Ratenzahlung vereinbaren</h3><p class="mu" style="white-space:normal">Für einen Zahler im Rückstand: Die offenen Posten werden in gleiche Monatsraten geteilt, die Vereinbarung entsteht als Entwurf (Büro › Schreiben), ein laufender Mahnlauf endet. Zahlungen auf die alten Posten gelten als Raten. Bleibt eine Rate länger als die Karenz aus, verfällt die Vereinbarung, der Restbetrag ist sofort fällig und das Mahnwesen greift wieder – mit Ticket.</p>
- ${g.length?`<div class="f wf"><label>Zahler<select onchange="S.rzKey=this.value;R()">${g.map(x=>`<option value="${esc(rzKey(x.l[0]))}" ${rzKey(x.l[0])==sel?'selected':''}>${esc(x.l[0].name)} · ${esc(x.l[0].obj)} ${esc(x.l[0].einh||'')} – ${eur(x.sum)}</option>`).join('')}</select></label><label>Raten<input type="number" min="1" max="36" value="${anz}" style="max-width:70px" onchange="S.rzAnz=this.value;R()"></label><label>erste Rate am<input type="date" value="${st}" onchange="S.rzStart=this.value;R()"></label><label>Karenz (Tage)<input type="number" min="0" value="${esc(cfg().rzKarenz||5)}" style="max-width:70px" onchange="cfgSet('rzKarenz',this.value);R()"></label><button class="btn p" onclick="rzStart('${esc(sel)}',${anz},'${esc(st)}');S.rzKey='';R()">Vereinbarung erstellen</button></div>
+ ${g.length?`<div class="f wf"><label>Zahler<select onchange="S.rzKey=this.value;R()">${g.map(x=>`<option value="${esc(rzKey(x.l[0]))}" ${rzKey(x.l[0])==sel?'selected':''}>${esc(x.l[0].name)} · ${esc(x.l[0].obj)} ${esc(x.l[0].einh||'')} – ${eur(x.sum)}</option>`).join('')}</select></label><label>Raten<input type="number" min="1" max="36" value="${anz}" style="max-width:70px" onchange="S.rzAnz=this.value;R()"></label><label>erste Rate am<input type="date" value="${st}" onchange="S.rzStart=this.value;R()"></label><label>Karenz (Tage)<input type="number" min="0" value="${esc(cfg().rzKarenz||5)}" style="max-width:70px" onchange="cfgSet('rzKarenz',this.value);R()"></label><button class="btn p" onclick="rzStart(${jq(sel)},${anz},${jq(st)});S.rzKey='';R()">Vereinbarung erstellen</button></div>
  ${G?`<p>${G.l.length} Posten, ${eur(G.sum)} offen → ${anz} × ${eur(Math.floor(G.sum/anz*100)/100)}, letzte Rate am ${dt(dAddM(st,anz-1))}.</p>`:''}`:'<p class="ok">Niemand im Rückstand, der nicht schon eine Vereinbarung hat.</p>'}</div>`+
  `<div class="card"><h3>Vereinbarungen (${all.length})</h3>${all.length?all.map(r=>{const P=rzPlan(r),paid=rzPaid(r),d=r.dok&&dkG(r.dok);return `<div style="padding:8px 0;border-bottom:1px solid rgba(128,128,128,.2)"><b>${esc(r.name)}</b> · ${esc(r.obj)} ${esc(r.einh||'')} · <span class="tag ${r.st=='läuft'?'y':r.st=='erfüllt'?'g':'r'}">${esc(r.st)}</span>${r.grund?' <span class="mu">'+esc(r.grund)+'</span>':''} · ${eur(r.summe)} in ${r.raten.length} Raten, vereinbart ${dt(r.am)} · gezahlt ${eur(paid)}<br>
  <span style="display:inline-flex;gap:6px;flex-wrap:wrap;margin-top:4px">${P.map((x,i)=>`<span class="tag ${x.ok?'g':x.verfall?'r':x.faellig?'y':''}" title="${i+1}. Rate">${dD(x.due)} ${eur(x.betrag)}${x.ok?' ✓':x.faellig?' !':''}</span>`).join('')}</span><br>
@@ -8312,7 +8316,7 @@ function nkhView(){const os=L('objekte').filter(o=>!isW(o)).map(o=>o.name);let o
  ${h.konten.length?tbl(['Kostenart','Ist bis heute','Vorjahr','Hochrechnung '+esc(j)],h.konten.map(k=>`<tr><td>${esc(k.konto)}</td><td>${eur(k.ist)}</td><td>${k.vj?eur(k.vj):'<span class="mu">–</span>'}</td><td><b>${eur(k.prog)}</b></td></tr>`).concat([`<tr><td><b>Gesamt</b></td><td><b>${eur(h.ist)}</b></td><td><b>${h.vj?eur(h.vj):'–'}</b></td><td><b>${eur(h.prog)}</b></td></tr>`])):'<p class="mu">Noch keine Betriebskosten gebucht (Objekt › Buchhaltung, Konten mit Betriebskosten-Bezeichnung).</p>'}
  <p class="mu" style="white-space:normal">Hochrechnung = Ist der gebuchten Monate aufs Jahr gestreckt, am Jahresanfang zusätzlich am Vorjahr (+3 %) gestützt: im ${h.m}. Monat zählt das Ist zu ${Math.round(h.w*100)} %. Heizkosten laufen über den Messdienst und sind hier nicht enthalten.</p></div>
  <div class="card"><h3>Voraussichtliches Ergebnis je Mieter</h3>${h.rows.length?tbl(['Mieter','Einheit','Anteil %','Kosten (Hochrechnung)','Vorauszahlung','voraussichtlich','VZ bisher / Monat','Vorschlag / Monat'],h.rows.map(x=>`<tr class="${x.warn?'w':''}"><td>${esc(x.mieter)}</td><td>${esc(x.einh)}</td><td>${String(x.anteil).replace('.',',')}</td><td>${eur(x.kosten)}</td><td>${eur(x.vz)}</td><td class="${x.saldo>=0?'ok':'w'}">${x.saldo>=0?'Guthaben '+eur(x.saldo):'Nachzahlung '+eur(-x.saldo)}${x.warn?' ⚠':''}</td><td>${eur(x.vzMon)}</td><td>${x.warn?'<b>'+eur(x.vorschlag)+'</b>':'<span class="mu">passt</span>'}</td></tr>`)):'<p class="mu">Keine Mieter in diesem Jahr.</p>'}
- <div class="f"><button class="btn p" ${warn.length?'':'disabled'} onclick="nkhInfo('${esc(obj)}','${esc(j)}')">Mieter mit Nachzahlung über 10 % informieren (${warn.length})</button></div>
+ <div class="f"><button class="btn p" ${warn.length?'':'disabled'} onclick="nkhInfo(${jq(obj)},${jq(j)})">Mieter mit Nachzahlung über 10 % informieren (${warn.length})</button></div>
  <p class="mu" style="white-space:normal">⚠ = voraussichtliche Nachzahlung über 10 % der Vorauszahlung. Ab September legt die Software dafür ein Ticket an. Eine einseitige Anpassung der Vorauszahlung ist erst nach der Abrechnung möglich (§ 560 Abs. 4 BGB); vorher nur einvernehmlich – das Schreiben bietet die höhere Vorauszahlung an und bereitet den Mieter auf die Nachzahlung vor.</p></div>`}
 DEFVL['NK-Hochrechnung Info']=`Betreff: Voraussichtliche Betriebskosten {{Jahr}} – {{Objekt}}, {{Einheit}}
 
@@ -8386,7 +8390,7 @@ function ebRun(){const c=D.cfg||{};if(c.ebAuto=='0')return 0;const t=td(),prev=y
  L('objekte').filter(o=>!isW(o)&&o.name&&o.eig&&(L('mv').some(m=>m.obj==o.name)||L('soll').some(s=>s.obj==o.name))).forEach(o=>{const key='eb|'+o.name+'|'+ms.join(',');if(L('doks').some(x=>x.ref==key))return;try{ebMake(o.name,ms,1);n++}catch(e){}});
  if(n){tauto('eb|'+ms.join(','),'Eigentümerberichte '+ebLbl(ms)+': '+n+' Entwürfe prüfen und versenden (Büro › Schreiben)','',t);sv()}return n}
 function ebView(){const os=L('objekte').filter(o=>!isW(o)).map(o=>o.name);let obj=cob()||S.ebO||os[0]||'';if(!os.includes(obj))obj=os[0]||'';const ym=/^\d{4}-\d\d$/.test(S.ebM||'')?S.ebM:ymA(td().slice(0,7),-1),q=!!S.ebQ,ms=ebMonths(ym,q),c=D.cfg||{};if(!obj)return '<div class="card mu">Kein Mietobjekt vorhanden. Für WEG-Objekte gibt es die Eigentümerabrechnung (§ 28 WEG) unter Abrechnung.</div>';const d=ebData(obj,ms),have=L('doks').find(x=>x.ref=='eb|'+obj+'|'+ms.join(','));
- return `<div class="card"><h3>Eigentümerbericht ${esc(d.lbl)} – ${esc(obj)}</h3><div class="f">${cob()?'':`<select onchange="S.ebO=this.value;R()">${os.map(o=>`<option ${o==obj?'selected':''}>${esc(o)}</option>`).join('')}</select>`}<input type="month" value="${esc(ym)}" onchange="S.ebM=this.value;R()"><label><input type="checkbox" ${q?'checked':''} onchange="S.ebQ=this.checked;R()"> Quartal</label>${have?`<button class="btn" onclick="dkOpen(${KQ8(have.id)})">Schreiben öffnen</button>`:`<button class="btn p" onclick="ebMake('${esc(obj)}',${KQ8(ms)})">Als Schreiben an ${esc(d.o.eig||'den Eigentümer')} (Entwurf)</button>`}<button class="btn" onclick="ebPrint('${esc(obj)}',${KQ8(ms)})">Drucken / als Datei</button></div>
+ return `<div class="card"><h3>Eigentümerbericht ${esc(d.lbl)} – ${esc(obj)}</h3><div class="f">${cob()?'':`<select onchange="S.ebO=this.value;R()">${os.map(o=>`<option ${o==obj?'selected':''}>${esc(o)}</option>`).join('')}</select>`}<input type="month" value="${esc(ym)}" onchange="S.ebM=this.value;R()"><label><input type="checkbox" ${q?'checked':''} onchange="S.ebQ=this.checked;R()"> Quartal</label>${have?`<button class="btn" onclick="dkOpen(${KQ8(have.id)})">Schreiben öffnen</button>`:`<button class="btn p" onclick="ebMake(${jq(obj)},${KQ8(ms)})">Als Schreiben an ${esc(d.o.eig||'den Eigentümer')} (Entwurf)</button>`}<button class="btn" onclick="ebPrint(${jq(obj)},${KQ8(ms)})">Drucken / als Datei</button></div>
  <div class="kpis">${[[eur(d.ein),'Mieteingänge','Soll '+eur(d.soll)+(d.offenM>0?' · offen '+eur(d.offenM):'')],[eur(d.ausS),'Ausgaben',d.aus.length+' Posten'],[eur(d.rueckS),'Rückstände gesamt',d.rueck.length?[...new Set(d.rueck.map(s=>s.name))].join(', '):'keine',d.rueckS>0],[d.leer.length+' / '+d.es.length,'Leerstand','Einheiten ohne Mietvertrag',d.leer.length>0],[d.erl.length+' / '+d.off.length,'Tickets erledigt / offen',d.sch.length?d.sch.length+' neue Schadensmeldungen':''],[eur(d.saldo),'Rechnerischer Überschuss',d.hon?'nach Honorar '+eur(d.hon):'ohne Honorar (kein Verwaltervertrag hinterlegt)']].map(k=>`<div class="kpi ${k[3]?'al':''}"><b style="font-size:22px">${esc(String(k[0]))}</b><span>${esc(k[1])}</span><br><span class="mu">${esc(k[2])}</span></div>`).join('')}</div>
  ${d.aus.length?tbl(['Datum','Ausgabe','Quelle','Betrag'],d.aus.map(x=>`<tr><td>${dt(x.datum)}</td><td style="white-space:normal">${esc(x.text)}</td><td class="mu">${x.q}</td><td>${eur(x.betrag)}</td></tr>`)):''}
  <p class="mu" style="white-space:normal">Der Bericht entsteht aus Sollstellung, Kontoabgleich, bezahlten Rechnungen, Buchungen, Mietverträgen und Tickets. Rechnungen, die auch als Buchung mit gleichem Betrag erfasst sind, zählen nur einmal. Als Schreiben landet er beim Eigentümer (${esc(d.o.eig||'im Objekt eintragen')}) unter Büro › Schreiben und wird dort freigegeben und versendet.</p></div>

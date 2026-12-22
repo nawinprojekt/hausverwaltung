@@ -94,6 +94,25 @@ if ($Auftrag) {
   exit $code
 }
 
+# ---------------- Nachtsicherungen in Sicherheit bringen ----------------
+# daten\backups darf der Dienst beschreiben – also auch ein übernommener Serverprozess oder eine Schadsoftware unter
+# seinem Konto. sicherung\ darf er nur lesen (Ordnerrechte aus Setup.ps1). Dieses Skript läuft als SYSTEM und kopiert
+# die Sicherungen der letzten drei Tage dorthin; vorhandene Kopien werden nie überschrieben, behalten werden 14 Nächte.
+try {
+  $nacht = Join-Path $Sich 'daten-nacht'; New-Item -ItemType Directory -Force $nacht | Out-Null
+  $grenze = (Get-Date).AddDays(-3).ToString('yyyy-MM-dd'); $heute = (Get-Date).ToString('yyyy-MM-dd'); $neu = 0
+  Get-ChildItem (Join-Path $Root 'daten\backups') -File -Filter 'sicherung-*.json.gz' -ErrorAction SilentlyContinue | Where-Object {
+    $_.Name -match '^sicherung-(\d{4}-\d{2}-\d{2})\.json\.gz$' -and $Matches[1] -ge $grenze -and $Matches[1] -le $heute
+  } | ForEach-Object { $z = Join-Path $nacht $_.Name; if (-not (Test-Path $z)) { Copy-Item $_.FullName $z; $neu++ } }
+  Get-ChildItem $nacht -File | Where-Object { $_.Name -match '^sicherung-\d{4}-\d{2}-\d{2}\.json\.gz$' } | Sort-Object Name -Descending | Select-Object -Skip 14 | ForEach-Object { Remove-Item $_.FullName -Force }
+  if ($neu) { Schreib "Nachtsicherung: $neu Datei(en) nach sicherung\daten-nacht kopiert (für den Dienst nur lesbar)." }
+} catch { Schreib ("Nachtsicherung nicht kopiert: " + $_.Exception.Message) Yellow }
+# Frühere Setups nahmen den ganzen Ordner vom Virenschutz aus; jetzt nur noch daten\docs, Uploads werden geprüft.
+try {
+  $mp = Get-MpPreference -ErrorAction Stop; $ganz = @($mp.ExclusionPath) | Where-Object { $_ -and $_.TrimEnd('\') -eq $Root.TrimEnd('\') }
+  if ($ganz) { $ganz | ForEach-Object { Remove-MpPreference -ExclusionPath $_ -ErrorAction Stop }; Add-MpPreference -ExclusionPath (Join-Path $Root 'daten\docs') -ErrorAction Stop; Schreib "Virenschutz: Ausnahme auf daten\docs eingegrenzt." }
+} catch {}
+
 # ---------------- Zurück ----------------
 if ($Zurueck) {
   $s = Get-ChildItem $Sich -Directory -Filter 'app-*' | Where-Object { $_.Name -notlike 'app-fehler-*' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
@@ -204,13 +223,18 @@ if ($LzNeu) { $neuExe = LaufzeitLaden; if (-not $neuExe) { Schreib "Software wir
 $sa = Join-Path $Sich ('app-' + $(if ($Installiert) { $Installiert } else { 'unbekannt' }))
 if (Test-Path $sa) { Remove-Item $sa -Recurse -Force }
 Copy-Item $App $sa -Recurse
-$sd = Join-Path $Sich ('daten-vor-' + $m.version + '.zip')
-try { $dateien = Get-ChildItem (Join-Path $Root 'daten') -File; if ($dateien) { Compress-Archive -Path $dateien.FullName -DestinationPath $sd -Force } } catch { Schreib ("Datensicherung übersprungen: " + $_.Exception.Message) Yellow }
-Schreib ("Gesichert: Software nach " + $sa + ", Daten (Stammdateien) nach " + $sd)
-foreach ($muster in 'app-*', 'daten-vor-*.zip', 'paket-*.zip') { Get-ChildItem $Sich -Filter $muster | Sort-Object LastWriteTime -Descending | Select-Object -Skip 5 | ForEach-Object { Remove-Item $_.FullName -Recurse -Force } }
+Schreib ("Gesichert: Software nach " + $sa)
 
 # ---------------- Tauschen ----------------
 Anhalten
+# Daten bei angehaltenem Server sichern: Stammdateien und alle Dokumente (daten\docs), damit ein Rückfall auch nach einer
+# Datenumstellung der neuen Version passt. Uploads (daten\files) und Nachtsicherungen (daten\backups) liegen schon gesondert.
+$sd = Join-Path $Sich ('daten-vor-' + $m.version + '.zip')
+try {
+  $teile = @(Get-ChildItem (Join-Path $Root 'daten') | Where-Object { @('files', 'backups') -notcontains $_.Name })
+  if ($teile) { Compress-Archive -Path $teile.FullName -DestinationPath $sd -Force; Schreib ("Daten (Stammdateien und Dokumente) gesichert nach " + $sd) }
+} catch { Schreib ("Datensicherung übersprungen: " + $_.Exception.Message) Yellow }
+foreach ($muster in 'app-*', 'daten-vor-*.zip', 'paket-*.zip') { Get-ChildItem $Sich -Filter $muster | Sort-Object LastWriteTime -Descending | Select-Object -Skip 5 | ForEach-Object { Remove-Item $_.FullName -Recurse -Force } }
 try { Tauschen $Neu } catch { Schreib ("Tausch fehlgeschlagen: " + $_.Exception.Message) Red; if (-not (Test-Path $App) -and (Test-Path $Alt)) { Rename-Item $Alt $App }; Starten; Status 'fehler' $Installiert $m.version 'Tausch fehlgeschlagen'; exit 1 }
 if ($neuExe) { try { $altExe = LaufzeitTauschen $neuExe } catch { Schreib ("Laufzeit-Tausch fehlgeschlagen, die bisherige bleibt: " + $_.Exception.Message) Yellow } }
 Starten

@@ -201,7 +201,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   ok(/1 Rechnungen offen/.test(ckT) && /1 Skonto läuft ab/.test(ckT) && /1 Mahnläufe laufen/.test(ckT) && /1 Fristen in 30 Tagen/.test(ckT) && /1 Zahlungseingänge unzugeordnet/.test(ckT) && /1 Abstimmungen offen/.test(ckT), 'C4 Cockpit: Rechnung, Skonto, Mahnlauf, Frist, offener Zahlungseingang, Abstimmung', ckT);
   ok(!/Zahler im Rückstand/.test(ckT), 'C4 Cockpit: kein Rückstand mehr, nachdem die Zahlungen zugeordnet sind');
   ev("L('ma').push({id:'ma1',name:'Hans Hausmeister',r:{}});maTpl('ma1','Hausmeister')");
-  ok(ev('Object.keys(L("ma").find(m=>m.id=="ma1").r).sort().join()') === 'Objekte,Termine,Tickets', 'C6 Rollenvorlage Hausmeister setzt genau drei Bereiche');
+  ok(ev('Object.keys(L("ma").find(m=>m.id=="ma1").r).sort().join()') === 'Büro,Objekte,Tickets,Wissen', 'C6 Rollenvorlage Hausmeister setzt die heutigen Bereichsnamen');
   ok(ev('typeof IMT.einheiten=="object"&&typeof IMT.zugaenge=="object"'), 'C7 Importziele Einheiten und Zugänge vorhanden');
   ok(ev("conv({k:'rolle'},'Eigentuemer')") === 'Eigentümer' && ev("conv({k:'rolle'},'Mieter')") === 'Mieter', 'C7 Rolle wird beim Import erkannt');
 
@@ -673,7 +673,10 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ev(`L('beschl').push({id:'bs6',obj:'WEG B',top:'TOP 4',datum:${JSON.stringify(plus(-200))},text:'Die Eigentümer dürfen an Versammlungen online per Videokonferenz teilnehmen.',erg:'angenommen'})`);
     b = ev('evBasis(L("etv").find(e=>e.id=="et6"))');
     ok(b && b.ok === true && b.b.id === 'bs6', 'Beschluss über Online-Teilnahme wird als Grundlage erkannt');
+    /* andere Versammlungen von WEG B aus dem Jahr schieben, sonst hängt das Ergebnis vom Tagesdatum ab (Jahreswechsel) */
+    ev('L("etv").filter(e=>e.obj=="WEG B"&&e.id!="et6").forEach(e=>{e._d=e.datum;e.datum="1999-01-01"})');
     ev('L("etv").find(e=>e.id=="et6").form="Online"'); b = ev('evBasis(L("etv").find(e=>e.id=="et6"))');
+    ev('L("etv").filter(e=>e._d).forEach(e=>{e.datum=e._d;delete e._d})');
     ok(b && b.ok === false && /§ 23 Abs. 1a/.test(b.why[0] || '') === false && b.why.some(w => /§ 48 Abs. 6/.test(w)), 'Rein virtuell: Beschluss gilt, aber Hinweis auf jährliche Präsenzversammlung bis 2028', b && b.why);
     ev('L("etv").find(e=>e.id=="et6").form="Hybrid";S.ev="et6"');
     const vv = ev('evView()');
@@ -767,6 +770,15 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ev("PL.ai=null");
     ok(/Claude-Artefakt/.test(ev('kiNA()')), 'KI: ohne KI ehrlicher Hinweis');
     ev(`PL.ai=window._plai;D.rechnungen=L('rechnungen').filter(r=>!/^kir/.test(r.id))`);
+  }
+  /* Sicherheit: Werte in Klick-Befehlen (jq) und Listen ohne Leserecht im Servermodus (plHid) */
+  {
+    const roh = 'Haus \'Am Park\' "x" </b><img src=x onerror=alert(1)> \\';
+    const q = ev('jq(' + JSON.stringify(roh) + ')');
+    const dec = String(q).replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    ok(!/['"<>]/.test(q) && JSON.parse(dec) === roh, 'jq: Apostroph, Anführung und Tags bleiben ein einziger JS-Text im Attribut', q);
+    ok(!/\\''\+esc\(|'\$\{esc\(/.test(html), 'Keine maskierten Werte mehr in \'…\' innerhalb von Klick-Befehlen');
+    ok(ev('(()=>{window.HV_VERBORGEN=["selbst"];const vor=D.selbst;D.selbst=[{id:"zz1",name:"Bewerber"}];const o=plDiff();const r=!o.some(x=>x[0]=="selbst")&&D.selbst.length===0;window.HV_VERBORGEN=null;D.selbst=vor;return r})()') === true, 'Servermodus: Liste ohne Leserecht wird weder hochgeladen noch gelöscht');
   }
   ok(errors.length === 0, 'Keine Fehler in der Konsole', errors.slice(0, 5));
   timers.forEach(h => clearTimeout(h));

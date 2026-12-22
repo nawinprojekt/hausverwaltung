@@ -38,7 +38,10 @@ let Z = null;
   const FW = Fern.create({ dataDir: D, log: () => {}, audit: (w, a, d) => audits.push(w + '|' + a + '|' + (d || '')), version: '2026.12.19.1', root: '', schluesselDatei: path.join(T, 'pub.pem'),
     zentrale: { bereit: () => ZEN.bereit(), kunde: () => ZEN.kunde(), gebucht: k => ZEN.gebucht(k), anfrage: (p, b) => ZEN.anfrage(p, b) },
     diagnose: () => ({ version: '2026.12.19.1', konfiguration: { mail: 'smtp' } }),
-    protokoll: () => ['2026-12-19T10:00:00Z Server läuft auf Port 8080', '2026-12-19T10:01:00Z Fehler beim Senden an max.mustermann@beispiel.de: "Rechnung Müller" IBAN DE89 3704 0044 0532 0130 00', '2026-12-19T10:02:00Z Anmeldung von 203.0.113.45 Tel. 0511 1234567 Fehler', '2026-12-19T10:03:00Z Mieter Herr Schulze angelegt'],
+    protokoll: () => ['2026-12-19T10:00:00.000Z Hausverwaltung-Server 1.0 läuft auf http://203.0.113.45:8080 · App: C:\\Users\\max.mustermann\\hv\\index.html', '2026-12-19T10:01:00.000Z Bestätigungsmail: 550 Empfänger max.mustermann@beispiel.de unbekannt, "Rechnung Müller" IBAN DE89 3704 0044 0532 0130 00 Tel. 0511 1234567',
+      '2026-12-19T10:01:30.000Z Eingang nach 5 Versuchen verworfen: m17 Mieterhöhung Familie Schulze', '2026-12-19T10:02:00.000Z Bank Konto Müller WEG: 12 neue Buchungen', '2026-12-19T10:02:30.000Z Fehler bei POST /api/doc: TypeError: x is undefined',
+      '    at handle (C:\\Users\\max.mustermann\\hv\\server\\server.js:120:5)', '2026-12-19T10:03:00.000Z Mieter Herr Schulze angelegt', '2026-12-19T10:03:30.000Z Noch kein Benutzer. Ersteinrichtung unter /setup mit dem Einrichtungscode: ab12cd34',
+      '2026-12-19T10:04:00.000Z Push an Mozilla/5.0 (Windows NT 10.0): 410', '2026-12-19T10:04:30.000Z [App] Mahnung an Familie Schulze erstellt', '2026-12-19T10:05:00.000Z Fernwartung: Prüfung (B1234, Erika Admin)'],
     aktionen: { pruefen: async () => { runs.pruefen++; return { ok: true, text: 'Prüfung ohne Fehler.' }; }, sicherung: async () => { runs.sicherung++; return 'Sicherung sicherung-2026-12-19.json.gz geschrieben.'; } },
     support: { basisUrl: () => basis, benutzer: id => angelegt.find(u => u.id === id && !entfernt.includes(id)), anlegen: x => { const u = Object.assign({ id: 'u' + angelegt.length }, x); angelegt.push(u); return u; }, entfernen: id => entfernt.push(id) },
     hinweis: x => hinweise.push(x) });
@@ -49,7 +52,8 @@ let Z = null;
   let k = await zv('GET', '/api/kunde/' + nr);
   ok(k.fern.diagnosen.length === 1 && !k.fern.wunsch, 'Diagnose: angefordert, automatisch gesendet, Wunsch erledigt', k.fern);
   const dg = (await zv('GET', '/api/diagnose/' + k.fern.diagnosen[0].id)).diagnose, txt = JSON.stringify(dg.protokoll.server);
-  ok(dg.protokoll.server.length === 3 && !/mustermann|DE89|Rechnung Müller|\.45|1234567|Schulze/.test(txt) && /<E-Mail>/.test(txt) && /<IBAN>/.test(txt) && /203\.0\.113\.x/.test(txt), 'Diagnose: nur technische Zeilen, Adressen, IBAN, Nummern und Zitate unkenntlich', dg.protokoll.server);
+  ok(dg.protokoll.server.length === 11 && !/mustermann|DE89|Rechnung Müller|\.45|1234567|Schulze|Konto Müller|ab12cd34|Erika|Mozilla/.test(txt) && /<E-Mail>/.test(txt) && /<IBAN>/.test(txt) && /203\.0\.113\.x/.test(txt), 'Diagnose: Positivliste – Namen, Betreff, Einrichtungscode, Adressen, IBAN und Nummern unkenntlich', dg.protokoll.server);
+  ok(/^\(1 Zeile\(n\) ohne bekannte Form ausgelassen\)$/.test(dg.protokoll.server[0]) && /Eingang nach 5 Versuchen verworfen: …"?$/.test(txt.replace(/\\"/g, '"').split('","').find(z => /verworfen/.test(z)) || '') && /Bank …: 12 neue Buchungen/.test(txt) && /Fehler bei POST \/api\/doc: TypeError/.test(txt) && /at handle/.test(txt) && /\[App\] …/.test(txt) && /Fernwartung: Prüfung \(B1234\)/.test(txt), 'Diagnose: bekannte Zeilenformen bleiben lesbar, unbekannte fallen weg', dg.protokoll.server);
   ok(dg.technik.konfiguration.mail === 'smtp' && dg.fernwartung.befehle === 'auto', 'Diagnose: Technikwerte und Stand der Fernwartung dabei');
   FW.setzen({ diagnoseAuto: false }, 'Admin'); await zv('POST', '/api/kunde/' + nr + '/diagnose'); await FW.abfrage();
   ok(!!FW.status().wunsch && (await zv('GET', '/api/kunde/' + nr)).fern.diagnosen.length === 1, 'Diagnose: ohne Automatik wartet der Wunsch auf den Admin');

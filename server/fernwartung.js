@@ -40,6 +40,57 @@ function maske(s) {
     .slice(0, 400);
 }
 const zeilen = (txt, n) => String(txt || '').split(/\r?\n/).filter(l => l.trim() && TECHNIK.test(l)).slice(-n).map(maske);
+
+/* Server-Protokoll (dienst.log): Positivliste der Zeilenformen, die der Server und der Dienst schreiben. Variable Teile aus
+   den Daten (Betreff, Namen von Bankkonten, Personen, Dateien, Browsern, der Einrichtungscode) werden zu „…“; Fehlermeldungen
+   von Bibliotheken bleiben als erste Zeile, gekürzt und maskiert. Zeilen ohne bekannte Form fallen weg, gezählt wird nur ihre Anzahl. */
+const F = t => String(t || '').split('\n')[0].slice(0, 200);
+const BEREICHE = 'Anker des Änderungsprotokolls|Anmeldecode-Mail|Bankabruf|Bestätigungsmail|Bewerber-Dateien|Bewerbungsseite|Eingang|Fristen-Mail|KI-Nachtlauf|KI-Stand nicht gespeichert|KI-Vorschlag|Kontoauszug-Ordner|Mail nicht lesbar|Modellliste der Zentrale|Passwort-Mail|Postfach|Support-Benutzer entfernen|VPI|Zertifikat lässt sich nicht laden|Zertifikat|Zugang|Zweitkopie|Fehler im Ablauf|Fehler|Hinweis|Änderungsprotokoll nicht schreibbar|Fernwartung: Zentrale nicht erreicht|Zentrale: Meldung fehlgeschlagen|Sicherung fehlgeschlagen|Aufgabe \\w+|Portal [\\w .()-]+|KI entladen [\\w.:/-]+|KI-Modell laden [\\w.:/-]+|WBS-Regelwerk von \\S+|Push an [^:]+|Bank [^:]+';
+const ZEILEN = [
+  [/^(Dienst startet|Dienst gestoppt|Konsolenmodus|Pause \(Update läuft\)|Pause beendet|Server gestartet \(PID \d+\)|Server beendet \(Code -?\d+\)|Neustart in \d+ s)$/],
+  [/^Start fehlgeschlagen: (.*)$/, m => 'Start fehlgeschlagen: ' + F(m[1])],
+  [/^\d+ Datensätze geladen\.$/],
+  [/^Hausverwaltung-Server (\S+) läuft auf (\S+)/, m => 'Hausverwaltung-Server ' + m[1] + ' läuft auf ' + m[2]],
+  [/^E-Mail: (Outlook \(Microsoft 365\)|E-Mail-Server|nicht eingerichtet) · nächtliche Prüfung täglich (\d\d:\d\d) Uhr/, m => 'E-Mail: ' + m[1] + ' · nächtliche Prüfung täglich ' + m[2] + ' Uhr'],
+  [/^Noch kein Benutzer\./, () => 'Noch kein Benutzer (Ersteinrichtung offen).'],
+  [/^Sicherung geschrieben: sicherung-\d{4}-\d\d-\d\d\.json\.gz$/],
+  [/^Zweitkopie: (\d+) Dateien nach /, m => 'Zweitkopie: ' + m[1] + ' Dateien nach …'],
+  [/^Kopie fehlgeschlagen: .* – (.*)$/, m => 'Kopie fehlgeschlagen: … – ' + F(m[1])],
+  [/^Speichern fehlgeschlagen für ([cdb]\/[\w.~@+|:-]+|data\/users\/\w+\/\w+): (.*)$/, m => 'Speichern fehlgeschlagen für ' + m[1] + ': ' + F(m[2])],
+  [/^Änderungsprotokoll(?: \(\w+\))?: (unvollständige letzte Zeile entfernt\.|Hash-Kette begonnen \(.*|\d+ Befund\(e\), zuerst: .*)$/],
+  [/^Änderungsprotokoll geprüft: \d+ Einträge, .*$/],
+  [/^Prüfung \(\w+\): [\d\w ,.äöüÄÖÜß-]*$/],
+  [/^(Eingang: \d+ Einträge verarbeitet|Postfach: \d+ neue E-Mail\(s\)|Bewerber-Dateien gelöscht: \d+|VPI: \d+ Monatswerte übernommen|Zentrale: Meldung angenommen( · Lizenz \w+)?)$/],
+  [/^Eingang nach (\d+) Versuchen verworfen: /, m => 'Eingang nach ' + m[1] + ' Versuchen verworfen: …'],
+  [/^Mail \S+ zu groß \((\d+) MB\) – übersprungen$/, m => 'Mail … zu groß (' + m[1] + ' MB) – übersprungen'],
+  [/^Bank [^:]*: (\w+) eingereicht, (\d+) Posten/, m => 'Bank …: ' + m[1] + ' eingereicht, ' + m[2] + ' Posten'],
+  [/^Bank [^:]*: (\d+) neue Buchungen/, m => 'Bank …: ' + m[1] + ' neue Buchungen'],
+  [/^KI-Modell geladen: [\w.:/-]+$/],
+  [/^Zertifikat für [\w.-]+ (ausgestellt, gültig bis \S+|wird bestellt \(.*\))$/],
+  [/^Zugang: [\w-]+ lauscht auf Port \d+$/],
+  [/^Zugang: Port (\d+) \(([\w-]+)\) nicht verfügbar: (.*)$/, m => 'Zugang: Port ' + m[1] + ' (' + m[2] + ') nicht verfügbar: ' + F(m[3])],
+  [/^Tunnel: verbunden mit ([\w.:-]+)/, m => 'Tunnel: verbunden mit ' + m[1]],
+  [/^DynDNS: \S+ gemeldet/, () => 'DynDNS: Adresse gemeldet'],
+  [/^Fernwartung: Befehl ([\w-]+) abgelehnt: (.*)$/, m => 'Fernwartung: Befehl ' + m[1] + ' abgelehnt: ' + F(m[2])],
+  [/^Fernwartung: ([^(:]+) \(([\w-]+), .*\)$/, m => 'Fernwartung: ' + m[1].trim() + ' (' + m[2] + ')'],
+  [/^Fehler bei (GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) (\/[\w/.~-]*): (.*)$/, m => 'Fehler bei ' + m[1] + ' ' + m[2] + ': ' + F(m[3])],
+  [/^\s+at \S.*$/],                                   // Aufrufstapel einer Fehlermeldung (Pfade maskiert maske())
+  [/^\[App\] (.*)$/, m => /^(Uncaught )?[A-Z]\w*Error\b/.test(m[1]) ? '[App] ' + F(m[1]) : '[App] …'],
+  [new RegExp('^(' + BEREICHE + '): (.*)$'), m => m[1].replace(/^(Push an|Bank) .*/, '$1 …') + ': ' + F(m[2])]
+];
+function serverZeile(l) {
+  const m = /^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d )?(FEHLER )?(\d{4}-\d\d-\d\dT[\d:.]+Z )?(.*)$/.exec(l), vor = (m[1] || '') + (m[2] || '') + (m[3] || ''), t = m[4];
+  for (const [re, f] of ZEILEN) { const x = re.exec(t); if (x) return vor + (f ? f(x) : x[0]); }
+  if (m[2] && /^((Uncaught )?[A-Z]\w*(Error|Exception)\b|\(node:\d+\) \w*Warning)/.test(t)) return vor + F(t); // Ausgabe von Node selbst
+  return null;
+}
+function serverZeilen(txt, n) {
+  const roh = String(txt || '').split(/\r?\n/).filter(l => l.trim()).slice(-4 * n), out = []; let weg = 0;
+  for (const l of roh) { const z = serverZeile(l); if (z == null) weg++; else out.push(maske(z)); }
+  const r = out.slice(-n);
+  if (weg) r.unshift('(' + weg + ' Zeile(n) ohne bekannte Form ausgelassen)');
+  return r;
+}
 function dateiEnde(f, bytes) {
   try { const st = fs.statSync(f), fd = fs.openSync(f, 'r'), n = Math.min(st.size, bytes), b = Buffer.alloc(n); fs.readSync(fd, b, 0, n, st.size - n); fs.closeSync(fd); return b.toString('utf8'); }
   catch (e) { return ''; }
@@ -64,7 +115,7 @@ function create(o) {
     const server = PROT && fs.existsSync(path.join(PROT, 'dienst.log')) ? dateiEnde(path.join(PROT, 'dienst.log'), 400e3) : (o.protokoll ? o.protokoll().join('\n') : '');
     return {
       anlass: anlass || 'von Hand', zeit: jetzt(), technik,
-      protokoll: { server: zeilen(server, 150), update: PROT ? zeilen(dateiEnde(path.join(PROT, 'update.log'), 100e3), 40) : [] },
+      protokoll: { server: serverZeilen(server, 150), update: PROT ? zeilen(dateiEnde(path.join(PROT, 'update.log'), 100e3), 40) : [] },
       fernwartung: { befehle: S.befehle, stufen: { wartung: Z.gebucht('wartung'), support: Z.gebucht('support') }, offeneBefehle: ST.befehle.filter(b => b.status === 'freigabe' || b.status === 'laeuft').length, dienst: dienst(), setup: setup() }
     };
   }

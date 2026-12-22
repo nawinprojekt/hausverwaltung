@@ -127,7 +127,7 @@ const EPOCH = Date.now().toString(36);
 /* ---------------- Benutzer und Sitzungen ---------------- */
 const ROLES = ['admin', 'mitarbeiter', 'lesen'];
 let USERS = readJson(P.users, []);
-const saveUsers = () => writeJson(P.users, USERS);
+const saveUsers = () => { writeJson(P.users, USERS); setImmediate(rechteGeaendert); }; // Rolle geändert: offene Browser laden mit den neuen Leserechten neu
 function hashPw(pw, salt) { return crypto.scryptSync(String(pw), salt, 64, { N: 16384, r: 8, p: 1 }).toString('hex'); }
 function checkPw(u, pw) {
   if (!u || !u.hash) return false;
@@ -338,25 +338,60 @@ function serveApp(req, res, u) {
 function canRead(u, p) {
   const m = /^data\/users\/([^/]+)\//.exec(p);
   if (m) return m[1] === u.id;
-  return /^[cdb]\//.test(p);
+  return /^[cdb]\//.test(p) && !verborgen(u, p);
 }
 function canWrite(u, p) {
   if (u.role === 'lesen') return false;
   const m = /^data\/users\/([^/]+)\/hv$/.exec(p);
   if (m) return m[1] === u.id;
   if (/^c\//.test(p)) return u.role === 'admin';
+  if (verborgen(u, p)) return false; // gesperrte Liste: weder lesen noch überschreiben
   return /^[db]\//.test(p);
 }
 
+/* ---------------- Leserechte je Bereich ----------------
+   Bewerber- und Interessentendaten gibt der Server nur an Konten heraus, die in den Mitarbeiter-Rechten der App
+   (Einrichtung › Mitarbeiter, Liste c/ma, Feld r) den Bereich „Vermarktung“ (Vermietung) haben, die Bonusverteilung nur an Admins.
+   Ein Konto ohne verknüpften Mitarbeiter sieht diese Listen nicht. Was ein Konto nicht lesen darf, darf es auch nicht schreiben. */
+const BEREICH_LISTEN = { selbst: 'Vermarktung', anfragen: 'Vermarktung', suchprofile: 'Vermarktung', besicht: 'Vermarktung', gwg: 'Vermarktung', maklervertr: 'Vermarktung', provisionen: 'Vermarktung', bonus: '' }; // '' = nur Admin
+let MA_RECHTE = null;
+function maRechte() {
+  if (MA_RECHTE) return MA_RECHTE;
+  const m = new Map();
+  for (const { id, data } of store.list('c')) {
+    if (!/^ma\.a~\d+$/.test(id) || !data || typeof data.j !== 'string') continue;
+    let a; try { a = JSON.parse(data.j); } catch (e) { continue; }
+    for (const k in a) { const x = Array.isArray(a[k]) ? a[k][1] : null; if (x && typeof x === 'object' && x.uid) m.set(String(x.uid), x.r && typeof x.r === 'object' ? x.r : {}); }
+  }
+  return (MA_RECHTE = m);
+}
+function verborgeneListen(u) {
+  if (!u) return Object.keys(BEREICH_LISTEN);
+  if (u.role === 'admin') return [];
+  const r = maRechte().get(u.id) || {};
+  return Object.keys(BEREICH_LISTEN).filter(k => !BEREICH_LISTEN[k] || !r[BEREICH_LISTEN[k]]);
+}
+const listeVon = p => { const m = /^[cd]\/([A-Za-z0-9_]+)\.[a-z]~\d+$/.exec(p); return m ? m[1] : ''; };
+function verborgen(u, p) { const k = listeVon(p); return !!k && Object.prototype.hasOwnProperty.call(BEREICH_LISTEN, k) && verborgeneListen(u).includes(k); }
+store.subscribe(e => { if (e.col === 'c' && /^ma\./.test(e.id)) { MA_RECHTE = null; setImmediate(rechteGeaendert); } });
+/* Rechte geändert: Browser, deren sichtbare Listen sich ändern, laden neu (der Adapter in index.html holt dann alles neu) */
+function rechteGeaendert() {
+  for (const [c, k] of CLIENTS) {
+    const s = verborgeneListen(USERS.find(x => x.id === k.uid)).join(',');
+    if (s === k.sig) continue;
+    k.sig = s; try { c.write('event: reset\ndata: {}\n\n'); } catch (x) { CLIENTS.delete(c); }
+  }
+}
+
 /* ---------------- Live-Änderungen (Server-Sent Events) ---------------- */
-const CLIENTS = new Set();
+const CLIENTS = new Map(); // Antwort-Stream → { uid, sig }
 store.subscribe(e => {
   if (e.col !== 'c' && e.col !== 'd') return;
   const msg = 'id: ' + EPOCH + ':' + e.seq + '\ndata: ' + JSON.stringify({ c: e.col, id: e.id, b: e.data }) + '\n\n';
-  for (const c of CLIENTS) { try { c.write(msg); } catch (x) { CLIENTS.delete(c); } }
+  for (const [c, k] of CLIENTS) { if (verborgen(USERS.find(x => x.id === k.uid), e.col + '/' + e.id)) continue; try { c.write(msg); } catch (x) { CLIENTS.delete(c); } }
 });
-setInterval(() => { for (const c of CLIENTS) { try { c.write(': ping\n\n'); } catch (x) { CLIENTS.delete(c); } } }, 25000).unref();
-function events(req, res) {
+setInterval(() => { for (const c of CLIENTS.keys()) { try { c.write(': ping\n\n'); } catch (x) { CLIENTS.delete(c); } } }, 25000).unref();
+function events(req, res, u) {
   req.socket.setTimeout(0);
   res.writeHead(200, Object.assign({ 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no', Connection: 'keep-alive' }, SEC_HEADERS));
   const last = String(req.headers['last-event-id'] || new URL(req.url, 'http://x').searchParams.get('since') || '');
@@ -366,12 +401,12 @@ function events(req, res) {
     const a = store.since('c', +m[2]), b = store.since('d', +m[2]);
     if (a && b) {
       reset = false;
-      a.concat(b).sort((x, y) => x.seq - y.seq).forEach(e => res.write('id: ' + EPOCH + ':' + e.seq + '\ndata: ' + JSON.stringify({ c: e.col, id: e.id, b: e.data }) + '\n\n'));
+      a.concat(b).sort((x, y) => x.seq - y.seq).filter(e => !verborgen(u, e.col + '/' + e.id)).forEach(e => res.write('id: ' + EPOCH + ':' + e.seq + '\ndata: ' + JSON.stringify({ c: e.col, id: e.id, b: e.data }) + '\n\n'));
     }
   }
   if (reset && last) res.write('event: reset\ndata: {}\n\n');
   res.write('retry: 3000\n: verbunden\n\n');
-  CLIENTS.add(res);
+  CLIENTS.set(res, { uid: u.id, sig: verborgeneListen(u).join(',') });
   req.on('close', () => CLIENTS.delete(res));
 }
 
@@ -1836,9 +1871,10 @@ async function handle(req, res) {
   if (p === '/api/col' && M === 'GET') {
     const c = url.searchParams.get('c');
     if (c !== 'c' && c !== 'd') return fail(res, 400, 'invalid_argument');
-    return json(res, 200, { seq: EPOCH + ':' + store.seq, docs: store.list(c) });
+    const vb = verborgeneListen(u);
+    return json(res, 200, { seq: EPOCH + ':' + store.seq, docs: vb.length ? store.list(c).filter(x => !vb.includes(listeVon(c + '/' + x.id))) : store.list(c), verborgen: vb });
   }
-  if (p === '/api/events' && M === 'GET') return events(req, res);
+  if (p === '/api/events' && M === 'GET') return events(req, res, u);
 
   if (p === '/api/files' && M === 'POST') return upload(req, res, u);
   const fm = /^\/api\/files\/([a-f0-9]+)$/.exec(p);
