@@ -159,3 +159,13 @@ Grundsatz für alle KI-Punkte: Die KI bereitet vor, ein Mensch gibt frei. Rechts
 4. **B2 Liquidität, B3 GEG-Planung, A4 Mieterhöhung** – fachlich.
 5. **A5 bis A13, B4 bis B10, C2, C5 bis C8** – nach Bedarf.
 6. **D1 und D2** als erste KI-Funktionen, sobald ein Modellschlüssel da ist.
+
+## Nachtrag 22.12.2026 – Stufe 1 der Feedbackliste
+
+Aus `FEEDBACK-2026-12-22.md` sind die drei Punkte umgesetzt, die ohne Testserver und ohne Fremde machbar waren:
+
+- **Nr. 1 Transaktionsjournal** (Commit 1c793dc): zusammengehörige Änderungen gehen als ein Paket an den Server (`POST /api/docs`), werden vor dem Anwenden journaliert und nach einem Absturz beim Start nachgezogen; ein wiederholter Vorgang wird nicht doppelt angewendet; Bankumsätze werden zusätzlich über die Bankreferenz entdoppelt. LIESMICH Abschnitt 24.
+- **Nr. 6 E-Rechnung komplett** (Commit ac411a7): Regelprüfung (Auszug EN 16931/XRechnung mit Regelnummern), CII-Ausgabe, ZUGFeRD-PDF mit eingebettetem XML, Versand als Mailanhang über den Server (`server/mime.js`) mit Versandprotokoll, Eingang mit Original-XML, Prüfsumme, Prüfbericht, Zurückweisen oder bewusst annehmen. LIESMICH Abschnitt 25.
+- **Nr. 13 Rücklastschriften als Prozess** (Commit 3286dc6): Erkennung im CAMT (Rückgabegrund, Buchungsart, Verwendungszweck), automatische Zuordnung über die Ende-zu-Ende-Kennung oder Mandatsreferenz, Sperre des Einzugs je Zahler mit Wiederaufnahme, Bankentgelt und Pauschale als eigene Forderung, Schreiben als Zahlungserinnerung, deutlicherer Hinweis bei der zweiten Rückgabe. LIESMICH Abschnitt 26.
+
+Offen aus der Feedbackliste bleiben Nr. 2 bis 5, 7 bis 12 und die Stufen 2 und 3. Als Nächstes nach der Empfehlung dort: Nr. 11 und 3 (Datenexport als Exit-Garantie, Restore-Befehl, verschlüsselte Zweitkopie, Monitoring) als Vorbereitung für den Testserver.
