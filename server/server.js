@@ -930,7 +930,9 @@ const BANK = Bank.create({
     scheduleInbox(500);
   }
 });
-const PORTALE = Portale.create({ file: path.join(DATA, 'portale.json'), secret: SECRET.portalKey, log });
+const PORTALE = Portale.create({ file: path.join(DATA, 'portale.json'), secret: SECRET.portalKey, log, files: P.files });
+/* Recht „Inserate veröffentlichen“ (Entscheidung 23.12.2026): Admins immer, Mitarbeiter nur mit Häkchen in der Mitarbeiterliste der App (Feld inspub); Deaktivieren darf jede Person mit Schreibrecht */
+function insDarf(u) { if (!u || u.role === 'lesen') return false; if (u.role === 'admin') return true; const D = Core.docsToD(store) || {}; const m = (D.ma || []).find(x => x && x.name === u.name); return !!(m && m.inspub); }
 /* Zugang von außen (direkt mit Portfreigabe oder Tunnel über die Zentrale), Zertifikat von Let's Encrypt – siehe zugang.js */
 let ZUGANG = null;
 function zugangPage() {
@@ -1190,7 +1192,7 @@ const lanAdressen = () => Object.values(os.networkInterfaces()).flat().filter(a 
    Zuordnungen „Exposé-Feld → Formularfeld“ liegen je Portal-Host mit Versionen in data/ext-zuordnung.json. */
 const EXTF = (() => { try { return require(path.join(DIR, '..', 'extension', 'felder.js')); } catch (e) { return null; } })();
 const P_EXT = path.join(DATA, 'ext-zuordnung.json'), EXTZ = readJson(P_EXT, {});
-const EX_KEYS = ['titel', 'typ', 'oart', 'obj', 'einh', 'verf', 'str', 'hnr', 'plz', 'ort', 'etage', 'adrfrei', 'flaeche', 'zimmer', 'preis', 'nk', 'hk', 'kaution', 'prov', 'txt', 'lage', 'ausst', 'ea_art', 'ea_dat', 'ea_bis', 'ea_wert', 'ea_strom', 'ea_prim', 'ea_kl', 'ea_bj', 'ea_tr'];
+const EX_KEYS = ['titel', 'typ', 'oart', 'obj', 'einh', 'verf', 'str', 'hnr', 'plz', 'ort', 'etage', 'adrfrei', 'flaeche', 'zimmer', 'preis', 'nk', 'hk', 'kaution', 'prov', 'txt', 'lage', 'ausst', 'ea_art', 'ea_dat', 'ea_bis', 'ea_wert', 'ea_strom', 'ea_prim', 'ea_kl', 'ea_bj', 'ea_tr', 'heiz', 'ea_ww', 'sonst', 'grund'];
 const extHost = h => String(h || '').trim().toLowerCase().replace(/^www\./, '').slice(0, 80);
 const extZuGet = host => { const l = EXTZ[extHost(host)] || []; return l.length ? l[l.length - 1] : null; };
 function extZuPut(host, j, who) {
@@ -1309,17 +1311,17 @@ form();load();
 }
 function portalePage() {
   return page('Immobilienportale – ' + CFG.name, `<h1>Immobilienportale</h1><p><a href="/">← zur Hausverwaltung</a> · <a href="/benutzer">Benutzer und Server</a> · <a href="/bank">Bankzugänge</a></p>
-<p class="mu">Mit einem Zugang je Portal überträgt die Software Inserate mit einem Klick (Vermietung › Portale, am Exposé „Überall veröffentlichen“ und „Überall deaktivieren“). Die Zugangsdaten liegen verschlüsselt auf dem Server, nicht in der Datenbank der Software. Ein Zugang im <b>Testmodus</b> überträgt nichts und meldet ein erfundenes Inserat zurück – so lässt sich der Ablauf ohne Vertrag üben. Für den Livebetrieb braucht die Verwaltung ihren eigenen Vertrag mit dem Portal: ImmoScout24 (Import/Export-API: Consumer Key und Secret aus dem Entwicklerportal, danach einmalige Freigabe hier), Immowelt (OpenImmo-Import per FTP, Zugangsdaten vom Portal) und Kleinanzeigen (Schnittstelle für Gewerbekunden, Partnerzugang vom Portal). Vor dem ersten Live-Einsatz mit einem Testinserat prüfen.</p>
+<p class="mu">Mit einem Zugang je Portal überträgt die Software Inserate mit einem Klick (Vermietung › Portale, am Exposé „Überall veröffentlichen“ und „Überall deaktivieren“). Die Zugangsdaten liegen verschlüsselt auf dem Server, nicht in der Datenbank der Software. Ein Zugang im <b>Testmodus</b> überträgt nichts und meldet ein erfundenes Inserat zurück – so lässt sich der Ablauf ohne Vertrag üben. Für den Livebetrieb braucht die Verwaltung ihren eigenen Vertrag mit dem Portal: ImmoScout24 (Import/Export-API: Consumer Key und Secret aus dem Entwicklerportal, danach einmalige Freigabe hier), Immowelt (OpenImmo-Import per FTP, Zugangsdaten vom Portal) und Kleinanzeigen (OpenImmo per FTP, nur mit gewerblichem Anzeigenpaket; der ältere REST-Weg mit Partnerzugang bleibt als Übertragungsweg „api“). Veröffentlichen dürfen nur Admins und Mitarbeiter mit dem Recht „Inserate veröffentlichen“ (Firma › Mitarbeiter); jede Übertragung fragt die Kosten ab. Vor dem ersten Live-Einsatz mit einem Testinserat prüfen.</p>
 <div id="pl">Lädt …</div>
 <h3 style="margin-top:28px">Neuen Zugang anlegen</h3>
-<label>Portal<select id="ty" onchange="form()"><option value="is24">ImmoScout24 – Import/Export-API</option><option value="iw">Immowelt – OpenImmo per FTP</option><option value="ka">Kleinanzeigen – Schnittstelle für Gewerbekunden</option></select></label>
+<label>Portal<select id="ty" onchange="form()"><option value="is24">ImmoScout24 – Import/Export-API</option><option value="iw">Immowelt – OpenImmo per FTP</option><option value="ka">Kleinanzeigen – OpenImmo per FTP (Paketkunden) oder ältere REST-Schnittstelle</option></select></label>
 <div id="ff"></div><button onclick="add()">Anlegen</button> <span id="ar" class="w"></span>
 <script>
 const H={'Content-Type':'application/json','X-HV':'1'},$=i=>document.getElementById(i),E=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 async function api(m,u,b){const r=await fetch(u,{method:m,headers:H,body:b?JSON.stringify(b):undefined});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error((j.error&&j.error.message)||r.status);return j}
 const F={is24:[['name','Bezeichnung','z. B. ImmoScout24 Musterverwaltung'],['anbieternr','Kundennummer bei ImmoScout24','optional'],['consumerKey','Consumer Key','aus dem ImmoScout24-Entwicklerportal','pw'],['consumerSecret','Consumer Secret','','pw'],['sandbox','Sandbox (Testsystem von ImmoScout24)','','sel:nein,ja']],
  iw:[['name','Bezeichnung'],['anbieternr','Anbieternummer (OpenImmo)','vom Portal'],['host','FTP-Host','z. B. import.immowelt.de'],['port','Port','21'],['user','Benutzer'],['pass','Passwort','wird verschlüsselt gespeichert','pw'],['pfad','Ordner auf dem FTP','leer = Hauptordner'],['tlsmode','Verschlüsselung (FTPS)','','sel:aus,explizit']],
- ka:[['name','Bezeichnung'],['user','E-Mail des Kleinanzeigen-Kontos'],['pass','Passwort oder Token des Kontos','','pw'],['partnerUser','Partner-Benutzer (API)','vom Portal','pw'],['partnerPass','Partner-Passwort (API)','','pw']]};
+ ka:[['name','Bezeichnung'],['weg','Übertragungsweg','openimmo = OpenImmo-Datei per FTP (Paketkunden, Standard); api = älterer REST-Weg mit Partnerzugang','sel:openimmo,api'],['anbieternr','Anbieternummer (OpenImmo)','vom Portal, kommt mit dem Paket'],['host','FTP-Host','vom Portal'],['port','Port','21'],['user','FTP-Benutzer (bei api: E-Mail des Kontos)'],['pass','Passwort','wird verschlüsselt gespeichert','pw'],['pfad','Ordner auf dem FTP','leer = Hauptordner'],['tlsmode','Verschlüsselung (FTPS)','','sel:aus,explizit'],['partnerUser','Partner-Benutzer (nur api)','','pw'],['partnerPass','Partner-Passwort (nur api)','','pw']]};
 const MOD=[['modus','Modus','test = nichts wird übertragen','sel:test,live']];
 function form(){const t=$('ty').value;$('ff').innerHTML=F[t].concat(MOD).map(f=>'<label>'+E(f[1])+(f[2]?' <span class="mu">– '+E(f[2])+'</span>':'')+'</label>'+(f[3]&&f[3].startsWith('sel:')?'<select id="f_'+f[0]+'">'+f[3].slice(4).split(',').map(o=>'<option>'+o+'</option>').join('')+'</select>':'<input id="f_'+f[0]+'" type="'+(f[3]=='pw'?'password':'text')+'" autocomplete="off">')).join('')}
 async function add(){const t=$('ty').value,j={portal:t};F[t].concat(MOD).forEach(f=>j[f[0]]=$('f_'+f[0]).value);if(j.sandbox!=null)j.sandbox=j.sandbox=='ja';try{await api('POST','/api/portale',j);$('ar').textContent='';form();load()}catch(e){$('ar').textContent=e.message}}
@@ -1575,6 +1577,17 @@ async function mietLaden() {
   if (typeof h === 'string' && h && i) MIET = { html: h, info: i, at: Date.now() };
   return MIET;
 }
+/* Bilder für /mieten: ohne Anmeldung nur Dateien, die ein Exposé mit Stand „online“ bei „Eigene Website“ als Bild führt (kurz zwischengespeichert) */
+let BILD_OK = { at: 0, ids: new Set() };
+function mietBildOk(id) {
+  const alter = Date.now() - BILD_OK.at;
+  if ((!BILD_OK.ids.has(id) && alter > 2000) || alter > 60e3) {
+    const D = Core.docsToD(store) || {}, s = new Set();
+    (D.expose || []).forEach(r => { if (!r || r.typ === 'Kauf' || !r.pt || !r.pt.web || r.pt.web.st !== 'online') return; (Array.isArray(r.bilder) ? r.bilder : []).forEach(m => { const x = /^\/api\/files\/([a-f0-9]{32})$/.exec(String(m && m.url || '')); if (x && m.art !== 'Dokument' && /^image\//.test(m.typ || '')) s.add(x[1]); }); });
+    BILD_OK = { at: Date.now(), ids: s };
+  }
+  return BILD_OK.ids.has(id);
+}
 const BWIP = new Map(); // Bewerbungen und Uploads je Adresse und Tag
 function bwZuViel(ip, art, max) { const k = ip + '|' + art + '|' + today(), c = BWIP.get(k) || 0; if (c >= max) return true; BWIP.set(k, c + 1); return false; }
 const BW_MAX = { vor: 80, nach: 80, mail: 120, tel: 40, strasse: 120, plz: 10, ort: 80, termine: 300, barriere: 4, spanne: 1, netto: 10, einzug: 20, erw: 2, kinder: 2, beruf: 80, insolv: 4, raeum: 4, tiere: 20, wbs: 12, wbsSt: 40, wbsBis: 10, wbsPers: 2, wbsZi: 3, wbsQm: 6, wbsVon: 80, datei: 32, nachricht: 2000, suche: 4, best: 4, ds: 4 };
@@ -1757,6 +1770,11 @@ async function handle(req, res) {
     let m; try { m = await mietLaden(); } catch (e) { log('Bewerbungsseite: ' + e.message); }
     if (!m || !m.html) return send(res, 503, page('Wohnungen', '<h1>Wohnungen</h1><p>Die Seite ist gerade nicht verfügbar. Bitte versuchen Sie es in wenigen Minuten noch einmal.</p>'), 'text/html; charset=utf-8');
     return send(res, 200, m.html, 'text/html; charset=utf-8', { 'Cache-Control': 'no-store' });
+  }
+  if (p.startsWith('/mieten/bild/') && (M === 'GET' || M === 'HEAD')) {
+    const id = p.slice('/mieten/bild/'.length);
+    if (!FILE_ID.test(id) || !mietBildOk(id)) return fail(res, 404, 'not_found', 'Bild nicht gefunden');
+    return download(req, res, id, null);
   }
   if (p === '/mieten/datei' && M === 'POST') {
     if (!sameOrigin(req)) return fail(res, 403, 'csrf', 'Herkunft ungültig');
@@ -1954,7 +1972,7 @@ async function handle(req, res) {
     if (!Core.validPath(dp)) return fail(res, 400, 'invalid_argument', 'Ungültiger Pfad');
     if (M === 'GET') { if (!canRead(u, dp)) return fail(res, 403, 'permission_denied'); const b = store.get(dp); return json(res, 200, { exists: b != null, b }); }
     if (!canWrite(u, dp)) return fail(res, 403, 'permission_denied', 'Keine Schreibberechtigung.');
-    MIET.at = 0; // Bewerbungsseite beim nächsten Aufruf neu bauen
+    MIET.at = 0; BILD_OK.at = 0; // Bewerbungsseite beim nächsten Aufruf neu bauen
     if (M === 'PUT') {
       const j = await bodyJson(req, (/^b\//.test(dp) ? 24 : 4) * 1048576);
       if (!j || typeof j.b !== 'object' || j.b === null) return fail(res, 400, 'invalid_argument', 'Inhalt fehlt');
@@ -1974,7 +1992,7 @@ async function handle(req, res) {
     }
     const alt = tx ? txErledigt(tx) : null;
     if (alt) return json(res, 200, Object.assign({ wiederholt: true }, alt.ergebnis));
-    MIET.at = 0;
+    MIET.at = 0; BILD_OK.at = 0;
     return json(res, 200, journalPaket({ tx, who: u.name, ops: ops.map(op => ({ p: op.p, b: op.b == null ? null : op.b })) }));
   }
   if (p === '/api/lease' && M === 'POST') {
@@ -2068,7 +2086,8 @@ async function handle(req, res) {
     const st = readJson(P.status, {});
     return json(res, 200, { version: VERSION, docs: store.docs.size, files: filesInfo(), mail: mailName() || 'nicht eingerichtet', nightly: CFG.nightly, last: st.last || null, backup: st.backup || '', sicherung: st.sicherung || null, ueberwachung: statusUeberwachung(admin), protokoll: st.protokoll || null, ton: TON ? TON.status() : null, inbox: CFG.inbox.type === 'aus' ? 'nicht eingerichtet' : (st.inbox ? (st.inbox.ok ? 'zuletzt ' + st.inbox.at + ' (' + st.inbox.n + ' neu)' : 'Fehler ' + st.inbox.at + ': ' + st.inbox.fehler) : 'noch nicht abgerufen'), queue: INBOX.length });
   }
-  if (!admin) return fail(res, 403, 'permission_denied', 'Nur für Admins.');
+  /* Portal-Liste und Veröffentlichen dürfen auch Mitarbeiter (die Rechte prüft die Route selbst), alles Weitere ab hier ist Admin-Sache */
+  if (!admin && !(p === '/api/portale' && M === 'GET') && !(p === '/api/portale/publish' && M === 'POST')) return fail(res, 403, 'permission_denied', 'Nur für Admins.');
   if (p === '/api/pruefen' && M === 'POST') return json(res, 200, await nightlyCheck('manuell'));
   /* Sicherung und Zweitkopie jetzt schreiben (Abschnitt 28) */
   if (p === '/api/sicherung' && M === 'POST') {
@@ -2145,7 +2164,8 @@ async function handle(req, res) {
       if (p === '/api/portale' && M === 'GET') { const l = PORTALE.list(); return json(res, 200, admin ? l : { konten: l.konten, inserate: l.inserate, log: [] }); }
       if (p === '/api/portale/publish' && M === 'POST') {
         if (u.role === 'lesen') return fail(res, 403, 'forbidden', 'Nur mit Schreibrecht.');
-        const j = await bodyJson(req, 2 * 1048576);
+        const j = await bodyJson(req, 48 * 1048576);
+        if (j.aktion !== 'offline' && !insDarf(u)) return fail(res, 403, 'forbidden', 'Veröffentlichen dürfen nur Admins und Mitarbeiter mit dem Recht „Inserate veröffentlichen“ (Firma › Mitarbeiter). Lege das Inserat zur Veröffentlichung vor.');
         const r = await PORTALE.publish(Object.assign({}, j, { who: u.name }));
         const t = Object.keys(r.ergebnis).map(k => k + ': ' + (r.ergebnis[k].ok ? r.ergebnis[k].st : 'Fehler')).join(', ');
         audit(u.name, 'portale ' + (j.aktion === 'offline' ? 'deaktiviert' : 'veröffentlicht'), String(j.exid || '') + ' ' + t);

@@ -5,15 +5,18 @@
    - ImmoScout24: Import/Export-API (REST, OAuth 1.0a). Der Zugang wird einmal im Browser freigegeben (3-legged OAuth).
    - Immowelt: OpenImmo-Datei per FTP (wahlweise FTPS) auf den Import-Zugang des Portals. Das Portal verarbeitet die Datei
      zeitversetzt und bestätigt per E-Mail; der Server meldet deshalb „übertragen“.
-   - Kleinanzeigen: Schnittstelle für Gewerbekunden (REST, XML). Zugangsdaten gibt das Portal mit dem Vertrag aus.
+   - Kleinanzeigen: OpenImmo-Datei per FTP wie bei Immowelt. Kleinanzeigen nimmt Anzeigen aus Software nur von Paketkunden an und
+     gibt die FTP-Zugangsdaten mit dem Paket aus (Stand 23.12.2026). Der ältere REST-Weg (Partnerzugang) bleibt über den
+     Übertragungsweg „api“ wählbar. Bilder (Fotos, Grundrisse) gehen in jede Übertragung mit: OpenImmo im ZIP mit <anhaenge>,
+     ImmoScout24 über die Attachment-Schnittstelle; die Energiedaten stehen vollständig in beiden Formaten.
    Jeder Zugang hat einen Modus: „test“ überträgt nichts und meldet ein erfundenes Inserat zurück (zum Ausprobieren des
    Ablaufs ohne Vertrag), „live“ spricht mit dem Portal. Die Abläufe gegen die echten Schnittstellen folgen den veröffentlichten
    Unterlagen der Portale und sind ohne echten Zugang nicht geprüft – vor dem ersten Einsatz mit einem Testinserat prüfen. */
-const fs = require('fs'), crypto = require('crypto'), net = require('net'), tls = require('tls'), https = require('https'), http = require('http');
+const fs = require('fs'), path = require('path'), crypto = require('crypto'), net = require('net'), tls = require('tls'), https = require('https'), http = require('http');
 
 const TYPES = { is24: 'ImmoScout24', iw: 'Immowelt', ka: 'Kleinanzeigen' };
 /* Öffentliche Felder je Portal (werden an die Software gemeldet); alles andere liegt verschlüsselt in c.sec */
-const PUB = { is24: ['sandbox'], iw: ['host', 'port', 'user', 'pfad', 'tlsmode'], ka: ['user'] };
+const PUB = { is24: ['sandbox'], iw: ['host', 'port', 'user', 'pfad', 'tlsmode'], ka: ['host', 'port', 'user', 'pfad', 'tlsmode', 'weg'] };
 const SEC = { is24: ['consumerKey', 'consumerSecret'], iw: ['pass'], ka: ['pass', 'partnerUser', 'partnerPass'] };
 
 function box(secret) {
@@ -33,7 +36,7 @@ const stamp = () => new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
 function httpReq(method, url, o) {
   o = o || {};
   return new Promise((resolve, reject) => {
-    const u = new URL(url), lib = u.protocol === 'http:' ? http : https, body = o.body == null ? null : Buffer.from(o.body, 'utf8');
+    const u = new URL(url), lib = u.protocol === 'http:' ? http : https, body = o.body == null ? null : Buffer.isBuffer(o.body) ? o.body : Buffer.from(o.body, 'utf8');
     const h = Object.assign({}, o.headers || {}); if (body) h['Content-Length'] = body.length;
     const r = lib.request({ method, hostname: u.hostname, port: u.port || undefined, path: u.pathname + u.search, headers: h, timeout: o.timeout || 30000 }, res => {
       const parts = []; res.on('data', d => parts.push(d)); res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text: Buffer.concat(parts).toString('utf8') }));
@@ -57,27 +60,80 @@ function oauthHeader(method, url, extra, consumer, token) {
 const is24Base = c => c.sandbox ? 'https://rest.sandbox-immobilienscout24.de/restapi' : 'https://rest.immobilienscout24.de/restapi';
 const is24Web = c => c.sandbox ? 'https://www.sandbox-immobilienscout24.de/expose/' : 'https://www.immobilienscout24.de/expose/';
 
-/* Inserat als ImmoScout24-Objekt (Wohnung oder Haus, Miete oder Kauf) */
+/* ImmoScout24: Heizungsart und Energieträger als Enev2014-Werte der Schnittstelle */
+const IS24_HEIZ = { Zentralheizung: 'CENTRAL_HEATING', Etagenheizung: 'SELF_CONTAINED_CENTRAL_HEATING', 'Fernwärme': 'DISTRICT_HEATING', 'Fußbodenheizung': 'FLOOR_HEATING', Gasheizung: 'GAS_HEATING', 'Ölheizung': 'OIL_HEATING', 'Wärmepumpe': 'HEAT_PUMP', Pelletheizung: 'WOOD_PELLET_HEATING', Elektroheizung: 'ELECTRIC_HEATING', Nachtspeicher: 'NIGHT_STORAGE_HEATER', Blockheizkraftwerk: 'COMBINED_HEAT_AND_POWER_PLANT', Solarheizung: 'SOLAR_HEATING', Ofenheizung: 'STOVE_HEATING' };
+const IS24_QUELLE = [[/fl[üu]ssiggas/, 'LIQUID_GAS'], [/gas/, 'GAS'], [/heiz[öo]l|(^|[^a-zäöüß])[öo]l(?![a-zäöüß])/, 'OIL'], [/fernw[äa]rme/, 'DISTRICT_HEATING'], [/nahw[äa]rme/, 'LOCAL_HEATING'], [/pellet/, 'PELLET_HEATING'], [/hackschnitzel/, 'WOOD_CHIPS'], [/holz/, 'WOOD'], [/strom|elektr/, 'ELECTRICITY'], [/solar/, 'SOLAR_HEATING'], [/erdw[äa]rme|geotherm/, 'GEOTHERMAL'], [/koks/, 'COAL_COKE'], [/kohle/, 'COAL'], [/umwelt|luft|w[äa]rmepumpe/, 'ENVIRONMENTAL_THERMAL_ENERGY'], [/bio/, 'BIO_ENERGY'], [/wind/, 'WIND_ENERGY'], [/wasserkraft/, 'HYDRO_ENERGY'], [/kwk|blockheiz|bhkw/, 'COMBINED_HEAT_AND_POWER_FOSSIL_FUELS']];
+/* Werte, die ImmoScout24 nur mit dem Parameter usenewenergysourceenev2014values=true annimmt */
+const IS24_NEU = ['BIO_ENERGY', 'WIND_ENERGY', 'HYDRO_ENERGY', 'ENVIRONMENTAL_THERMAL_ENERGY', 'COMBINED_HEAT_AND_POWER_FOSSIL_FUELS', 'COMBINED_HEAT_AND_POWER_RENEWABLE_ENERGY', 'COMBINED_HEAT_AND_POWER_REGENERATIVE_ENERGY', 'COMBINED_HEAT_AND_POWER_BIO_ENERGY'];
+const is24Quelle = tr => { const t = String(tr || '').toLowerCase(); for (const q of IS24_QUELLE) if (q[0].test(t)) return q[1]; return ''; };
+const is24Neu = ex => IS24_NEU.includes(is24Quelle(ex.ea_tr));
+
+/* Inserat als ImmoScout24-Objekt (Wohnung oder Haus, Miete oder Kauf) – Elemente in der Reihenfolge des Schemas (rest.immobilienscout24.de, Stand 23.12.2026),
+   mit Energieausweis (energyCertificate), Energiekennwerten, Heizungsart, Energieträger, Sonstigem (otherNote) und Provision (courtage). */
 function is24Xml(ex) {
-  const kauf = ex.typ === 'Kauf', oart = ex.oart || 'Wohnung';
+  const kauf = ex.typ === 'Kauf', oart = ex.oart || 'Wohnung', haus = oart === 'Haus';
   const root = { Wohnung: kauf ? 'apartmentBuy' : 'apartmentRent', Haus: kauf ? 'houseBuy' : 'houseRent' }[oart];
   if (!root) throw new Error('Objektart „' + oart + '“ wird bei ImmoScout24 über diese Schnittstelle nicht unterstützt (nur Wohnung und Haus).');
+  if (haus && !numS(ex.grund)) throw new Error('Für ein Haus verlangt ImmoScout24 die Grundstücksfläche (Exposé: „Grundstück m²“).');
   const E = (t, v) => v === '' || v == null ? '' : '<' + t + '>' + X(v) + '</' + t + '>';
   const D = v => { const n = numS(v); return n ? n.toFixed(2) : ''; };
-  const ea = ex.ea_art === 'Bedarfsausweis' || ex.ea_art === 'Verbrauchsausweis';
-  const epc = ea ? '<energyPerformanceCertificate>' + E('energyCertificateAvailability', 'AVAILABLE') + E('energyCertificateCreationDate', ex.ea_dat && ex.ea_dat >= '2014-05-01' ? 'FROM_MAY_2014' : 'BEFORE_01_MAY_2014') + '</energyPerformanceCertificate>' : '';
-  const price = kauf ? '<price>' + E('value', D(ex.preis)) + '<currency>EUR</currency><marketingType>PURCHASE</marketingType><priceIntervalType>ONE_TIME_CHARGE</priceIntervalType></price>' : '';
-  return '<?xml version="1.0" encoding="UTF-8"?>\n<realestate:' + root + ' xmlns:realestate="http://rest.immobilienscout24.de/schema/offer/realestate/1.0" xmlns:common="http://rest.immobilienscout24.de/schema/common/1.0">' +
-    E('externalId', 'HV' + String(ex.id || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 40)) + E('title', String(ex.titel || '').slice(0, 100)) +
+  const ea = ex.ea_art === 'Bedarfsausweis' || ex.ea_art === 'Verbrauchsausweis', verbr = ex.ea_art === 'Verbrauchsausweis', dat = String(ex.ea_dat || ''), neu = dat >= '2027-01-01';
+  /* Energieausweis (xs:all – Reihenfolge frei) */
+  const cert = '<energyCertificate>' + E('energyCertificateAvailability', ea ? 'AVAILABLE' : ex.ea_art === 'nicht erforderlich' ? 'NOT_REQUIRED' : 'NOT_AVAILABLE_YET') +
+    E('energyCertificateCreationDate', !ea ? 'NOT_APPLICABLE' : neu ? 'FROM_01_JAN_2027' : dat && dat < '2014-05-01' ? 'BEFORE_01_MAY_2014' : 'FROM_01_MAY_2014') +
+    (ea && ex.ea_kl ? E('energyEfficiencyClass', ex.ea_kl) : '') + (ea && /^\d{4}-\d{2}-\d{2}$/.test(dat) ? E('energyCertificateIssueDate', dat) : '') +
+    (ea && neu && numS(ex.ea_prim) ? E(verbr ? 'annualPrimaryEnergyConsumption' : 'annualPrimaryEnergyDemand', D(ex.ea_prim)) : '') + '</energyCertificate>';
+  const quelle = is24Quelle(ex.ea_tr), heiz = IS24_HEIZ[ex.heiz || ''] || '';
+  /* Gebäude- und Energieangaben in Schema-Reihenfolge (Wohnung und Haus gleich): Baujahr, frei ab, Heizung, Energieträger, Ausweisart, Kennwert, Warmwasser */
+  const energie = (parseInt(ex.ea_bj, 10) > 1000 ? E('constructionYear', String(parseInt(ex.ea_bj, 10))) : '') + E('freeFrom', ex.verf) + (heiz ? E('heatingTypeEnev2014', heiz) : '') +
+    (quelle ? '<energySourcesEnev2014>' + E('energySourceEnev2014', quelle) + '</energySourcesEnev2014>' : '') +
+    E('buildingEnergyRatingType', ea ? (verbr ? 'ENERGY_CONSUMPTION' : 'ENERGY_REQUIRED') : 'NO_INFORMATION') + (ea ? E('thermalCharacteristic', D(ex.ea_wert)) : '') +
+    (ea && verbr && ex.ea_ww ? E('energyConsumptionContainsWarmWater', ex.ea_ww === 'ja' ? 'true' : 'false') : '');
+  const courtage = '<courtage>' + E('hasCourtage', ex.prov ? 'YES' : 'NO') + (ex.prov ? E('courtage', String(ex.prov).slice(0, 100)) : '') + '</courtage>';
+  const price = '<price>' + E('value', D(ex.preis)) + '<currency>EUR</currency><marketingType>PURCHASE</marketingType><priceIntervalType>ONE_TIME_CHARGE</priceIntervalType></price>';
+  const miete = E('baseRent', D(ex.preis)) + E('serviceCharge', D(ex.nk)) + E('deposit', ex.kaution ? String(ex.kaution).slice(0, 50) : '') + (ex.hk === 'ja' ? E('heatingCostsInServiceCharge', 'true') : '');
+  const epc = E('energyPerformanceCertificate', ea ? 'true' : 'false');
+  /* Gemeinsamer Kopf (RealEstate): externalId, title, address, Beschreibungen, Sonstiges, showAddress */
+  const kopf = E('externalId', 'HV' + String(ex.id || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 40)) + E('title', String(ex.titel || '').slice(0, 100)) +
     '<address>' + E('street', ex.str) + E('houseNumber', ex.hnr) + E('postcode', String(ex.plz || '').trim()) + E('city', ex.ort) + '</address>' +
-    E('showAddress', ex.adrfrei === 'nein' ? 'false' : 'true') + E('descriptionNote', String(ex.txt || '').slice(0, 2000)) + E('locationNote', String(ex.lage || '').slice(0, 2000)) + E('furnishingNote', String(ex.ausst || '').slice(0, 2000)) +
-    (oart === 'Wohnung' ? E('apartmentType', 'APARTMENT') : E('buildingType', 'SINGLE_FAMILY_HOUSE')) +
-    E('livingSpace', D(ex.flaeche)) + E('numberOfRooms', D(ex.zimmer)) + epc + price +
-    (kauf ? '' : E('baseRent', D(ex.preis)) + E('serviceCharge', D(ex.nk)) + E('deposit', ex.kaution ? String(ex.kaution) : '')) +
-    E('freeFrom', ex.verf) + '</realestate:' + root + '>';
+    E('descriptionNote', String(ex.txt || '').slice(0, 2000)) + E('furnishingNote', String(ex.ausst || '').slice(0, 2000)) + E('locationNote', String(ex.lage || '').slice(0, 2000)) + E('otherNote', String(ex.sonst || '').slice(0, 2000)) +
+    E('showAddress', ex.adrfrei === 'nein' ? 'false' : 'true');
+  let rumpf;
+  if (root === 'apartmentRent') rumpf = E('apartmentType', 'APARTMENT') + cert + energie + miete + E('livingSpace', D(ex.flaeche)) + E('numberOfRooms', D(ex.zimmer)) + epc + courtage;
+  else if (root === 'houseRent') rumpf = E('livingSpace', D(ex.flaeche)) + E('plotArea', D(ex.grund)) + E('numberOfRooms', D(ex.zimmer)) + epc + courtage + E('buildingType', 'SINGLE_FAMILY_HOUSE') + cert + energie + miete + E('builtInKitchen', 'false') + E('assistedLiving', 'false');
+  else if (root === 'apartmentBuy') rumpf = E('apartmentType', 'APARTMENT') + cert + energie + price + E('livingSpace', D(ex.flaeche)) + E('numberOfRooms', D(ex.zimmer)) + epc + courtage + E('serviceCharge', D(ex.nk));
+  else rumpf = price + E('livingSpace', D(ex.flaeche)) + E('plotArea', D(ex.grund)) + E('numberOfRooms', D(ex.zimmer)) + epc + courtage + E('buildingType', 'SINGLE_FAMILY_HOUSE') + cert + energie;
+  return '<?xml version="1.0" encoding="UTF-8"?>\n<realestate:' + root + ' xmlns:realestate="http://rest.immobilienscout24.de/schema/offer/realestate/1.0" xmlns:common="http://rest.immobilienscout24.de/schema/common/1.0">' + kopf + rumpf + '</realestate:' + root + '>';
 }
 const is24Id = t => { const m = /\bid \[(\d+)\]/.exec(t || '') || /<id>(\d+)<\/id>/.exec(t || ''); return m ? m[1] : ''; };
 const is24Msg = t => { const m = /<message>([^<]{1,300})<\/message>/.exec(t || ''); return m ? m[1] : String(t || '').slice(0, 200); };
+
+/* multipart/form-data mit mehreren Teilen (ImmoScout24-Anhänge: metadata als JSON-Datei, attachment als Bild) */
+function mpart(parts) {
+  const b = '----HVPortale' + rnd(8), out = [];
+  for (const p of parts) out.push(Buffer.from('--' + b + '\r\nContent-Disposition: form-data; name="' + p.name + '"' + (p.filename ? '; filename="' + String(p.filename).replace(/["\r\n]/g, '_') + '"' : '') + '\r\nContent-Type: ' + (p.type || 'application/octet-stream') + '\r\n\r\n', 'utf8'), Buffer.isBuffer(p.data) ? p.data : Buffer.from(String(p.data), 'utf8'), Buffer.from('\r\n', 'utf8'));
+  out.push(Buffer.from('--' + b + '--\r\n', 'utf8'));
+  return { type: 'multipart/form-data; boundary=' + b, body: Buffer.concat(out) };
+}
+/* Bilder einer Übertragung: Server-Dateien (url /api/files/<id>) liest der Server aus seinem Dateiordner, Bilder aus dem Gerätespeicher kommen Base64-kodiert mit.
+   Namen bild1.jpg … kommen von der Software (sie stehen so in der OpenImmo-Datei unter <anhaenge>); höchstens 20 Bilder, 12 MB je Bild. */
+const BILD_MAX = 20, BILD_MB = 12;
+function bilderLaden(list, dir) {
+  const out = []; let titel = false;
+  for (const b of (Array.isArray(list) ? list : []).slice(0, BILD_MAX)) {
+    if (!b || typeof b !== 'object') continue;
+    let data = null, typ = String(b.typ || '').toLowerCase().split(';')[0];
+    const m = /^\/api\/files\/([a-f0-9]{32})$/.exec(String(b.url || ''));
+    if (m && dir) { try { const meta = JSON.parse(fs.readFileSync(path.join(dir, m[1] + '.json'), 'utf8')); if (/^image\//.test(meta.type || '')) { data = fs.readFileSync(path.join(dir, m[1])); typ = meta.type; } } catch (e) { data = null; } }
+    else if (typeof b.b64 === 'string' && b.b64.length < BILD_MB * 1398102) { try { data = Buffer.from(b.b64, 'base64'); } catch (e) { data = null; } }
+    if (!data || !data.length || data.length > BILD_MB * 1048576 || !/^image\/(jpeg|png|webp|gif)$/.test(typ)) continue;
+    const ext = typ === 'image/png' ? 'png' : typ === 'image/webp' ? 'webp' : typ === 'image/gif' ? 'gif' : 'jpg', grundriss = !!b.grundriss;
+    const tb = !grundriss && !titel && (b.titelbild == null || !!b.titelbild); if (tb) titel = true;
+    out.push({ name: /^bild\d{1,3}\.(jpe?g|png|webp|gif)$/i.test(String(b.name || '')) ? String(b.name) : 'bild' + (out.length + 1) + '.' + ext, data, typ, titel: String(b.titel || (grundriss ? 'Grundriss' : '')).slice(0, 100), grundriss, titelbild: tb });
+  }
+  return out;
+}
+
 
 /* ---------------- Kleinanzeigen (Gewerbekunden-Schnittstelle, XML) ---------------- */
 const KA_BASE = 'https://api.kleinanzeigen.de/api';
@@ -166,7 +222,7 @@ function create(o) {
     if (j.modus != null) c.modus = j.modus === 'live' ? 'live' : 'test';
     if (j.aktiv != null) c.aktiv = !!j.aktiv;
     if (j.anbieternr != null) c.anbieternr = clean(j.anbieternr, 60);
-    for (const k of PUB[c.portal] || []) if (j[k] != null) c[k] = k === 'sandbox' ? !!j[k] && j[k] !== 'false' : clean(j[k]);
+    for (const k of PUB[c.portal] || []) if (j[k] != null) c[k] = k === 'sandbox' ? !!j[k] && j[k] !== 'false' : k === 'weg' ? (j[k] === 'api' ? 'api' : 'openimmo') : clean(j[k]);
     const s = c.sec ? sec(c) : {}; let ch = false;
     for (const k of SEC[c.portal] || []) if (j[k] != null && String(j[k]) !== '') { s[k] = clean(j[k], 400); ch = true; }
     if (ch) setSec(c, s);
@@ -203,13 +259,13 @@ function create(o) {
     if (!s.token) throw new Error('Kein Access-Token erhalten.');
     delete s.reqToken; delete s.reqSecret; setSec(c, s); c.err = ''; save(); return { ok: true };
   }
-  async function is24Call(c, method, p, body) {
+  async function is24Call(c, method, p, body, type) {
     const s = sec(c), url = is24Base(c) + '/api/offer/v1.0' + p;
     const h = { Authorization: oauthHeader(method, url, null, { key: s.consumerKey, secret: s.consumerSecret }, { key: s.token, secret: s.tokenSecret }), Accept: 'application/xml' };
-    if (body) h['Content-Type'] = 'application/xml;charset=UTF-8';
+    if (body) h['Content-Type'] = type || 'application/xml;charset=UTF-8';
     return httpReq(method, url, { headers: h, body });
   }
-  async function is24Publish(c, ex, aktion, cur) {
+  async function is24Publish(c, ex, aktion, cur, bilder) {
     const s = sec(c); if (!s.token) throw new Error('Der ImmoScout24-Zugang ist noch nicht freigegeben (Serverseite „Portale“).');
     let pid = cur.pid || '';
     if (aktion === 'offline') {
@@ -219,15 +275,31 @@ function create(o) {
       for (const i of ids) { const d = await is24Call(c, 'DELETE', '/publish/' + i); if (d.status >= 300 && d.status !== 404) throw new Error('Deaktivieren: ' + d.status + ' ' + is24Msg(d.text)); }
       return { st: 'deaktiviert', pid, url: is24Web(c) + pid, msg: ids.length ? 'Veröffentlichung zurückgenommen' : 'war nicht veröffentlicht' };
     }
-    const xml = is24Xml(ex);
-    if (pid) { const r = await is24Call(c, 'PUT', '/user/me/realestate/' + encodeURIComponent(pid), xml); if (r.status === 404) pid = ''; else if (r.status >= 300) throw new Error('Aktualisieren: ' + r.status + ' ' + is24Msg(r.text)); }
-    if (!pid) { const r = await is24Call(c, 'POST', '/user/me/realestate', xml); if (r.status >= 300) throw new Error('Anlegen: ' + r.status + ' ' + is24Msg(r.text)); pid = is24Id(r.text) || (r.headers.location || '').split('/').pop(); if (!pid) throw new Error('ImmoScout24 hat keine Objekt-Nr. zurückgegeben.'); }
+    const xml = is24Xml(ex), q = is24Neu(ex) ? '?usenewenergysourceenev2014values=true' : '';
+    if (pid) { const r = await is24Call(c, 'PUT', '/user/me/realestate/' + encodeURIComponent(pid) + q, xml); if (r.status === 404) pid = ''; else if (r.status >= 300) throw new Error('Aktualisieren: ' + r.status + ' ' + is24Msg(r.text)); }
+    if (!pid) { const r = await is24Call(c, 'POST', '/user/me/realestate' + q, xml); if (r.status >= 300) throw new Error('Anlegen: ' + r.status + ' ' + is24Msg(r.text)); pid = is24Id(r.text) || (r.headers.location || '').split('/').pop(); if (!pid) throw new Error('ImmoScout24 hat keine Objekt-Nr. zurückgegeben.'); }
+    let bmsg = ''; if (bilder && bilder.length) { try { bmsg = await is24Bilder(c, pid, bilder); } catch (e) { bmsg = ' – Bilder: ' + e.message; } }
     const pbody = '<common:publishObject xmlns:common="http://rest.immobilienscout24.de/schema/common/1.0"><realEstate id="' + X(pid) + '"/><publishChannel id="10000"/></common:publishObject>';
     const p = await is24Call(c, 'POST', '/publish', pbody);
     if (p.status >= 300 && !/already published|ALREADY_PUBLISHED/i.test(p.text)) throw new Error('Veröffentlichen: ' + p.status + ' ' + is24Msg(p.text));
-    return { st: 'online', pid, url: is24Web(c) + pid, msg: 'veröffentlicht' };
+    return { st: 'online', pid, url: is24Web(c) + pid, msg: 'veröffentlicht' + bmsg, bilder: bilder ? bilder.length : 0 };
   }
-  /* Kleinanzeigen */
+  /* Anhänge bei ImmoScout24: vorhandene entfernen, dann jedes Bild einzeln hochladen (Teil „metadata“ als JSON, Teil „attachment“ als Datei) */
+  async function is24Bilder(c, pid, bilder) {
+    const base = '/user/me/realestate/' + encodeURIComponent(pid) + '/attachment';
+    const g = await is24Call(c, 'GET', base);
+    if (g.status === 200) { const ids = []; g.text.replace(/<(?:common:)?attachment\b[^>]*\sid="(\d+)"/g, (m, i) => { ids.push(i); return m; }); for (const i of ids) await is24Call(c, 'DELETE', base + '/' + i); }
+    let n = 0;
+    for (const b of bilder) {
+      const meta = JSON.stringify({ 'common.attachment': { '@xsi.type': 'common:Picture', title: b.titel || (b.grundriss ? 'Grundriss' : 'Bild ' + (n + 1)), floorplan: !!b.grundriss, titlePicture: !!b.titelbild } });
+      const m = mpart([{ name: 'metadata', filename: 'body.json', type: 'application/json', data: meta }, { name: 'attachment', filename: b.name, type: b.typ, data: b.data }]);
+      const r = await is24Call(c, 'POST', base, m.body, m.type);
+      if (r.status >= 300) throw new Error(r.status + ' ' + is24Msg(r.text) + ' (' + n + ' von ' + bilder.length + ' Bildern übertragen)');
+      n++;
+    }
+    return n ? ', ' + n + ' Bild(er) übertragen' : '';
+  }
+  /* Kleinanzeigen – älterer REST-Weg (nur Übertragungsweg „api“, Partnerzugang) */
   const kaAuth = c => { const s = sec(c); return { Authorization: 'Basic ' + Buffer.from((s.partnerUser || '') + ':' + (s.partnerPass || '')).toString('base64'), 'X-ECG-Authorization-User': Buffer.from((c.user || '') + ':' + (s.pass || '')).toString('base64'), Accept: 'application/xml' }; };
   async function kaPublish(c, ex, aktion, cur) {
     if (!c.user) throw new Error('E-Mail des Kleinanzeigen-Kontos fehlt.');
@@ -244,19 +316,21 @@ function create(o) {
     if (!pid) { const r = await httpReq('POST', base, { headers: h, body: xml }); if (r.status >= 300) throw new Error('Anlegen: ' + r.status + ' ' + r.text.slice(0, 200)); pid = kaId(r.text); if (!pid) throw new Error('Kleinanzeigen hat keine Anzeigen-Nr. zurückgegeben.'); }
     return { st: 'online', pid, url: 'https://www.kleinanzeigen.de/s-anzeige/' + pid, msg: 'Anzeige angelegt' };
   }
-  /* Immowelt: OpenImmo per FTP */
-  async function iwPublish(c, ex, aktion, cur, xml, xmlDel) {
+  /* OpenImmo per FTP (Immowelt und Kleinanzeigen): ZIP mit XML und Bildern auf den Import-Zugang des Portals */
+  async function oiPublish(c, ex, aktion, cur, xml, xmlDel, bilder) {
     const s = sec(c), x = aktion === 'offline' ? xmlDel : xml;
-    if (!x) throw new Error('OpenImmo-Datei fehlt.');
-    const base = String(c.anbieternr || 'anbieter').replace(/[^A-Za-z0-9]/g, '').slice(0, 30) + '_' + stamp(), zip = zipStore([{ name: base + '.xml', data: x }]);
+    if (!x) throw new Error('OpenImmo-Datei fehlt' + (c.portal === 'ka' ? ' (Vermietung › Portale: Anbieternummer von Kleinanzeigen eintragen)' : '') + '.');
+    const base = String(c.anbieternr || 'anbieter').replace(/[^A-Za-z0-9]/g, '').slice(0, 30) + '_' + stamp();
+    const files = [{ name: base + '.xml', data: x }].concat(aktion === 'offline' ? [] : (bilder || []).map(b => ({ name: b.name, data: b.data })));
+    const zip = zipStore(files);
     await ftpUpload(c, s.pass || '', base + '.zip', zip);
     const pid = cur.pid || 'HV' + String(ex.id || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20);
-    return { st: aktion === 'offline' ? 'deaktiviert' : 'übertragen', pid, url: cur.url || '', msg: 'Datei ' + base + '.zip hochgeladen; das Portal verarbeitet sie und bestätigt per E-Mail' + (aktion === 'offline' ? ' (Löschung)' : '') };
+    return { st: aktion === 'offline' ? 'deaktiviert' : 'übertragen', pid, url: cur.url || '', bilder: files.length - 1, msg: 'Datei ' + base + '.zip hochgeladen' + (files.length > 1 ? ' (' + (files.length - 1) + ' Bild(er))' : '') + '; das Portal verarbeitet sie und bestätigt per E-Mail' + (aktion === 'offline' ? ' (Löschung)' : '') };
   }
-  function testPublish(c, ex, aktion, cur) {
+  function testPublish(c, ex, aktion, cur, bilder) {
     const pid = cur.pid || 'TEST' + rnd(3).toUpperCase();
     const url = c.portal === 'is24' ? is24Web(c) + pid : c.portal === 'ka' ? 'https://www.kleinanzeigen.de/s-anzeige/' + pid : 'https://www.immowelt.de/expose/' + pid;
-    return { st: aktion === 'offline' ? 'deaktiviert' : 'online', pid, url, msg: 'Testmodus: nichts übertragen', test: true };
+    return { st: aktion === 'offline' ? 'deaktiviert' : 'online', pid, url, msg: 'Testmodus: nichts übertragen' + (bilder && bilder.length ? ' (' + bilder.length + ' Bild(er) bereit)' : ''), test: true, bilder: bilder ? bilder.length : 0 };
   }
   /* Ein Inserat auf mehreren Portalen: aktion online (anlegen oder aktualisieren und veröffentlichen) oder offline (deaktivieren) */
   async function publish(j) {
@@ -264,15 +338,16 @@ function create(o) {
     if (!exid) throw new Error('Exposé fehlt.');
     const wanted = Array.isArray(j.portale) ? j.portale : Object.keys(TYPES), ergebnis = {};
     S.inserate[exid] = S.inserate[exid] || {};
+    const bilder = aktion === 'online' ? bilderLaden(j.bilder, o.files) : [];
     for (const k of Object.keys(TYPES)) {
       if (!wanted.includes(k)) continue;
       const c = S.konten.find(x => x.portal === k && x.aktiv !== false); if (!c) continue;
       const cur = S.inserate[exid][k] || {};
       try {
-        if (c.modus === 'test') ergebnis[k] = testPublish(c, ex, aktion, cur);
-        else if (k === 'is24') ergebnis[k] = await is24Publish(c, ex, aktion, cur);
-        else if (k === 'ka') ergebnis[k] = await kaPublish(c, ex, aktion, cur);
-        else ergebnis[k] = await iwPublish(c, ex, aktion, cur, (j.xml || {})[k], (j.xmlDel || {})[k]);
+        if (c.modus === 'test') ergebnis[k] = testPublish(c, ex, aktion, cur, bilder);
+        else if (k === 'is24') ergebnis[k] = await is24Publish(c, ex, aktion, cur, bilder);
+        else if (k === 'ka' && c.weg === 'api') ergebnis[k] = await kaPublish(c, ex, aktion, cur);
+        else ergebnis[k] = await oiPublish(c, ex, aktion, cur, (j.xml || {})[k], (j.xmlDel || {})[k], bilder);
         ergebnis[k].ok = true; ergebnis[k].at = new Date().toISOString(); ergebnis[k].konto = c.name;
         c.last = ergebnis[k].at; c.err = ''; c.n = (c.n || 0) + 1;
         S.inserate[exid][k] = Object.assign({}, cur, ergebnis[k]);
@@ -292,7 +367,7 @@ function create(o) {
     if (c.modus === 'test') return { ok: true, msg: 'Testmodus: kein Portal angesprochen.' };
     const s = sec(c);
     if (c.portal === 'is24') { if (!s.token) return { ok: false, msg: 'Noch nicht freigegeben.' }; const r = await is24Call(c, 'GET', '/user/me/realestate?pagesize=1'); return r.status === 200 ? { ok: true, msg: 'Verbindung steht, Zugang gültig.' } : { ok: false, msg: 'Antwort ' + r.status + ': ' + is24Msg(r.text) }; }
-    if (c.portal === 'ka') { const r = await httpReq('GET', KA_BASE + '/users/' + encodeURIComponent(c.user || '') + '/ads?size=1', { headers: kaAuth(c) }); return r.status === 200 ? { ok: true, msg: 'Verbindung steht, Zugang gültig.' } : { ok: false, msg: 'Antwort ' + r.status + ': ' + r.text.slice(0, 160) }; }
+    if (c.portal === 'ka' && c.weg === 'api') { const r = await httpReq('GET', KA_BASE + '/users/' + encodeURIComponent(c.user || '') + '/ads?size=1', { headers: kaAuth(c) }); return r.status === 200 ? { ok: true, msg: 'Verbindung steht, Zugang gültig.' } : { ok: false, msg: 'Antwort ' + r.status + ': ' + r.text.slice(0, 160) }; }
     try { await ftpUpload(c, s.pass || '', 'hv_verbindungstest_' + stamp() + '.txt', Buffer.from('Verbindungstest Hausverwaltung ' + new Date().toISOString())); return { ok: true, msg: 'FTP-Anmeldung und Ablage klappen (Testdatei abgelegt).' }; }
     catch (e) { return { ok: false, msg: e.message }; }
   }
@@ -300,4 +375,4 @@ function create(o) {
   return { list, add, update, remove, publish, pruefen, is24Start, is24Finish, TYPES, PUB, SEC };
 }
 
-module.exports = { create, TYPES, PUB, SEC, is24Xml, kaXml, oauthHeader, zipStore, crc32 };
+module.exports = { create, TYPES, PUB, SEC, is24Xml, is24Neu, is24Quelle, IS24_HEIZ, kaXml, oauthHeader, zipStore, crc32, mpart, bilderLaden, httpReq };
