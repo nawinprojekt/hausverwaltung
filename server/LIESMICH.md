@@ -344,6 +344,36 @@ Jede Nacht (Uhrzeit `"nightly"` in `config.json`, Vorgabe 03:00 Uhr) tut der Ser
 
 Test: `tests/sicherung-test.js` (74 Prüfungen: Sicherung von Hand, Zweitkopie und Entschlüsselung, falscher Schlüssel, veränderte Datei, Warnungen im Status, Protokoll und Eingang, Wiederherstellung mit „nein“ und mit `--ja`, Hash-Kette danach, leerer Server aus der verschlüsselten Kopie). Der Lauf auf dem Testserver mit eingehängtem Laufwerk steht in der Prüfliste.
 
+## 29. Tonaufnahme der Versammlung und Spracherkennung (whisper.cpp)
+
+Die Eigentümerversammlung kann in der Software aufgenommen werden (Mitschrift-Art „Tonaufnahme in der Software“). Der Browser schneidet den Ton in Teile von 30 Sekunden (WAV, 16 kHz, mono) und schickt sie an diesen Server (`POST /api/ton/teil`). Der Server lässt jeden Teil von **whisper.cpp** auf demselben Rechner in Text umwandeln; der Text läuft in die Mitschrift der Versammlung. Es verlässt nichts das Haus.
+
+**Zwei getrennte Einwilligungen.** Die Mitschrift (Text) braucht wie bisher die Einwilligung aller Anwesenden. Der Ton wird nur dann aufbewahrt, wenn zusätzlich alle in die Tonaufnahme eingewilligt haben (Anwesenheitsliste: Spalte „Ton“ bzw. drittes Unterschriftsfeld am Tablet). Fehlt eine Einwilligung oder wird sie widerrufen, läuft die Aufnahme als „Nur Mitschrift“: Der Teil wird umgewandelt und sofort verworfen. Die App entscheidet das und übergibt es dem Server je Teil (`keep=1`).
+
+**Aufbewahrung.** Aufbewahrte Teile liegen verschlüsselt (AES-256-GCM, Schlüssel `tonKey` in `data/secret.json`) unter `data/ton/<Versammlung>/NNNNN.wav.enc`, dazu `info.json` (Teile, Dauer, wer). Anhören (`GET /api/ton/teil`) und Löschen (`DELETE /api/ton`) dürfen Admin, Versammlungsleitung und Protokollführung der jeweiligen Versammlung; jedes Anhören steht im Änderungsprotokoll. Gelöscht wird: wenn die Niederschrift unterschrieben und versendet ist (Nachfrage in der App), spätestens zwei Monate nach der Versammlung automatisch (Einstellungen › Gesetzliche Fristen, „Mitschrift und Tonaufnahme aufbewahren“), außer bei Löschsperre (von Hand oder offener Rechtsfall „WEG: Beschlussanfechtung“). Der Nachtlauf führt die Löschliste der App aus und räumt Ordner ohne Vermerk in den Daten nach einem Tag weg.
+
+**Einrichten unter Windows (Setup):** `Setup.ps1 -Spracherkennung` lädt nach Rückfrage das Programmpaket und das Sprachmodell, prüft die Prüfsummen und trägt alles in `config.json` ein:
+
+| Was | Quelle | Größe | SHA-256 |
+|---|---|---|---|
+| whisper.cpp Programmpaket (Windows x64, Stand b5907 vom 20.11.2026, enthält `whisper-server.exe`) | https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip | 9.168.428 Bytes | ECCA07B277D943E9B9F4712856A144B857271A6B333104E511E1988E80DB582B |
+| Sprachmodell `ggml-large-v3-turbo.bin` (Deutsch und weitere Sprachen) | https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin | 1.624.555.275 Bytes | 1FC70F774D38EB169993AC391EEA357EF47C88757EF72EE5943879B7E8E2BC69 |
+
+Liegen die Dateien schon vor (z. B. vom USB-Stick), übergibt man sie mit `-WhisperZip <Pfad>` und `-WhisperModell <Pfad>`. Das Modell braucht etwa 2 GB Arbeitsspeicher; ein Teil von 30 Sekunden dauert auf einem Büro-PC mit 4 bis 8 Kernen ungefähr 5 bis 20 Sekunden (CPU). Die Teile werden nacheinander verarbeitet, die Mitschrift hinkt also höchstens um einige Teile hinterher.
+
+```json
+"ton": { "typ": "whisper", "url": "http://127.0.0.1:8178", "exe": "C:\\Hausverwaltung\\sprache\\whisper-server.exe",
+         "modellDatei": "C:\\Hausverwaltung\\sprache\\modelle\\ggml-large-v3-turbo.bin", "sprache": "de", "start": true, "threads": 0 }
+```
+
+Mit `start: true` startet der Server `whisper-server.exe -m <Modell> --host 127.0.0.1 --port 8178 -l de` selbst, überwacht den Prozess und startet ihn nach einem Absturz neu (Wartezeit verdoppelt sich, höchstens 5 Minuten). `threads` 0 lässt whisper die Kerne selbst wählen. Unter Linux baut man whisper.cpp aus dem Quelltext (`cmake -B build && cmake --build build -j`) und startet `build/bin/whisper-server` ebenso, oder man trägt `"start": false` ein und betreibt den Dienst selbst (systemd). Eine OpenAI-kompatible Schnittstelle auf dem eigenen Server (z. B. Speaches/faster-whisper) geht mit `"typ": "openai"`, `"url"`, `"modell"` und – nur falls der eigene Dienst eines verlangt – `"key"`; Anfragen gehen dann an `<url>/v1/audio/transcriptions`. **Einen Cloud-Dienst sollte man hier nicht eintragen:** Der Hinweis an die Eigentümer verspricht, dass der Ton im Haus bleibt.
+
+**Stille.** Teile unter −50 dBFS (einstellbar: `"stilleDb"`) schickt der Server gar nicht erst an die Spracherkennung, sondern liefert leeren Text – whisper erfindet bei Stille sonst Floskeln wie „Vielen Dank.“ oder „Untertitelung des ZDF“. Bei sehr leisem Ton (unter −35 dBFS) wird eine solche Floskel als Ergebnis verworfen. Mit `keep` wird der stille Teil trotzdem aufbewahrt, damit die Aufnahme lückenlos bleibt.
+
+Stand und Erreichbarkeit: Einstellungen › Benutzer und Server (Karte „Server“) oder `GET /api/ton/status`. Ohne Einrichtung (`"typ": "aus"`) bietet die App die Tonaufnahme in der Software nicht an; Spracherkennung der Plattform, eigenes Aufnahmegerät und Mitschrift von Hand bleiben wie gehabt.
+
+Test: `node tests/ton-test.js` startet einen nachgebauten whisper-server (`tests/fake-whisper.js`) und einen echten Hausverwaltungs-Server und prüft Umwandlung, Verschlüsselung, Rechte, Löschung und Nachtlauf. Mit `HV_TON_URL=http://127.0.0.1:8178` läuft derselbe Test zusätzlich gegen einen echten whisper-server mit einer deutschen Sprachprobe.
+
 ## 10. Bankzugänge (Kontoauszüge direkt von der Bank)
 
 Unter `…/bank` (nur Admins) holt der Server Kontoauszüge selbst ab, standardmäßig alle 6 Stunden (`"bankEveryHours"` in `config.json`). Neue Buchungen landen als camt-Auszug im Posteingang und werden dort wie hochgeladene Auszüge zugeordnet. Bereits abgerufene Buchungen erkennt der Server und übernimmt sie nicht doppelt. Über denselben Zugang lassen sich auch Überweisungen und Lastschriften einreichen (Abschnitt 11). Das geschieht nie automatisch.

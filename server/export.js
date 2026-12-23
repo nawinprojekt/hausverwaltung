@@ -29,7 +29,7 @@ const ORDNER = [
   }],
   ['03 Abrechnungen', { bka: 'Betriebskostenabrechnungen', hka: 'Hausgeldabrechnungen', heizk: 'Heizkostenabrechnungen', wp: 'Wirtschaftspläne', bkfr: 'Betriebskosten-Fristen', mwj: 'Wirtschaftsjahre' }],
   ['04 Versammlungen und Beschlüsse', {
-    etv: 'Eigentümerversammlungen', tops: 'Tagesordnungspunkte', beschl: 'Beschluss-Sammlung', beschluesse: 'Beschlüsse', umlaufbeschluesse: 'Umlaufbeschlüsse', abstimm: 'Abstimmungen',
+    etv: 'Eigentümerversammlungen', mits: 'Mitschriften der Versammlungen (Text, bis zur Löschung)', tops: 'Tagesordnungspunkte', beschl: 'Beschluss-Sammlung', beschluesse: 'Beschlüsse', umlaufbeschluesse: 'Umlaufbeschlüsse', abstimm: 'Abstimmungen',
     protok: 'Versammlungsprotokolle', antraege: 'Anträge der Eigentümer', bauveraenderungen: 'Bauliche Veränderungen', belegeinsichten: 'Belegeinsichten', eiglog: 'Eigentümerwechsel'
   }],
   ['05 Vorgänge', {
@@ -39,7 +39,7 @@ const ORDNER = [
     brett: 'Schwarzes Brett (Aushänge)', unterlagen: 'Unterlagen für das Portal', joins: 'Verknüpfungen', ablrund: 'Ablage-Abgleich', kiq: 'KI-Aufträge', kij: 'KI-Journal', zeich: 'Zeichnungen'
   }],
   ['06 Vermarktung', { expose: 'Exposés', inserate: 'Inserate', anfragen: 'Anfragen (Interessenten)', besicht: 'Besichtigungen', selbst: 'Selbstauskünfte', suchprofile: 'Suchprofile', maklervertr: 'Maklerverträge' }],
-  ['07 Personal', { tzeit: 'Arbeitszeit', zeit: 'Zeiterfassung', urlaub: 'Urlaub', weiterb: 'Weiterbildung', bonus: 'Bonusverteilungen', mits: 'Mitarbeiter-Stammdaten' }],
+  ['07 Personal', { tzeit: 'Arbeitszeit', zeit: 'Zeiterfassung', urlaub: 'Urlaub', weiterb: 'Weiterbildung', bonus: 'Bonusverteilungen' }],
   ['08 Schreiben', { doks: 'Schreiben (Briefe und Entwürfe)', dokumente: 'Dokumente (Akte)', vdok: 'Vertragsdokumente' }],
   ['09 Protokolle', { chlog: 'Änderungsprotokoll der App', importlog: 'Import-Protokoll', trash: 'Papierkorb (gelöschte Einträge)' }]
 ];

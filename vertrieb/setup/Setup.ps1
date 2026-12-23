@@ -7,8 +7,9 @@
   Schalter: -Ziel C:\Hausverwaltung  -Port 8080  -Zentrale <Adresse der Zentrale>  -Quelle <Update-Adresse, sonst <Zentrale>/updates>  -Stumm (keine Rückfragen)
             -Node <node.exe> (statt paket\runtime\node.exe)  -NurDateien (ohne Dienst, Firewall, Aufgabe – zum Testen)
             -Entfernen (Dienst, Aufgabe und Firewall-Regel entfernen; Daten bleiben)
+            -Spracherkennung (whisper.cpp und Sprachmodell für die Tonaufnahme der Versammlung laden und eintragen; -WhisperZip / -WhisperModell: schon vorhandene Dateien)
 #>
-param([string]$Ziel = 'C:\Hausverwaltung', [int]$Port = 8080, [string]$Quelle = '', [string]$Zentrale = '', [string]$Node = '', [switch]$Stumm, [switch]$NurDateien, [switch]$Entfernen)
+param([string]$Ziel = 'C:\Hausverwaltung', [int]$Port = 8080, [string]$Quelle = '', [string]$Zentrale = '', [string]$Node = '', [switch]$Stumm, [switch]$NurDateien, [switch]$Entfernen, [switch]$Spracherkennung, [string]$WhisperZip = '', [string]$WhisperModell = '')
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -96,6 +97,44 @@ if (-not (Test-Path $cfgPfad)) {
   if ($Quelle) { try { $c = Get-Content $cfgPfad -Raw | ConvertFrom-Json; if (-not $c.update) { $c | Add-Member -NotePropertyName update -NotePropertyValue ([pscustomobject]@{ quelle = ''; kanal = 'stabil' }) }; $c.update.quelle = $Quelle; SchreibJson $cfgPfad ($c | ConvertTo-Json -Depth 6); Sag "Update-Adresse eingetragen." } catch { Sag "Update-Adresse konnte nicht eingetragen werden: $_" Yellow } }
   if ($Zentrale) { try { $c = Get-Content $cfgPfad -Raw | ConvertFrom-Json; $c | Add-Member -NotePropertyName zentrale -NotePropertyValue $Zentrale -Force; SchreibJson $cfgPfad ($c | ConvertTo-Json -Depth 6); Sag "Adresse der Zentrale eingetragen." } catch { Sag "Adresse der Zentrale konnte nicht eingetragen werden: $_" Yellow } }
   try { $Port = [int](Get-Content $cfgPfad -Raw | ConvertFrom-Json).port } catch {}
+}
+
+# ---------------- Spracherkennung (whisper.cpp) für die Tonaufnahme der Versammlung ----------------
+if ($Spracherkennung) {
+  Schritt "Spracherkennung (whisper.cpp) für die Tonaufnahme der Versammlung"
+  $sprache = Join-Path $Ziel 'sprache'; $modelle = Join-Path $sprache 'modelle'
+  New-Item -ItemType Directory -Force $sprache | Out-Null; New-Item -ItemType Directory -Force $modelle | Out-Null
+  $zipUrl = 'https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip'; $zipSha = 'ECCA07B277D943E9B9F4712856A144B857271A6B333104E511E1988E80DB582B'; $zipBytes = 9168428
+  $modUrl = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin'; $modSha = '1FC70F774D38EB169993AC391EEA357EF47C88757EF72EE5943879B7E8E2BC69'; $modBytes = 1624555275
+  $exe = Join-Path $sprache 'whisper-server.exe'; $mod = Join-Path $modelle 'ggml-large-v3-turbo.bin'
+  function Hole($url, $ziel, $sha, $bytes, $was) {
+    if (Test-Path $ziel) { $h = (Get-FileHash $ziel -Algorithm SHA256).Hash; if ($h -eq $sha) { Sag "$was ist schon da und geprüft." Green; return $true } else { Sag "$was liegt vor, aber die Prüfsumme stimmt nicht – wird neu geladen." Yellow; Remove-Item $ziel -Force } }
+    Sag ("Download: " + $was); Sag ("  Quelle: " + $url); Sag ("  Größe: {0:N0} Bytes" -f $bytes)
+    if (-not $Stumm) { $a = Read-Host 'Jetzt herunterladen? (j/n)'; if ($a -notmatch '^[jJyY]') { Sag "Übersprungen." Yellow; return $false } }
+    try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -Uri $url -OutFile $ziel -UseBasicParsing -MaximumRedirection 5 } catch { Sag "Download fehlgeschlagen: $($_.Exception.Message)" Red; return $false }
+    $h = (Get-FileHash $ziel -Algorithm SHA256).Hash
+    if ($h -ne $sha) { Sag "Prüfsumme stimmt nicht ($h) – die Datei wird gelöscht." Red; Remove-Item $ziel -Force; return $false }
+    Sag ("{0} geladen und geprüft ({1:N0} Bytes, SHA-256 {2})." -f $was, (Get-Item $ziel).Length, $sha) Green; return $true
+  }
+  $zipPfad = if ($WhisperZip) { $WhisperZip } else { Join-Path $sprache 'whisper-bin-x64.zip' }
+  $okZip = Hole $zipUrl $zipPfad $zipSha $zipBytes 'whisper.cpp Programmpaket (Windows 64 Bit, Stand b5907)'
+  if ($okZip -and -not (Test-Path $exe)) {
+    $tmp = Join-Path $sprache 'entpackt'; if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
+    Expand-Archive -Path $zipPfad -DestinationPath $tmp -Force
+    $rel = Get-ChildItem $tmp -Recurse -Filter 'whisper-server.exe' | Select-Object -First 1
+    if ($rel) { Copy-Item (Join-Path $rel.DirectoryName '*') $sprache -Recurse -Force; Sag "whisper-server.exe und Bibliotheken liegen unter $sprache." Green } else { Sag "whisper-server.exe wurde im Paket nicht gefunden." Red }
+    Remove-Item $tmp -Recurse -Force
+  }
+  if ($WhisperModell -and (Test-Path $WhisperModell) -and -not (Test-Path $mod)) { Copy-Item $WhisperModell $mod -Force }
+  $okMod = Hole $modUrl $mod $modSha $modBytes 'Sprachmodell ggml-large-v3-turbo (Deutsch und weitere Sprachen, etwa 1,6 GB)'
+  if ((Test-Path $exe) -and $okMod) {
+    try {
+      $c = Get-Content $cfgPfad -Raw | ConvertFrom-Json
+      $ton = [pscustomobject]@{ typ = 'whisper'; url = 'http://127.0.0.1:8178'; exe = $exe; modellDatei = $mod; sprache = 'de'; start = $true; threads = 0 }
+      $c | Add-Member -NotePropertyName ton -NotePropertyValue $ton -Force; SchreibJson $cfgPfad ($c | ConvertTo-Json -Depth 6)
+      Sag "config.json: Spracherkennung eingetragen (ton.typ = whisper; der Dienst startet whisper-server selbst)." Green
+    } catch { Sag "config.json konnte nicht ergänzt werden: $($_.Exception.Message)" Red }
+  } else { Sag "Spracherkennung nicht vollständig – die Tonaufnahme in der Software bleibt aus. Setup später erneut mit -Spracherkennung ausführen." Yellow }
 }
 
 # ---------------- Dienst-Wächter übersetzen ----------------

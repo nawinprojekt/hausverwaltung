@@ -43,6 +43,15 @@ Setup noch einmal laufen lassen bringt die Software auf die Paketversion und lä
 
 Jeder Lauf schreibt nach `protokoll\update.log` und das Ergebnis nach `protokoll\update-status.json` (für den Nachtstatus an die Zentrale, kommt mit dem Baustein Zentrale). Von Hand als Administrator: `Update.ps1 -Pruefen` (nur nachsehen), `Update.ps1` (einspielen), `Update.ps1 -Zurueck` (letzte gesicherte Version zurück), `Update.ps1 -Paket C:\x\hausverwaltung-….zip` (aus Datei, zum Beispiel ohne Internet; das Manifest `….json` liegt daneben). `Update.ps1 -Auftrag` führt einen Auftrag der Fernwartung aus (nur Update oder Rückfall), löscht ihn und schreibt das Ergebnis nach `protokoll\wartung-ergebnis.json`; der Server meldet es der Zentrale.
 
+### Spracherkennung für die Tonaufnahme der Versammlung (optional)
+
+Soll die Eigentümerversammlung in der Software aufgenommen und auf dem eigenen Server in Text umgewandelt werden, startet man das Setup einmal mit dem Schalter `-Spracherkennung` (in Setup.cmd eintragen oder in einer Administrator-PowerShell: `.\Setup.ps1 -Spracherkennung`). Das Setup zeigt Quelle und Größe der zwei Dateien an und fragt vor jedem Download:
+
+- whisper.cpp Programmpaket für Windows (etwa 9 MB) von github.com/ggml-org/whisper.cpp
+- Sprachmodell ggml-large-v3-turbo (etwa 1,6 GB) von huggingface.co/ggerganov/whisper.cpp
+
+Beide Prüfsummen werden geprüft, die Dateien landen unter `C:\Hausverwaltung\sprache`, und `config.json` bekommt den Abschnitt `ton`. Der Dienst startet whisper-server dann selbst. Ohne Internet am Server: Dateien mitbringen und mit `-WhisperZip <Pfad> -WhisperModell <Pfad>` übergeben. Der Ton verlässt den Server nicht; Einzelheiten und Löschregeln in server/LIESMICH.md, Abschnitt 29.
+
 ## Für den Hersteller
 
 **Einmalig:** `Schluessel.ps1 -Ordner C:\sicher\hv-schluessel` erzeugt `privat.xml` (geheim, signiert jede Freigabe) und `oeffentlich.xml` (kommt ins Setup-Paket). Der geheime Schlüssel gehört nicht ins Repository und auf keinen Kundenrechner. Geht er verloren, nehmen die Kunden keine Updates mehr an, bis ein neues Setup mit neuem öffentlichen Schlüssel eingespielt wurde.

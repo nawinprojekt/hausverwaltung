@@ -31,6 +31,7 @@ const Protokoll = require('./protokoll.js');
 const Mime = require('./mime.js');
 const Export = require('./export.js');
 const Sicherung = require('./sicherung.js');
+const Ton = require('./ton.js');
 
 const VERSION = '1.0';
 const DIR = __dirname;
@@ -41,7 +42,7 @@ const DEF = {
   port: 8080, host: '127.0.0.1', dataDir: './data', appFile: '../index.html', name: 'Hausverwaltung',
   publicUrl: '', maxUploadMB: 500, nightly: '03:00', backupsKeep: 30, trustProxy: true, sessionDays: 14,
   mail: { type: 'aus' }, calendar: { graph: false }, inbox: { type: 'aus' }, totpAdmin: false, totpAussen: true, innenNetze: [], filesBackupDir: '', backupKey: '', bankDir: '', fintsProduct: '', bankEveryHours: 6,
-  push: { subject: '' }, vpi: { user: '', pass: '' }, themeColor: '#1f5fbf', ki: { key: '', model: 'claude-sonnet-5-5' }
+  push: { subject: '' }, vpi: { user: '', pass: '' }, themeColor: '#1f5fbf', ki: { key: '', model: 'claude-sonnet-5-5' }, ton: { typ: 'aus' }
 };
 let CFG = Object.assign({}, DEF);
 try { if (fs.existsSync(CFG_FILE)) CFG = Object.assign({}, DEF, JSON.parse(fs.readFileSync(CFG_FILE, 'utf8'))); }
@@ -101,6 +102,7 @@ const SECRET = (() => {
   if (!s.setupCode) { s.setupCode = rnd(4); ch = true; }
   if (!s.bankKey) { s.bankKey = rnd(32); ch = true; }
   if (!s.portalKey) { s.portalKey = rnd(32); ch = true; }
+  if (!s.tonKey) { s.tonKey = rnd(32); ch = true; } // Schlüssel für die verschlüsselten Tonaufnahmen (Abschnitt 29)
   if (!s.vapid || !s.vapid.pub || !s.vapid.priv) { try { s.vapid = PWA.vapidKeys(); ch = true; } catch (e) { /* ohne Push weiter */ } }
   if (ch) writeJson(P.secret, s);
   return s;
@@ -376,7 +378,7 @@ function mailName() { return CFG.mail.type === 'graph' ? 'Outlook (Microsoft 365
 function serveApp(req, res, u) {
   let html;
   try { html = appHtml(); } catch (e) { return send(res, 500, 'Die App-Datei wurde nicht gefunden: ' + APP); }
-  const info = { v: VERSION, name: CFG.name, user: { id: u.id, name: u.name, role: u.role }, mail: mailName(), drafts: CFG.mail.type === 'graph', kal: '/kalender/' + CAL_TOKEN + '.ics', kalGraph: !!(CFG.calendar.graph && CFG.mail.type === 'graph'), maxUploadMB: CFG.maxUploadMB, epoch: EPOCH };
+  const info = { v: VERSION, name: CFG.name, user: { id: u.id, name: u.name, role: u.role }, mail: mailName(), drafts: CFG.mail.type === 'graph', kal: '/kalender/' + CAL_TOKEN + '.ics', kalGraph: !!(CFG.calendar.graph && CFG.mail.type === 'graph'), maxUploadMB: CFG.maxUploadMB, epoch: EPOCH, ton: !!(TON && TON.aktiv()), tonTyp: TON ? TON.typ() : 'aus' };
   const inj = '<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="' + esc(CFG.themeColor || '#1f5fbf') + '"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="apple-touch-icon" href="/icon-192.png"><script>window.HV_SERVER=' + JSON.stringify(info).replace(/</g, '\\u003c') + '</script>';
   html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, m => m + inj) : inj + html;
   send(res, 200, html, 'text/html; charset=utf-8');
@@ -975,6 +977,7 @@ let ZENTRALE = null;
 /* ---------------- KI-Stufen (server/ki.js): Modelle auf diesem Server, sonst Cloud ----------------
    Einstellungen: config.json "ki" (Schlüssel für die Cloud nur dort) und data/ki.json (Seite /ki, ohne Schlüssel). */
 let KI = null;
+let TON = null; // Tonaufnahme der Versammlung und Spracherkennung (ton.js, Abschnitt 29)
 let FERN = null;
 const KI_FELDER = ['modus', 'art', 'laufzeit', 'tagModell', 'nachtModell', 'vramGB', 'nachtVon', 'nachtBis', 'nachtMax'];
 const kiCfg = () => Object.assign({}, CFG.ki || {}, readJson(path.join(DATA, 'ki.json'), {}), { key: (CFG.ki && CFG.ki.key) || '' });
@@ -1081,6 +1084,7 @@ function wbsRegeln() {
   })();
   return WBS_HOLT;
 }
+function tonEtv(id) { try { return ((Core.docsToD(store) || {}).etv || []).find(e => e && e.id === id) || null; } catch (e) { return null; } }
 function fernDiagnose() {
   const c = CFG, vs = ZENTRALE ? ZENTRALE.vorschau() : {};
   let dateien = []; try { dateien = fs.readdirSync(DATA).slice(0, 80).map(n => { const st = fs.statSync(path.join(DATA, n)); return st.isDirectory() ? { n, ordner: true, eintraege: (() => { try { return fs.readdirSync(path.join(DATA, n)).length; } catch (e) { return null; } })() } : { n, kb: Math.round(st.size / 1024), geaendert: st.mtime.toISOString().slice(0, 16) }; }); } catch (e) { dateien = [{ fehler: e.message }]; }
@@ -1441,10 +1445,11 @@ async function nightlyCheck(trigger) {
     try {
       const items = inboxTake();
       const mailOn = CFG.mail && (CFG.mail.type === 'smtp' || CFG.mail.type === 'graph');
-      r = await runApp({ tasks: (items.length ? [{ fn: 'eingang', arg: items }] : []).concat([{ fn: 'fzMailAlle', arg: mailOn ? 1 : 0 }]) });
+      r = await runApp({ tasks: (items.length ? [{ fn: 'eingang', arg: items }] : []).concat([{ fn: 'fzMailAlle', arg: mailOn ? 1 : 0 }, { fn: 'vsTonNacht', arg: 0 }]) });
       inboxDone(items, r.tasks && r.tasks.eingang);
       try { r.tagesmails = await tagesmails(r.tasks && r.tasks.fzMailAlle, mailOn); } catch (e) { log('Tagesmail: ' + e.message); }
       try { bwFilesTidy(); } catch (e) { log('Bewerber-Dateien: ' + e.message); }
+      try { const tn = TON ? TON.aufraeumen(r.tasks && r.tasks.vsTonNacht) : null; if (tn) r.ton = { geloescht: tn.geloescht.length, verwaist: tn.verwaist.length, behalten: tn.behalten }; } catch (e) { log('Tonaufnahmen: ' + e.message); }
     } catch (e) { r = { ok: false, fehler: e.message }; }
     r.at = new Date().toISOString().replace('T', ' ').slice(0, 16); r.dauer = Math.round((Date.now() - t0) / 1000) + ' s'; r.anlass = trigger;
     const st = readJson(P.status, {}); st.last = r; if (trigger === 'nacht') st.nightDate = today(); writeJson(P.status, st);
@@ -1990,6 +1995,39 @@ async function handle(req, res) {
   if (fm && (M === 'GET' || M === 'HEAD')) return download(req, res, fm[1]);
   if (fm && M === 'DELETE') return removeFile(res, u, fm[1]);
 
+  /* Tonaufnahme der Versammlung (Abschnitt 29): Teile in Text umwandeln und – nur mit Einwilligung aller Anwesenden – verschlüsselt aufbewahren.
+     Anhören und Löschen dürfen Admin, Versammlungsleitung und Protokollführung der jeweiligen Versammlung. */
+  if (p === '/api/ton/status' && M === 'GET') return json(res, 200, TON ? Object.assign(TON.status(), { pruefung: await TON.pruefen() }) : { aktiv: false });
+  if (p === '/api/ton' || p === '/api/ton/teil') {
+    if (u.role === 'portal') return fail(res, 403, 'permission_denied', 'Nur für Mitarbeiter.');
+    if (!TON || !TON.aktiv()) return fail(res, 503, 'unavailable', 'Die Spracherkennung ist auf diesem Server nicht eingerichtet (server/LIESMICH.md, Abschnitt 29).');
+    const etv = String(url.searchParams.get('etv') || '');
+    if (!Ton.idOk(etv)) return fail(res, 400, 'invalid_argument', 'Versammlung fehlt.');
+    const darf = () => { if (admin) return true; const e = tonEtv(etv); return !!(e && u.name && (e.eprot === u.name || e.eleit === u.name)); };
+    if (p === '/api/ton/teil' && M === 'POST') {
+      if (u.role === 'lesen') return fail(res, 403, 'permission_denied', 'Nur lesen');
+      let wav; try { wav = await readBody(req, 64 * 1048576); } catch (e) { return fail(res, e.status || 400, 'too_large', 'Der Tonteil ist zu groß.'); }
+      if (!Ton.wavOk(wav)) return fail(res, 415, 'invalid_argument', 'Bitte eine WAV-Datei senden (16 kHz, mono, 16 Bit).');
+      const nr = +url.searchParams.get('nr') || 1, keep = url.searchParams.get('keep') === '1', wi = Ton.wavInfo(wav) || {}, dauer = Math.round(wi.dauer || +url.searchParams.get('dauer') || 0);
+      let text; try { text = await TON.transkribieren(wav); } catch (e) { return fail(res, e.code === 'unavailable' ? 503 : 502, 'ton_error', e.message); }
+      let gespeichert = false;
+      if (keep) { try { TON.speichern(etv, nr, wav, { ab: +url.searchParams.get('ab') || 0, dauer, von: u.name }); gespeichert = true; } catch (e) { log('Tonteil speichern: ' + e.message); } }
+      audit(u.name, 'tonteil', etv + ' #' + nr + ' ' + dauer + ' s' + (gespeichert ? ' aufbewahrt' : ' nur umgewandelt'));
+      return json(res, 200, { text, nr, gespeichert, dauer });
+    }
+    if (!darf()) return fail(res, 403, 'permission_denied', 'Anhören und Löschen dürfen Admin, Versammlungsleitung und Protokollführung dieser Versammlung.');
+    if (p === '/api/ton' && M === 'GET') return json(res, 200, TON.liste(etv) || { etv, teile: [] });
+    if (p === '/api/ton/teil' && M === 'GET') {
+      const nr = +url.searchParams.get('nr') || 0; let b;
+      try { b = TON.lesen(etv, nr); } catch (e) { return fail(res, 500, 'ton_error', e.message); }
+      if (!b) return fail(res, 404, 'not_found', 'Dieser Teil ist nicht (mehr) vorhanden.');
+      audit(u.name, 'ton angehört', etv + ' #' + nr);
+      return send(res, 200, b, 'audio/wav', { 'Content-Disposition': 'inline; filename="teil-' + nr + '.wav"' });
+    }
+    if (p === '/api/ton' && M === 'DELETE') { const ok = TON.loeschen(etv); audit(u.name, 'ton gelöscht', etv + (ok ? '' : ' (nichts vorhanden)')); return json(res, 200, { ok: true, geloescht: ok }); }
+    return fail(res, 405, 'invalid_argument', 'Nicht vorgesehen.');
+  }
+
   /* KI für die App: Stand und Anfragen (alle Mitarbeiter; Werkzeuge führt die App selbst aus) */
   if (p === '/api/ki/status' && M === 'GET') return json(res, 200, KI ? await KI.status(false) : { quelle: 'aus', grund: 'Die KI ist in diesem Modus nicht aktiv.' });
   if (p === '/api/ki/chat' && M === 'POST') {
@@ -2028,7 +2066,7 @@ async function handle(req, res) {
   }
   if (p === '/api/status' && M === 'GET') {
     const st = readJson(P.status, {});
-    return json(res, 200, { version: VERSION, docs: store.docs.size, files: filesInfo(), mail: mailName() || 'nicht eingerichtet', nightly: CFG.nightly, last: st.last || null, backup: st.backup || '', sicherung: st.sicherung || null, ueberwachung: statusUeberwachung(admin), protokoll: st.protokoll || null, inbox: CFG.inbox.type === 'aus' ? 'nicht eingerichtet' : (st.inbox ? (st.inbox.ok ? 'zuletzt ' + st.inbox.at + ' (' + st.inbox.n + ' neu)' : 'Fehler ' + st.inbox.at + ': ' + st.inbox.fehler) : 'noch nicht abgerufen'), queue: INBOX.length });
+    return json(res, 200, { version: VERSION, docs: store.docs.size, files: filesInfo(), mail: mailName() || 'nicht eingerichtet', nightly: CFG.nightly, last: st.last || null, backup: st.backup || '', sicherung: st.sicherung || null, ueberwachung: statusUeberwachung(admin), protokoll: st.protokoll || null, ton: TON ? TON.status() : null, inbox: CFG.inbox.type === 'aus' ? 'nicht eingerichtet' : (st.inbox ? (st.inbox.ok ? 'zuletzt ' + st.inbox.at + ' (' + st.inbox.n + ' neu)' : 'Fehler ' + st.inbox.at + ': ' + st.inbox.fehler) : 'noch nicht abgerufen'), queue: INBOX.length });
   }
   if (!admin) return fail(res, 403, 'permission_denied', 'Nur für Admins.');
   if (p === '/api/pruefen' && M === 'POST') return json(res, 200, await nightlyCheck('manuell'));
@@ -2308,6 +2346,8 @@ async function cli(a) {
     daten: () => Core.docsToD(store),
     hinweis: x => { inboxAdd([Object.assign({ quelle: 'hinweis', datum: today(), von: '', name: 'KI-Nachtprüfung' }, x)]); scheduleInbox(1000); } });
   KI.start();
+  TON = Ton.create({ dataDir: DATA, log, audit, cfg: () => CFG.ton || {}, key: SECRET.tonKey });
+  if (TON.start()) log('Spracherkennung: whisper-server wird vom Server gestartet (config.json › ton).'); else if (TON.aktiv()) log('Spracherkennung: ' + TON.typ() + ' unter ' + (CFG.ton.url || Ton.DEF.url) + ' (wird nicht vom Server gestartet).');
   FERN = Fern.create({ dataDir: DATA, log, audit, version: VERSION, root: path.join(__dirname, '..', '..'), schluesselDatei: ZENTRALE.schluesselDatei,
     zentrale: { bereit: () => ZENTRALE.bereit(), kunde: () => ZENTRALE.kunde(), gebucht: k => ZENTRALE.gebucht(k), anfrage: (pf, b) => ZENTRALE.anfrage(pf, b) },
     diagnose: fernDiagnose, protokoll: () => LOGBUF.slice(),
@@ -2328,6 +2368,6 @@ async function cli(a) {
     if (!USERS.length) log('Noch kein Benutzer. Ersteinrichtung unter /setup mit dem Einrichtungscode: ' + SECRET.setupCode);
   });
   scheduler();
-  const stop = () => { clearTimeout(sessT); try { writeJson(P.sessions, Object.fromEntries(SESS)); } catch (e) { /* egal */ } process.exit(0); };
+  const stop = () => { clearTimeout(sessT); try { if (TON) TON.stop(); } catch (e) { /* egal */ } try { writeJson(P.sessions, Object.fromEntries(SESS)); } catch (e) { /* egal */ } process.exit(0); };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
 })();
