@@ -223,7 +223,7 @@ Die fünf Verbindungen aus dem Auftrag durchspielen (neues Objekt, Heizkosten ge
 **Schritt 7 – Modulschalter je Kunde, zum Schluss (Entscheidung 23.12.2026: aus Schritt 0a hierher verschoben)**
 7a Liste der fachlichen Bausteine mit Ein/Aus: Lizenz der Zentrale als Obergrenze, Admin schaltet darunter ab; ein Baustein verbirgt Ansichten, Fristen-Automatiken, Server-Routen und Tutorial-Themen gemeinsam, der Rest läuft weiter. Danach alle Bausteine daran anmelden; Einzelprogramm-Pakete folgen daraus.
 
-## 8. Offene Fragen (werden einzeln gestellt)
+## 8. Offene Fragen, Runde 1 (einzeln gestellt, alle entschieden)
 
 1. **Modulschalter:** ~~Lizenz, config.json oder Admin?~~ **Entschieden 22.12.2026: Lizenz der Zentrale als Obergrenze (was gekauft ist), der Admin kann darunter weitere Bausteine abschalten.**
 2. **Verwaltungsarten:** ~~Gewerbe als sechste Art oder abbilden?~~ **Entschieden 22.12.2026: Gewerbe wird sechste Verwaltungsart neben WEG, WEG light, SEV, MV, GM (`AR` 133, Import-Zuordnung 248, Gruppierung 254, Ordnervorlagen, Fristenlogik).**
@@ -241,6 +241,44 @@ Die fünf Verbindungen aus dem Auftrag durchspielen (neues Objekt, Heizkosten ge
 14. **Status-Sammelmail und Glocke:** ~~je Person statt einer Adresse für alle?~~ **Teilentscheidung 23.12.2026 (Glocke): Das Programm bekommt ein eigenes Benachrichtigungssystem über die vorhandene Glocke oben rechts in der Kopfzeile (`hdme` 812, `notify` 785, `xbell` 789, heute nur Tickets und Schreiben für die gewählte Person): roter Punkt mit Zahl wie bei Instagram, gespeist aus Fristen und Aufgaben nach Zuständigkeit sowie Vertretung; der Punkt verschwindet, sobald der Eintrag geöffnet oder erledigt ist. Ergänzt 23.12.2026: Klick auf die Glocke öffnet ein Feld mit den Fristen; Fristen lassen sich nicht wegklicken (bleiben bis erledigt), Tickets können auf einmal als gelesen markiert werden. Empfänger ist der Betreuer des Objekts (Rollen Verwalter/Objektbetreuer/Sachbearbeiter/Buchhalter in den Objekt-Stammdaten); bei Krankheit oder Abwesenheit geht alles automatisch auf die nächste Person über: Vertretung (`m.vertr`), sonst Vorgesetzte (`ma.vorg`), sonst Sammelpostfach. **Mail entschieden 23.12.2026:** Tägliche Mail je Person mit den eigenen Fristen nach Zuständigkeit, zu Beginn für jede Person eingeschaltet; nur die vorgesetzte Person (oder Admin) schaltet sie je Mitarbeiter aus oder wieder ein, nicht die Person selbst. Die heutige Adresse (`cfg.fmAdr`) bleibt als Sammelpostfach für Fristen ohne Betreuer.**
 15. **Ordnerbaum:** ~~Bestandsobjekte überführen oder alter Baum bleibt?~~ **Entschieden 23.12.2026: Überführen. Bestehende Ablage-Ordner werden je Objekt in den neuen nummerierten Baum überführt, aber erst nach Vorschau und Bestätigung durch die Verwaltung; Dateien verschieben, Pfade umschreiben, alles im Ablagejournal, mit Rückgängig. Bis zur Bestätigung bleibt der alte Baum lesbar; kein Objekt wird ungefragt umgebaut.**
 16. **Go-Quellcode:** ~~Wohin legst du das ZIP?~~ **Entschieden 23.12.2026: Kein ZIP. Die Go-Einzelversion existiert, ist aber nach Aussage des Auftraggebers nicht annähernd fertig und wird nicht übernommen. Das Inserieren wird eigenständig auf dem vorhandenen Exposé- und Portal-Code aufgebaut (`exOpen`, `ptPublish`, `server/portale.js`, Extension).**
+
+## 8b. Offene Fragen, Runde 2 (23.12.2026) – auf Wunsch des Auftraggebers am Stück gestellt, danach Bau der Schritte 1–7 in einem Durchgang
+
+Was hier nicht steht, entscheide ich selbst nach den Regeln des Auftrags und den Entscheidungen 1–16, zum Beispiel: Stimmprinzip Vorgabe Köpfe (§ 25 Abs. 2 WEG), je Objekt umstellbar, qualifizierte Mehrheit (§ 21 Abs. 2 WEG) als Hinweis; Empfängerkette für Fristen Objektbetreuer → Verwalter → Sammelpostfach, bei Abwesenheit Vertretung → Vorgesetzte; Sammelmail je Person nur, wenn etwas ansteht, versendet vom Server über das eingerichtete Postfach (SMTP oder Microsoft 365), ohne Postfach nur die Glocke; Vorschlag für die Folgeversammlung = gleicher Wochentag in der gleichen Kalenderwoche des Folgejahres; „Inserat überall deaktivieren“ läuft nach „Mietvertrag unterschrieben“ automatisch, bei Kleinanzeigen (Löschung) mit Bestätigung; Portal-Anfragen werden aus dem Server-Postfach erkannt; Stempeluhr ohne Standortabfrage; Krankheit, Urlaub und Feiertag erfüllen das Soll; Monatsabschluss durch Admin; Tonaufnahme verschlüsselt am Server, abspielbar nur für Admin und Protokollführung; ein abgeschalteter Baustein verbirgt Ansichten, Automatiken und Server-Routen, die Daten bleiben erhalten und im Export (§18: Lizenz sperrt nie eigene Daten). Jeder dieser Punkte lässt sich mit einem Satz umentscheiden.
+
+Fristenübersicht (Schritt 1)
+
+17. **Platz im Programm.** Eigener Hauptreiter „Fristen“ mit Übersicht (Matrix Objekte × Themen), Jahresplaner, Fristen-Automatik und „Gesetzliche Fristen (anpassbar)“; die bisherigen Stellen (Büro › Jahresplaner, Tickets › Fristen-Automatik) verweisen dorthin. Alternative: nur ein Untermenü unter Tickets. Empfehlung: eigener Reiter, weil jeder Baustein in Schritt 7 einzeln schaltbar wird.
+18. **Statusstufen je Thema** (Klick schaltet eine Stufe weiter mit „Rückgängig“, Auswahlliste frei, letzte Stufe = grüner Haken, „entfällt“ grau ohne Warnung): Versammlung: offen → geplant → eingeladen → durchgeführt → Protokoll versendet ✓. Heizkosten (Messdienst): offen → Meldung in Prüfung → Meldung erfolgt → Abrechnung eingegangen → geprüft ✓. Jahresabrechnung WEG: offen → in Arbeit → zur Beschlussfassung → beschlossen → versendet ✓. Betriebs-/Nebenkosten (Miete, SEV, GM, Gewerbe): offen → in Arbeit → versendet → zugegangen ✓. Wirtschaftsplan: offen → Entwurf → beschlossen ✓. Passen die Stufen? Umbenennen geht später in den Einstellungen.
+19. **Vorgaben für interne Ziele und Puffer** (alle änderbar unter „Gesetzliche Fristen (anpassbar)“ und je Objekt): Versammlung spätestens 30.06.; Einladung 3 Wochen plus 4 Tage Postpuffer; Jahresabrechnung WEG Ziel 30.06.; Wirtschaftsplan Ziel 31.10.; Betriebs-/Nebenkosten Ziel 6 Monate nach Abrechnungsende (gesetzlich 12 Monate; Gewerbe nach Vertrag, Vorgabe 12 Monate); Heizkosten-Meldung an den Messdienst Ziel 2 Monate nach Abrechnungsende. Passen die Vorgaben?
+
+Versammlungsprotokoll (Schritt 2)
+
+20. **Unterschriften.** Anwesenheit und Einwilligungen auf dem Tablet (Pad aus dem Übergabeprotokoll gelöst); die Niederschrift selbst wird gedruckt und von Hand unterschrieben (§ 24 Abs. 6 WEG, Schriftform), der Scan kommt in die Objektablage; Tablet-Unterschrift für die Niederschrift nur als Zusatz. Empfehlung: so.
+21. **Spracherkennung für den Test hier.** Gebaut wird gegen die Schnittstelle, getestet mit einer Attrappe wie bei der KI (`tests/fake-ollama.js`). Ein echter Lauf auf diesem Rechner bräuchte whisper.cpp (Programm wenige MB, github.com/ggml-org/whisper.cpp) und ein Modell von huggingface.co/ggerganov/whisper.cpp (base ca. 148 MB; für den Kunden-Server eher medium ca. 1,5 GB oder large-v3-turbo ca. 1,6 GB). Empfehlung: Attrappe reicht, jetzt kein Download; der Kunden-Server lädt das Modell bei der Einrichtung nach Bestätigung.
+
+Inserieren (Schritt 3)
+
+22. **Recht und Kostenbestätigung.** Neues Recht „Inserate veröffentlichen“, zu Beginn nur Admin, je Mitarbeiter freischaltbar; vor jeder Übertragung ein Fenster mit Portal, Anzeige und dem Hinweis, dass Kosten entstehen können, das bestätigt werden muss. Empfehlung: so.
+23. **Portale zum Start.** ImmoScout24 (offizielle Schnittstelle), Immowelt (OpenImmo per FTP), Kleinanzeigen (beim Bau prüfe ich das aktuelle Angebot für Gewerbekunden; ohne Schnittstelle bleibt die Browser-Erweiterung), eigene Webseite /mieten. Weitere Portale über die Erweiterung. Empfehlung: diese vier. Sollen weitere von Anfang an dazu (z. B. wg-gesucht, ohne-makler)?
+
+Objektablage (Schritt 4)
+
+24. **Ordnervorlage** (nummeriert, je Verwaltungsart, im Programm änderbar). Vorschlag WEG: 01 Verwaltung und Verträge, 02 Eigentümer und Einheiten, 03 Versammlungen und Beschlüsse, 04 Abrechnungen und Wirtschaftspläne, 05 Buchhaltung und Belege, 06 Technik, Wartung und Prüfungen, 07 Versicherungen und Schäden, 08 Schriftverkehr, 09 Fotos und Pläne, 10 Sonstiges. Miete, SEV, GM, Gewerbe: 02 Mieter und Mietverträge, 04 Betriebskostenabrechnungen, sonst gleich. Ordnername je Objekt „Nummer Name, PLZ Ort“ (der Objektname in den Daten bleibt unverändert). Dateiname-Vorgabe „JJJJ-MM-TT Art Absender Betreff“. Passt das, oder gibt es ein eigenes Schema aus der Verwaltung?
+25. **Aufbewahrung und Löschung.** Vorgaben je Ordner: Belege und Rechnungen 8 Jahre, Abrechnungen, Verträge und Jahresabschlüsse 10 Jahre nach Ende, Schriftverkehr 6 Jahre, Beschlüsse und Protokolle dauerhaft. Nach Ablauf erscheint eine Löschliste, die der Admin bestätigt; nichts wird von selbst gelöscht. Empfehlung: so.
+26. **Leserechte je Datei.** Standard: alle Mitarbeiter mit Zugriff auf das Objekt; Markierung „vertraulich“ = nur Admin, Ersteller und benannte Personen; Personalunterlagen nur Admin und Vorgesetzte. Empfehlung: so.
+27. **OCR für den Test hier.** Tesseract-Installer für Windows von github.com/UB-Mannheim/tesseract (Version 5.5, grob 50 MB; die genaue Zahl nenne ich unmittelbar vor dem Laden) und die deutsche Sprachdatei aus tessdata_best (ca. 8,6 MB; die schnelle Variante hat 1,5 MB). Empfehlung: ja laden, weil OCR ohne echten Lauf nicht prüfbar ist.
+
+Zeiterfassung (Schritt 5)
+
+28. **Pausen und Grenzen.** Pausen nach ArbZG werden abgezogen, wenn weniger erfasst wurde (30 Min. ab 6 h, 45 Min. ab 9 h), mit Hinweis an die Person; Warnung über 10 h und bei weniger als 11 h Ruhezeit; Tagessumme über alle Einträge. Empfehlung: so.
+29. **Korrekturen.** Eigene Zeiten am selben Tag frei änderbar, danach nur per Antrag, den Vorgesetzte genehmigen (alles im Änderungsprotokoll); Monatsabschluss durch Admin sperrt den Monat. Empfehlung: so.
+30. **Urlaub.** Vorgabe 30 Tage bei 5-Tage-Woche (anteilig bei weniger Arbeitstagen), halbe Tage möglich, Resturlaub bis 31.03. des Folgejahres, Übertrag und Vortrag nur Admin, Genehmigung durch Vorgesetzte mit Serverprüfung. Empfehlung: so.
+31. **Lohnexport.** Gibt es eine Beispieldatei (DATEV LODAS oder Lohn und Gehalt) vom Steuerberater? Ohne Datei baue ich nach dem veröffentlichten Importformat (Personalnummer, Lohnart, Wert je Monat) und markiere den Export als „mit dem Steuerberater abzustimmen“.
+
+Zusammenspiel und Tutorial (Schritt 6)
+
+32. **Tutorial-Form.** In der App eine Hilfeseite je Baustein mit Klickpfaden und den fünf durchgespielten Verbindungen, dazu eine druckbare Fassung (Markdown und PDF); kein Video. Empfehlung: so.
 
 ## 9. Vor der Auslieferung
 
