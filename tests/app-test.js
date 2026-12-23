@@ -1259,6 +1259,25 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ok(tz34 === '120,120', 'Zeit je Objekt/Aufgabe freiwillig: eine Arbeitszeit mit Aufgabe zählt in die Ticket-Minuten und in die Kennzahl „davon auf Tickets“ (Liste tzeit bleibt, nichts doppelt)', tz34);
     ev("D.me='Admin';D.ma=L('ma').filter(m=>!/^maZ/.test(m.id));D.zeit=L('zeit').filter(z=>!/^zZ/.test(z.id)&&z.quelle!='Stempeluhr');D.urlaub=L('urlaub').filter(u=>!/^uZ/.test(u.id));D.krank=[];D.stempel=[];D.ztabw=[];D.tickets=L('tickets').filter(t=>t.id!='tkZ1');D.notif=(D.notif||[]).filter(n=>!/Zeit\\b|Kernarbeitszeit|gesetzlichen Vorgaben|Urlaubsantrag|krank gemeldet|nicht beendet|genehmigt von/.test(n.text));D.ztMeld={};delete cfg().zeit;delete cfg().lohn;delete cfg().bonusGeprueft;if(D.firma)D.firma.land=''");
   }
+  /* 35. Tutorial-Modus (Schritt 6, 23.12.2026): Übungsdaten an/aus ohne Spuren, Markierung 🎓, fünf Verbindungstouren in ihren Reitern, Tour je Reiter, Tutorial-Leiste, Anleitung in der Software = ANLEITUNG.md */
+  {
+    const t35 = ev("[typeof tutAn,typeof tutAus,typeof tutTouren,typeof tutMd,tutOn(),HIW.filter(w=>w.tut).length,HIW.filter(w=>w.tut).map(w=>w.tut).sort().join('+')].join('|')");
+    ok(t35 === 'function|function|function|function|false|5|Büro+Firma+Objekte+Objekte+Vermietung', 'Modul geladen, Tutorial-Modus aus, fünf Verbindungstouren in den Reitern Objekte (2), Büro, Vermietung, Firma', t35);
+    const vor35 = ev("JSON.stringify(Object.fromEntries(Object.keys(D).filter(k=>Array.isArray(D[k])&&k!='chlog'&&k!='trash').map(k=>[k,D[k].map(x=>x&&x.id).filter(Boolean)])))");
+    const an35 = ev("D.me='Admin';tutAn();const w=hiWege();[tutOn(),L('objekte').filter(o=>o.tut).length,L('objekte').filter(o=>o.tut).every(o=>o.name.startsWith('🎓')),L('ma').filter(m=>m.tut).length,L('urlaub').some(u=>u.tut&&u.st=='genehmigt'),L('ableingang').some(e=>e.tut),L('etv').some(e=>e.tut),HIW.filter(x=>x.tut).every(x=>w.some(y=>y.id==x.id)),/Tutorial-Modus/.test(tutBar()),telAbw(TUT_MA[0])!='',(ztMa(TUT_MA[1])||{}).vertr==TUT_MA[0],telVertr(TUT_MA[1])===''].join('|')");
+    ok(an35 === 'true|2|true|2|true|true|true|true|true|true|true|true', 'Einschalten: zwei Übungsobjekte (🎓), zwei Kollegen, genehmigter Urlaub (abwesend, deshalb keine Vertretung durch sie), Eingangsdokument, Versammlung; alle fünf Touren sind erreichbar; Leiste da', an35);
+    const to35 = ev("S.set=false;S.t='Objekte';const a=tutTouren().map(w=>w.id);S.t='Vermarktung';const v=tutTouren().map(w=>w.id);S.t='Zeiterfassung';const z=tutTouren().map(w=>w.id);S.t='Büro';const b=tutTouren().map(w=>w.id);S.t='Fristen';const f=tutTouren();[a.includes('tut_objekt'),a.includes('tut_versammlung'),a.includes('tut:Objekte'),v.includes('tut_kuendigung'),z.includes('tut_abwesend'),b.includes('tut_heizkosten'),f.length>=1&&f[0].st.length>=3,tutBereich()].join('|')");
+    ok(to35 === 'true|true|true|true|true|true|true|Fristen', 'Tour je Reiter: Objekte bietet Verbindung 1 und 3 plus Rundgang, Vermietung Verbindung 4, Firma Verbindung 5, Büro Verbindung 2; Fristen bekommt den Rundgang durch seine Unterpunkte', to35);
+    const vw35 = ev("S.t='Objekte';const o=view();const f=fzView();const d=XV.DokumenteV();const u=XV.Zeiterfassung('Urlaub');const s=settings();[/🎓/.test(o),/🎓/.test(f),/Heizkostenabrechnung/.test(d)&&/🎓/.test(d),/Tina Test/.test(u),/Tutorial-Modus/.test(s)].join()");
+    ok(vw35 === 'true,true,true,true,true', 'Übungsdaten erscheinen markiert in Objekten, Fristenübersicht, Objektablage-Eingang und Urlaub; Einstellungen haben die Karte Tutorial-Modus', vw35);
+    const md35 = ev("const h=tutMd(TUT_ANLEITUNG);S.tutDoc=1;const v=view();S.tutDoc=0;[/<h2>/.test(h),/<h3>/.test(h),/<li>/.test(h),/<table>/.test(h),/<b>Ampel<\\/b>/.test(h),/Drucken/.test(v)&&/ANLEITUNG\\.md/.test(v),h.includes('<script')].join()");
+    ok(md35 === 'true,true,true,true,true,true,false', 'Anleitung: Überschriften, Listen, Tabelle und Fettdruck gerendert, Ansicht mit Druckknopf, kein Skript', md35);
+    const datei35 = fs.readFileSync(path.join(__dirname, '..', 'ANLEITUNG.md'), 'utf8').replace(/\r\n/g, '\n').trim(), app35 = String(ev('TUT_ANLEITUNG')).replace(/\r\n/g, '\n').trim();
+    ok(datei35 === app35 && datei35.length > 3000, 'ANLEITUNG.md und die Anleitung in der Software sind derselbe Text', [datei35.length, app35.length]);
+    const aus35 = ev("tutAus();const vor=" + vor35 + ";const fehlt=[];Object.keys(vor).forEach(k=>vor[k].forEach(id=>{if(!L(k).some(x=>x&&x.id==id))fehlt.push(k+':'+id)}));[tutOn(),Object.keys(D).filter(k=>Array.isArray(D[k])&&k!='chlog').some(k=>D[k].some(x=>tutRef(x)||(x&&x.rec&&tutRef(x.rec)))),fehlt.length,L('chlog').some(e=>e.a=='gelöscht'&&/🎓/.test(e.n||''))].join('|')");
+    ok(aus35 === 'false|false|0|true', 'Ausschalten: keine Übungsdaten mehr (auch nicht im Papierkorb), alle echten Einträge noch da, das Änderungsprotokoll behält die Historie', aus35);
+    ev("S.t='Tickets';S.tutDoc=0");
+  }
   ok(errors.length === 0, 'Keine Fehler in der Konsole', errors.slice(0, 5));
   timers.forEach(h => clearTimeout(h));
   done();

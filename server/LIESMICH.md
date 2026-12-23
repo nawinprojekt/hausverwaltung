@@ -553,6 +553,12 @@ Schritt 5 der Bausteine vom 22.12.2026 (umgesetzt 23.12.2026). Alles baut auf de
 
 Test: `node tests/zeit-test.js` (21 Prüfungen: gefilterte Sicht beim Laden, Einzelabruf und im Live-Strom, Verschmelzen beim Schreiben mit allen Ablehnungen, Gehalt, Microsoft 365 mit nachgebautem Graph-Dienst, Nachtlauf) und Abschnitt 34 in `tests/app-test.js`.
 
+## 32. Tutorial-Modus und Anleitung
+
+Einstellungen › Tutorial-Modus (Admin) blendet Übungsdaten ein, alle mit 🎓 markiert und getrennt von den echten Daten: zwei Objekte mit Einheiten, Eigentümern und Mietern, zwei Mitarbeiter mit Urlaub und Arbeitszeiten, Aufgaben, eine geplante Versammlung und eine Heizkostenabrechnung im Eingang der Objektablage. Oben im Inhalt startet die Tour für den Reiter, in dem man gerade ist (Technik des Assistenten „Wie mache ich …?“); die fünf Verbindungen des Auftrags vom 22.12.2026 sind Touren in ihren Reitern. Beim Ausschalten entfernt die App alle Übungsdaten samt Folgeeinträgen. Im Serverbetrieb gilt der Schalter für die ganze Verwaltung (Einstellung `cfg.tutorial`), die Übungsdaten werden wie normale Daten gespeichert und beim Ausschalten wieder gelöscht.
+
+Die Anleitung zu den fünf Bausteinen steht in der Software (Einstellungen › Tutorial-Modus › „Anleitung lesen“, druckbar, im Druckdialog „Als PDF speichern“) und als Datei `ANLEITUNG.md` im Programmordner; beide sind derselbe Text (`tests/app-test.js` Abschnitt 35 prüft das). Kein Video, kein Pflichtdurchlauf.
+
 ## 19. KI-Stufen: Modelle auf diesem Server
 
 Unter `…/ki` (Admin, verlinkt auf „Benutzer und Server“) wird die KI eingerichtet. Sie läuft auf diesem Server: Die Daten verlassen das Büro nicht. Gebraucht wird eine Modell-Laufzeit, empfohlen **Ollama** (Windows-Installer von ollama.com, läuft als Dienst auf `http://127.0.0.1:11434`). Alternativ geht jede OpenAI-kompatible Laufzeit (llama.cpp-Server, LM Studio).

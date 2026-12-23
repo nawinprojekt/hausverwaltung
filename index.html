@@ -10728,6 +10728,181 @@ SCH.Zeiterfassung=(SCH.Zeiterfassung||'')+'\n\nSchritt 5: Stempeluhr (Start, Pau
 {const _pkt6=pkTMin,_tks6=tkZeitSum;pkTMin=function(name,von,bis){return _pkt6(name,von,bis)+L('zeit').filter(z=>z.ma==name&&z.tid&&z.datum>=von&&z.datum<=bis).reduce((a,z)=>a+Math.round(durZt(z)*60),0)};tkZeitSum=function(id){return _tks6(id)+L('zeit').filter(z=>z.tid==id).reduce((a,z)=>a+Math.round(durZt(z)*60),0)}}
 /* ===================== ENDE ZEITERFASSUNG ===================== */
 
+/* ===================== TUTORIAL-MODUS (Schritt 6, 23.12.2026, Entscheidung 32) ===================== */
+/* Kein Pflichtdurchlauf. Einstellungen › Tutorial-Modus blendet Übungsdaten ein (alle mit 🎓 markiert, getrennt von den echten Daten, beim Ausschalten restlos wieder weg)
+   und bietet im Reiter, in dem man gerade ist, eine Tour Schritt für Schritt an (Assistent-Technik HIW/hiStart). Die fünf Verbindungen aus dem Auftrag sind Touren in ihren Reitern.
+   Die Anleitung zum Nachlesen steht als Text in der Software (druckbar, „Als PDF speichern“ im Druckdialog) und als Datei ANLEITUNG.md im Programmordner – beide sind gleich (Test prüft das). */
+const TUT_M='🎓 ';
+const tutOn=()=>!!cfg().tutorial;
+const TUT_OBJ=[TUT_M+'Übungs-WEG Musterweg 1, 12345 Musterstadt',TUT_M+'Übungshaus Beispielgasse 2, 12345 Musterstadt'];
+const TUT_MA=[TUT_M+'Übungs-Kollegin Tina Test',TUT_M+'Übungs-Kollege Tom Test'];
+function tutDaten(){const t=td(),W=TUT_OBJ[0],H=TUT_OBJ[1],Y=+yr(t),p=n=>{const d=new Date(t+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)},chef=me()||D.admin||'',land=firmaLand();
+ return{
+  objekte:[{id:'tut_o1',nr:'T01',name:W,art:'WEG',eig:W,jahr:Y,verwalter:fi().name||'',verwalterVon:(Y-2)+'-01-01',land},{id:'tut_o2',nr:'T02',name:H,art:'MV',eig:TUT_M+'Übungs-Eigentümer Egon Test',jahr:Y,land}],
+  einheiten:[{id:'tut_e1',obj:W,einh:'E1',flaeche:80,mea:500,pers:2},{id:'tut_e2',obj:W,einh:'E2',flaeche:60,mea:500,pers:1},{id:'tut_e3',obj:H,einh:'W1',flaeche:65,mea:500,pers:2},{id:'tut_e4',obj:H,einh:'W2',flaeche:45,mea:500,pers:1}],
+  zugaenge:[{id:'tut_z1',name:TUT_M+'Übungs-Eigentümerin Erna Test',rolle:'Eigentümer',obj:W,einh:'E1',mail:'erna@beispiel.invalid'},{id:'tut_z2',name:TUT_M+'Übungs-Eigentümer Emil Test',rolle:'Eigentümer',obj:W,einh:'E2'},{id:'tut_z3',name:TUT_M+'Übungsmieter Theo Test',rolle:'Mieter',obj:H,einh:'W1',mail:'theo@beispiel.invalid'}],
+  mv:[{id:'tut_m1',obj:H,einh:'W1',mieter:TUT_M+'Übungsmieter Theo Test',beginn:(Y-2)+'-04-01',miete:650,nk:150,kaution:1950,ende:p(75)},{id:'tut_m2',obj:H,einh:'W2',mieter:TUT_M+'Übungsmieterin Mia Test',beginn:(Y-1)+'-09-01',miete:480,nk:110,kaution:1440}],
+  ma:[{id:'tut_ma1',name:TUT_MA[0],pos:'Objektbetreuung',vorg:chef,sollw:40,land,mail:'tina@beispiel.invalid',urlAnspruch:30,pnr:'901'},{id:'tut_ma2',name:TUT_MA[1],pos:'Buchhaltung',vorg:chef,sollw:30,land,mail:'tom@beispiel.invalid',urlAnspruch:28,pnr:'902',vertr:TUT_MA[0]}],
+  urlaub:[{id:'tut_u1',ma:TUT_MA[0],von:t,bis:p(3),st:'genehmigt',art:'Urlaub',entsch:chef,notiz:'Übungsurlaub – zeigt die Vertretung'},{id:'tut_u2',ma:TUT_MA[1],von:p(20),bis:p(24),st:'beantragt',art:'Urlaub'}],
+  zeit:[{id:'tut_zt1',ma:TUT_MA[1],datum:p(-1),von:'08:00',bis:'16:30',pause:30,text:'Übung'},{id:'tut_zt2',ma:TUT_MA[0],datum:p(-2),von:'08:00',bis:'17:00',pause:45,text:'Übung'}],
+  tickets:[{id:'tut_t1',titel:TUT_M+'Zählerstände ablesen Übungs-WEG',typ:'Vorgang',obj:W,st:'Offen',zu:TUT_MA[0],frist:p(5)},{id:'tut_t2',titel:TUT_M+'Heizkostenabrechnung Übungshaus prüfen',typ:'Vorgang',obj:H,st:'Offen',zu:TUT_MA[1],frist:p(12)}],
+  etv:[{id:'tut_v1',obj:W,datum:p(40),typ:'ordentlich',ort:'Übungsraum der Verwaltung',form:'Präsenz',st:'geplant'}],
+  ableingang:[{id:'tut_ab1',am:dkNow(),von:'Tutorial',st:'offen',name:TUT_M+'Heizkostenabrechnung '+(Y-1)+' Musterweg 1.pdf',typ:'application/pdf',sz:0,url:'',mdb:'',loc:'',mid:'',quelle:'Tutorial',meta:null,text:'Heizkostenabrechnung Abrechnungszeitraum 01.01.'+(Y-1)+' - 31.12.'+(Y-1)+' Liegenschaft Musterweg 1, 12345 Musterstadt. Messdienst Beispiel GmbH, Beispielstraße 9. Gesamtkosten Heizung 8.420,00 EUR. Verteilung 70 % Verbrauch, 30 % Fläche.',obj0:W,personal:'',sha:'',ocr:0,lesbar:true}]
+ }}
+function tutAn(){if(tutOn())return;const DT=tutDaten();Object.keys(DT).forEach(k=>{const l=L(k);DT[k].forEach(r=>{if(!l.some(x=>x.id==r.id)){r.tut=1;l.push(r)}})});cfgSet('tutorial',true);sv();if(typeof R=='function')R();plToast('Tutorial-Modus an: Übungsdaten sind mit 🎓 markiert. Oben im Inhalt startest du die Tour für den aktuellen Reiter.')}
+const tutRef=x=>!!x&&typeof x=='object'&&(x.tut==1||Object.values(x).some(v=>typeof v=='string'&&(v.includes(TUT_M)||/^tut_/.test(v))));
+/* Ausschalten: Übungsdaten und alles, was mit ihnen entstand, verschwinden – auch aus dem Papierkorb; das Änderungsprotokoll behält die Historie (an- und abgeschaltet, wer, wann) */
+function tutAus(){Object.keys(D).forEach(k=>{if(Array.isArray(D[k])&&k!='chlog'&&k!='trash')D[k]=D[k].filter(x=>!tutRef(x))});if(D.frst)Object.keys(D.frst).forEach(k=>{if(k.includes(TUT_M))delete D.frst[k]});if(D.ztMeld)Object.keys(D.ztMeld).forEach(k=>{if(k.includes(TUT_M))delete D.ztMeld[k]});S.tutDoc=0;cfgSet('tutorial',false);sv();D.trash=L('trash').filter(x=>!tutRef(x)&&!(x&&x.rec&&tutRef(x.rec)));sv();if(typeof R=='function')R();plToast('Tutorial-Modus aus: alle Übungsdaten sind entfernt.')}
+/* ---------- Touren: die fünf Verbindungen aus dem Auftrag, je im Reiter, in dem sie beginnen (tut = Bereich) ---------- */
+HIW.push(
+{id:'tut_objekt',tut:'Objekte',t:'Verbindung 1: Neues Objekt – Ordner, Fristen und Zuständige entstehen mit',k:'tutorial neues objekt anlegen ordner fristen zuständig objektnummer',st:[
+ {a:'Objekte',s:'Hier legst du ein Haus an: Name mit PLZ und Ort, Verwaltungsart (WEG, Mietverwaltung, Gewerbe …), Eigentümer, Betreuer. Die Objektnummer wird vorgeschlagen. Das Übungsobjekt 🎓 steht schon in der Liste.'},
+ {a:'Büro',l:'Dokumentenablage',s:'Mit dem Objekt entsteht sein Ordner in der Objektablage („Nummer Name, PLZ Ort“) mit allen Unterordnern aus der Einrichtung. Jede Unterlage kommt in den Eingang, die Regeln ordnen sie zu, du bestätigst.'},
+ {a:'Fristen',l:'Übersicht',s:'Im Reiter Fristen steht das neue Objekt sofort mit seinen Themen: Versammlung, Jahresabrechnung, Wirtschaftsplan, Betriebs- und Heizkosten. Die Ampel wird 6 Wochen vorher gelb, 4 Wochen vorher rot; die Glocke meldet es dem Objektbetreuer.'}],
+ e:'Neues Objekt = Ordner + Fristen + Zuständige, ohne weiteres Zutun. Zuständig ist der Objektbetreuer, sonst der Verwalter, sonst das Sammelpostfach.'},
+{id:'tut_heizkosten',tut:'Büro',t:'Verbindung 2: Heizkostenabrechnung gescannt – Ablage und Fristenstand in einem',k:'tutorial heizkosten scan eingang ablage texterkennung frist status',st:[
+ {a:'Büro',l:'Dokumentenablage',s:'Scan oder PDF hierher ziehen (oder aus dem Posteingang). Die Regeln erkennen Art (Heizkostenabrechnung), Objekt (Musterweg 1), Abrechnungsjahr und Absender; Scans ohne Textebene liest die Texterkennung auf dem Server. Im Eingang liegt die 🎓 Übungsabrechnung.'},
+ {q:'#m h2',s:'Im Eingang prüfst du den Vorschlag und bestätigst – einzeln oder gesammelt. Die Datei landet im Ordner Abrechnungen des Objekts; nichts wird überschrieben, alles steht im Ablagejournal mit Rückgängig. „Nicht zuordenbar“ geht mit Grund zurück.'},
+ {a:'Fristen',l:'Übersicht',s:'Die erkannte Heizkostenabrechnung schlägt in der Fristenübersicht die Stufe „Abrechnung eingegangen“ vor – ein Klick bestätigt, der Zuständige sieht den Vorschlag auch über die Glocke.'}],
+ e:'Ein Scan: abgelegt, benannt, dem Objekt und dem Jahr zugeordnet, Fristenstand vorgeschlagen.'},
+{id:'tut_versammlung',tut:'Objekte',t:'Verbindung 3: Versammlung beendet – Unterschrift, Ablage, Versand, Frist erledigt',k:'tutorial versammlung protokoll schließen unterschrift versand tonaufnahme',st:[
+ {a:'Objekte',l:'Planung',p:'Eigentümerversammlungen',s:'Die Versammlung der 🎓 Übungs-WEG ist geplant. Den Soll-Termin leitet das Programm aus dem Vorjahr ab; Einladung 3 Wochen plus 4 Tage Post vorher – die Ampel im Reiter Fristen zeigt, was noch fehlt (Abrechnung, Wirtschaftsplan, TOPs, Einladung).'},
+ {a:'Objekte',l:'Protokoll',p:'Eigentümerversammlungen',s:'Während der Versammlung: Anwesenheit und Einwilligungen auf dem Tablet, Tonaufnahme nur mit Zustimmung aller, Live-Mitschrift, Beschlüsse je TOP. „Versammlung schließen“ fragt nach dem Unterschriftstermin in den Verwaltungsräumen (§ 24 Abs. 6 WEG: Leitung, ein Eigentümer, Beiratsvorsitz) und lädt die Unterzeichner ein.'},
+ {a:'Büro',l:'Dokumentenablage',s:'Das unterschriebene Protokoll wird gescannt und landet im Ordner Protokolle der WEG – dauerhaft aufbewahrt, nie auf der Löschliste.'},
+ {a:'Fristen',l:'Übersicht',s:'Mit dem Versand an alle Eigentümer (Verteilerprüfung mit einem Klick) springt die Versammlung auf „Protokoll versendet“ ✓. Tonaufnahme und Mitschrift löscht der Nachtlauf nach zwei Monaten – außer bei laufender Beschlussanfechtung.'}],
+ e:'Versammlung schließen = Unterschriftstermin, Ablage des Protokolls, Versand an alle, Frist erledigt.'},
+{id:'tut_kuendigung',tut:'Vermietung',t:'Verbindung 4: Kündigung erfasst – Kette, Inserat, Veröffentlichung, Deaktivierung',k:'tutorial kündigung kette inserat veröffentlichen portale deaktivieren',st:[
+ {a:'Vermietung',l:'Kündigungen',s:'Beim 🎓 Übungsmieter Theo Test ist das Mietende eingetragen. Die Kette „Kündigung“ startet von selbst: Bestätigung, Eigentümer-Info, Übergabe, Kautionsabrechnung – jeder Schritt mit Frist und Zuständigem.'},
+ {a:'Vermietung',l:'Inserate',s:'Ein Kettenschritt legt das Inserat an: Exposé aus den Objektdaten, Energieausweis geprüft, Bilder. Wer das Recht „Inserate veröffentlichen“ nicht hat, legt es zur Veröffentlichung vor – die Glocke informiert die Berechtigten, die die Kostenbestätigung geben. Dann geht es auf alle angebundenen Portale und die eigene Website zugleich.'},
+ {a:'Vermietung',l:'Anfragen',s:'Anfragen aus Portalen und Website laufen hier zusammen (gestaffelt, Postfach). Nach dem unterschriebenen Mietvertrag wird das Inserat überall deaktiviert; bei Kleinanzeigen fragt das Programm vorher, weil dort gelöscht wird.'}],
+ e:'Kündigung erfassen = Kette läuft, Inserat entsteht, Veröffentlichung mit Freigabe, Deaktivierung nach Vertrag.'},
+{id:'tut_abwesend',tut:'Firma',t:'Verbindung 5: Mitarbeiter abwesend – Meldung, Vertretung, Fristen gehen über',k:'tutorial krank urlaub abwesend vertretung glocke outlook',st:[
+ {a:'Firma',l:'Krankmeldungen',s:'Wer krank ist, meldet sich hier: Dauer, Attest, Hinweis. Vorgesetzte bekommen Glocke und Mail; andere sehen nur „abwesend von–bis“. Krankheitstage mindern das Soll – keine Minusstunden.'},
+ {a:'Firma',l:'Urlaub',s:'Urlaub beantragt die Person selbst; Vorgesetzte oder Admin genehmigen (nie die Person selbst – der Server prüft das). Das Konto zeigt Anspruch, genommen, Rest. „Outlook“ trägt die Abwesenheit in Kalender und Abwesenheitsnotiz ein. 🎓 Tina Test ist gerade im Urlaub.'},
+ {a:'Tickets',l:'Heute',s:'Aufgaben und Fristen der abwesenden Person gehen automatisch an die Vertretung, sonst an Vorgesetzte. Unter Tickets › Meine sieht die Vertretung die offenen Aufgaben der abwesenden Person; die Glocke oben rechts meldet die Fristen.'},
+ {a:'Fristen',l:'Übersicht',s:'In der Fristenübersicht steht bei jedem Thema, wer gerade zuständig ist – bei Abwesenheit die Vertretung, mit Hinweis.'}],
+ e:'Abwesend = gemeldet, Vertretung informiert, Fristen und Aufgaben gehen über, Outlook weiß Bescheid.'});
+/* ---------- Tour für den aktuellen Reiter: kuratierte Verbindungen plus Rundgang durch alle Unterpunkte des Bereichs ---------- */
+function tutBereich(){if(S.set)return 'Einstellungen';const o=navOf(S.t);return o?o.n:S.t}
+function tutTouren(){const b=tutBereich(),w=hiWege(),kur=HIW.filter(x=>x.tut==b&&w.some(y=>y.id==x.id)),auto=w.filter(x=>/^n:/.test(x.id)&&x.st[0]&&x.st[0].a==b);
+ const out=kur.slice();if(auto.length)out.push({id:'tut:'+b,t:'Rundgang durch '+b+': alle Unterpunkte der Reihe nach',k:'',st:auto.map(x=>Object.assign({},x.st[0])),e:'Das war '+b+'. Die Touren zu den Abläufen findest du oben in der Tutorial-Leiste und unter ? › Alle Anleitungen.'});return out}
+function tutStartWeg(w){if(!w)return;try{$('mo').innerHTML=''}catch(e){}HIA.w=w;HIA.i=0;HIA.clk=0;HIA.seit=Date.now();HIA.scr=-1;HIA.st0=-1;clearInterval(HIA.tm);HIA.tm=setInterval(hiTick,250);hiTick()}
+function tutStart(id){const w=tutTouren().find(x=>x.id==id);if(w)tutStartWeg(w)}
+function tutTour(){const l=tutTouren(),b=tutBereich();if(!l.length)return mo('Tutorial',`<p>Für ${esc(b)} gibt es keine Tour. Wechsle in einen Bereich links – die Tour führt dich dann durch dessen Unterpunkte.</p>`);if(l.length==1)return tutStartWeg(l[0]);
+ mo('Tutorial: '+esc(b),'<p class="mu">Die Tour läuft im Reiter, in dem du gerade bist. Du klickst selbst; „Weiter“ geht einen Schritt vor, Esc beendet.</p>'+l.map(w=>'<div class="cl" style="padding:7px 8px;border-bottom:1px solid var(--bd,#eee);cursor:pointer" onclick="tutStart('+jq(w.id)+')"><b>'+esc(w.t)+'</b><div class="mu">'+w.st.length+' Schritte</div></div>').join(''))}
+function tutBar(){const b=tutBereich(),n=tutTouren().length;return '<div class="card" style="border-left:4px solid #f59e0b;display:flex;flex-wrap:wrap;gap:8px;align-items:center"><b>🎓 Tutorial-Modus</b><span class="mu">Übungsdaten sind sichtbar und mit 🎓 markiert; echte Daten bleiben unberührt.</span>'+oaB('Tour für „'+b+'“ starten'+(n?' ('+n+')':''),'tutTour()',1)+' '+oaB('Anleitung lesen','tutAnleitung()')+(adminOK()?' '+oaB('Tutorial ausschalten',"ask('Tutorial-Modus ausschalten','<p>Alle Übungsdaten (🎓) werden entfernt. Echte Daten bleiben.</p>',tutAus,'Ausschalten')"):'')+'</div>'}
+{const _R7=R;R=function(){_R7.apply(this,arguments);if(tutOn()&&!S.tutDoc){const m=$('m');if(m&&typeof m.insertAdjacentHTML=='function')m.insertAdjacentHTML('afterbegin',tutBar())}}}
+/* ---------- Anleitung zum Nachlesen: Markdown in der Software, druckbar (Druckdialog: „Als PDF speichern“); Datei ANLEITUNG.md ist derselbe Text ---------- */
+function tutMd(md){const out=[];let ul=0,tb=0,p=[];const inl=s=>esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/`([^`]+)`/g,'<code>$1</code>'),flushP=()=>{if(p.length){out.push('<p>'+inl(p.join(' '))+'</p>');p=[]}},flushL=()=>{if(ul){out.push('</ul>');ul=0}},flushT=()=>{if(tb){out.push('</table></div>');tb=0}};
+ String(md||'').replace(/\r\n/g,'\n').split('\n').forEach(z=>{const l=z.trimEnd();if(!l.trim()){flushP();flushL();flushT();return}
+  let m;if((m=/^(#{1,4})\s+(.*)$/.exec(l))){flushP();flushL();flushT();const h=Math.min(m[1].length+1,5);out.push('<h'+h+'>'+inl(m[2])+'</h'+h+'>');return}
+  if(/^\s*[-*]\s+/.test(l)){flushP();flushT();if(!ul){out.push('<ul>');ul=1}out.push('<li>'+inl(l.replace(/^\s*[-*]\s+/,''))+'</li>');return}
+  if(/^\|/.test(l)){flushP();flushL();if(/^\|\s*-{2,}/.test(l))return;const cells=l.replace(/^\||\|$/g,'').split('|').map(c=>c.trim());if(!tb){out.push('<div class="tw"><table>');tb=1;out.push('<tr>'+cells.map(c=>'<th>'+inl(c)+'</th>').join('')+'</tr>')}else out.push('<tr>'+cells.map(c=>'<td>'+inl(c)+'</td>').join('')+'</tr>');return}
+  flushL();flushT();p.push(l.trim())});flushP();flushL();flushT();return out.join('\n')}
+function tutAnleitung(){S.tutDoc=1;S.set=false;S.o=null;R();try{window.scrollTo(0,0)}catch(e){}}
+function tutDocHtml(){return '<div class="card tut-doc"><p class="tut-np">'+oaB('← Zurück','S.tutDoc=0;R()')+' '+oaB('Drucken / als PDF speichern',"plPrint('Anleitung Hausverwaltung mit Wissen',tutMd(TUT_ANLEITUNG))",1)+' <span class="mu">Dieselbe Anleitung liegt als ANLEITUNG.md im Programmordner.</span></p>'+tutMd(TUT_ANLEITUNG)+'</div>'}
+{const _vw7=view;view=function(){if(S.tutDoc)return tutDocHtml();return _vw7.apply(this,arguments)}}
+document.head.insertAdjacentHTML('beforeend','<style>.tut-doc{max-width:900px;line-height:1.5}.tut-doc h2{margin-top:1.2em}.tut-doc h3{margin-top:1em}</style>');
+function tutEinstCard(){if(!adminOK())return '';return '<div class="card"><h3>Tutorial-Modus</h3><p><label><input type="checkbox" '+(tutOn()?'checked':'')+' onchange="this.checked?tutAn():ask(\'Tutorial-Modus ausschalten\',\'<p>Alle Übungsdaten (🎓) werden entfernt. Echte Daten bleiben.</p>\',tutAus,\'Ausschalten\')"> Tutorial-Modus: Übungsdaten (🎓) einblenden und Touren je Reiter anbieten</label></p><p class="mu">Kein Pflichtdurchlauf. Eingeschaltet erscheinen zwei Übungsobjekte, Mieter, Eigentümer, zwei Kolleginnen und Kollegen, Urlaub, Arbeitszeiten, Aufgaben, eine geplante Versammlung und eine Heizkostenabrechnung im Eingang – alle mit 🎓 markiert und getrennt von den echten Daten. Oben im Inhalt startet die Tour für den Reiter, in dem man gerade ist; die fünf Abläufe (neues Objekt, Heizkosten gescannt, Versammlung beendet, Kündigung erfasst, Mitarbeiter abwesend) sind Touren in ihren Reitern und stehen auch unter ? › Alle Anleitungen. Beim Ausschalten verschwinden alle Übungsdaten wieder.</p><p>'+oaB('Anleitung lesen (druckbar)','tutAnleitung()')+'</p></div>'}
+{const _st7=settings;settings=function(){return _st7.apply(this,arguments)+tutEinstCard()}}
+const TUT_ANLEITUNG=`# Hausverwaltung mit Wissen – Anleitung zu den fünf Bausteinen
+
+Stand 23.12.2026. Diese Anleitung erklärt die Bausteine Fristenübersicht, Versammlungsprotokoll, Inserieren, Objektablage und Zeiterfassung sowie die fünf Verbindungen zwischen ihnen. Sie steht in der Software unter Einstellungen › Tutorial-Modus › „Anleitung lesen“ (druckbar, im Druckdialog „Als PDF speichern“) und als Datei ANLEITUNG.md im Programmordner. Kein Pflichtdurchlauf: Der Tutorial-Modus und die Touren je Reiter sind ein Angebot.
+
+Grundregeln aller Bausteine: Alles baut auf den vorhandenen Daten auf, nichts wird doppelt geführt. Künstliche Intelligenz läuft, wo möglich, auf dem eigenen Server; alles funktioniert auch ohne sie. Die Software schlägt vor, ein Mensch bestätigt. Jede Änderung steht mit Person, Zeit, altem und neuem Wert im Änderungsprotokoll; vor Änderungen am Datenmodell wird gesichert, jeder Schritt ist rückgängig zu machen.
+
+## 1. Fristenübersicht (Reiter „Fristen“)
+
+- **Übersicht**: Matrix Objekte × Themen (Versammlung, Jahresabrechnung WEG, Wirtschaftsplan, Betriebs-/Nebenkosten, Heizkosten) mit Jahr vor/zurück und Objektfilter. Jede Zelle hat Stufen (zum Beispiel Versammlung: offen → geplant → eingeladen → durchgeführt → Protokoll versendet ✓). Ein Klick schaltet eine Stufe weiter, „Rückgängig“ geht zurück; „entfällt“ ist grau ohne Warnung.
+- **Ampel**: 6 Wochen vor dem Termin wird die Zelle gelb, 4 Wochen vorher rot, überschritten rot mit orangem Rahmen. Vorlaufzeiten und Fristen stehen unter „Gesetzliche Fristen (anpassbar)“ und je Objekt.
+- **Versammlung als Drehscheibe**: Der Soll-Termin wird aus dem Vorjahr abgeleitet (gleiches Datum ein Jahr später, nächster gleicher Wochentag); ohne Vorjahr gilt der 31.12. Die Versammlungszelle zeigt, was noch fehlt (Abrechnung, Wirtschaftsplan, Tagesordnung, Einladung 3 Wochen plus 4 Tage Post). Dafür gibt es keine getrennten Meldungen.
+- **Zuständigkeit**: Objektbetreuer, sonst Verwalter, sonst Sammelpostfach. Ist die Person abwesend, geht alles an die Vertretung, sonst an Vorgesetzte – automatisch.
+- **Glocke und Tagesmail**: Die Glocke oben rechts zeigt einen roten Punkt mit Zahl für eigene Fristen und Aufgaben (Vorgabe 14 Tage vorher und überfällig, einstellbar). Fristen bleiben, bis sie erledigt sind. Jede Person bekommt morgens eine Mail mit ihren Fristen, wenn etwas ansteht; nur Vorgesetzte oder Admin schalten sie je Person ab.
+- **Feiertage**: immer nach dem Bundesland des Objekts, Rückfall Bundesland der Verwaltung.
+- **Jahresplaner, Verträge & Versicherungen, Fristen-Automatik**: ziehen aus Büro und Tickets hierher um; die alten Stellen verweisen auf den Reiter.
+
+## 2. Versammlungsprotokoll (Objekte › Eigentümerversammlungen › Protokoll)
+
+- **Vorbereitung**: Planung mit Soll-Termin, Tagesordnung, Einladung; Stufen und Ampel in der Fristenübersicht.
+- **Anwesenheit und Einwilligungen auf dem Tablet**: Unterschrift mit Finger oder Stift für Anwesenheit und für die Einwilligung in Mitschrift und Tonaufnahme (getrennte Häkchen). Ohne Einwilligung aller Anwesenden läuft keine Mitschrift und keine Aufnahme; kommt jemand später, pausiert die Aufnahme bis zur Einwilligung.
+- **Tonaufnahme und Spracherkennung**: Aufnahme auf dem eigenen Server (verschlüsselt), Spracherkennung mit whisper.cpp lokal; Live-Mitschrift je Tagesordnungspunkt. Die KI schreibt den Entwurf der Niederschrift, erfindet nichts, lässt Zahlen und Uhrzeiten unverändert und markiert Unsicheres mit „[prüfen]“; der Mensch gibt frei.
+- **Beschlüsse**: je TOP mit Ja/Nein/Enthaltung, Stimmprinzip je Objekt (Vorgabe Köpfe, § 25 Abs. 2 WEG), Beschluss-Sammlung wird gefüllt.
+- **Versammlung schließen**: Das Programm fragt nach dem Unterschriftstermin in den Verwaltungsräumen (§ 24 Abs. 6 WEG: Versammlungsleitung, ein Eigentümer, Beiratsvorsitz). Bereitwillige Eigentümer werden aus der Anwesenheitsliste markiert und per Mail mit Termin (ICS), Portal oder Brief eingeladen; der Termin landet im Outlook der Leitung (Microsoft 365) oder als ICS-Datei.
+- **Nach der Unterschrift**: Scan → Objektablage (Ordner Protokolle) → Versand an alle Eigentümer mit Verteilerprüfung → Stufe „Protokoll versendet“ ✓.
+- **Löschung**: Tonaufnahme und Mitschrift löscht der Nachtlauf zwei Monate nach der Versammlung automatisch (Einwilligungstexte sagen das); bei einer laufenden Beschlussanfechtung (Rechtsfall zur Versammlung) bleibt alles, bis der Fall geschlossen ist.
+
+## 3. Inserieren (Vermietung › Inserate, Exposé, Portale, Anfragen)
+
+- **Eine Anzeige, alle Kanäle**: Titel, Texte, Lage, Ausstattung, Preis, Bilder, Energieausweis einmal im Exposé pflegen. Ein Klick veröffentlicht auf allen angebundenen Portalen und der eigenen Website (Adresse /mieten) zugleich; Pausieren und Deaktivieren ebenso.
+- **Recht „Inserate veröffentlichen“**: Der Admin vergibt es je Mitarbeiter. Wer es nicht hat, bereitet vor und legt „zur Veröffentlichung vor“; die Berechtigten bekommen eine Glocke, bestätigen die Kosten und veröffentlichen. Der Server prüft das Recht.
+- **Portale**: ImmoScout24 (Schnittstelle, Zugangsdaten des Verwaltungsvertrags nötig), Immowelt (OpenImmo per FTP), Kleinanzeigen (nur mit gewerblichem Paket, OpenImmo per FTP; Deaktivieren löscht dort die Anzeige – das Programm fragt vorher), eigene Website (ohne Vertrag). Weitere Portale später über die Browser-Erweiterung. Die Anbindung an die echten Portale ist mit den Zugangsdaten des Kunden einzurichten und war ohne diese nicht gegen die Live-Portale geprüft.
+- **Energieausweis**: Pflichtangaben werden vor der Veröffentlichung geprüft (einschließlich der Regel ab 1.1.2027); ein ablaufender Ausweis erzeugt ein Ticket.
+- **Anfragen**: Eingehende Anfragen aus Portalen, Website und Postfach laufen gestaffelt unter Anfragen zusammen (Besichtigung, Selbstauskunft, Bewerbung).
+- **Nach dem Vertrag**: Mit dem unterschriebenen Mietvertrag wird das Inserat überall deaktiviert; die Kette „Kündigung“ (Vermietung › Kündigungen) legt das Inserat vorher als Schritt an.
+
+## 4. Objektablage (Büro › Dokumentenablage; beim Objekt unter Unterlagen)
+
+- **Einrichtung einmalig** (Einstellungen › Objektablage): nummerierter Vorschlag je Verwaltungsart mit vorbelegter Zuordnung Dokumentart → Ordner, eigene Struktur oder Ordner aus einer ZIP-Datei. Objektordner heißen „Nummer Name, PLZ Ort“; der Dateiname entsteht aus wählbaren Bausteinen (Vorgabe „JJJJ-MM-TT Art Absender Betreff“).
+- **Eingang**: Datei ziehen, auswählen oder aus dem Posteingang. Regeln erkennen Art, Objekt, Einheit, Datum, Abrechnungsjahr, Absender und Betreff; Scans ohne Textebene liest die Texterkennung (Tesseract, lokal auf dem Server). Einzeln oder gesammelt bestätigen; „Nicht zuordenbar“ geht mit Grund zurück. Nichts wird überschrieben, alles steht im Ablagejournal mit Rückgängig.
+- **Beim Objekt**: Die Unterlagen eines Objekts stehen im Reiter Unterlagen des Objekts, nach Ordnern.
+- **Vertraulichkeit und Leserecht**: Vorgabe: alle lesen alles. Der Admin kann je Mitarbeiter einschränken (Stufe normal / vertraulich / streng vertraulich, Objekte oder Ordner ausnehmen). Personalakten sind streng vertraulich (Person selbst, Vorgesetzte, Admin, Personalrolle). Der Server prüft das Leserecht je Datei.
+- **Aufbewahrung und Löschliste**: Vorgaben je Ordner (Belege 8 Jahre, Abrechnungen/Verträge/Abschlüsse 10 Jahre nach Ende, Schriftverkehr 6 Jahre, Beschlüsse und Protokolle dauerhaft). Einmal im Jahr erstellt der Nachtlauf die Löschliste; nur der Admin gibt frei, abgewählte Einträge kommen im Folgejahr wieder.
+- **Bestehende Ordner**: Alte Ablage-Ordner je Objekt werden erst nach Vorschau und Bestätigung in den neuen Baum überführt, mit Rückgängig.
+
+## 5. Zeiterfassung (Firma › Arbeitszeit, Urlaub, Krankmeldungen, Lohn-Export, Überstunden)
+
+- **Stempeluhr**: Start, Pause, Weiter, Ende am PC oder Handy. Ohne Verbindung läuft die Uhr weiter und gleicht sich beim nächsten Kontakt ab. Eine vergessene Uhr schließt der Nachtlauf; die Person trägt die Zeit dann von Hand ein.
+- **Regelarbeitszeit**: je Wochentag für die Verwaltung (leer = Wochenstunden ÷ 5), Abweichung je Person im Organigramm. Feiertage immer nach dem Bundesland des Arbeitsorts der Person, sonst der Verwaltung; örtliche Feiertage als Schalter.
+- **Arbeitszeitgesetz nur als Hinweis**: zu kurze Pause (ab 6 h 30 Minuten, ab 9 h 45 Minuten), mehr als 10 Stunden, weniger als 11 Stunden Ruhezeit. Nichts wird gesperrt oder geändert; Admin und Vorgesetzte sehen den Hinweis einmal über die Glocke.
+- **Kernarbeitszeit**: Schalter mit Zeiten und Kernpause, Abweichung je Wochentag oder Person. Fehlt jemand in der Kernzeit, trägt die Person einen Grund ein; Admin und Vorgesetzte sehen ihn.
+- **Urlaub**: Konto je Jahr (Anspruch, Übertrag nur Admin, genommen, beantragt, Rest), halbe Tage, Sonderurlaub und unbezahlte Tage ohne Kontoabzug. Die Person beantragt, Vorgesetzte oder Admin genehmigen – nie die Person selbst, der Server prüft das.
+- **Krankmeldung**: Dauer, Attest, „Kind krank“. Vorgesetzte bekommen Glocke und Mail; andere sehen nur „abwesend von–bis“. Krankheitstage mindern das Soll.
+- **Leserecht je Datensatz**: Jede Person sieht nur ihre eigenen Zeiten, Vorgesetzte ihr Team, der Admin alles; der Server filtert und prüft dieselbe Regel.
+- **Monatsabschluss**: Der Admin schließt einen Monat ab; danach ändern Mitarbeiter dort nichts mehr.
+- **Lohnexport**: DATEV LODAS (Bewegungsdaten) und Lohn und Gehalt (ASCII mit Importbeschreibung) mit Berater-, Mandanten- und Lohnartnummern aus den Einstellungen. Beide Formate sind nach den veröffentlichten DATEV-Beschreibungen gebaut und gegen DATEV ungeprüft – vor dem ersten Einsatz mit dem Steuerberater abstimmen.
+- **Microsoft 365**: Genehmigter Urlaub und Krankheit lassen sich als Termin „abwesend“ und Abwesenheitsnotiz in das Postfach der Person eintragen, wenn die IT die Postfächer über eine Sicherheitsgruppe freigegeben hat; sonst Verwaltungskalender und Text zum Einfügen.
+- **Bonus**: Bonusbudget und Bonusschreiben sind abgeschaltet, bis der Admin bestätigt, dass die Bonusregel rechtlich geprüft ist. Die Kennzahl „Umsatz je Stunde“ bleibt sichtbar.
+
+## 6. Die fünf Verbindungen
+
+1. **Neues Objekt** → Ordner in der Objektablage, Zeilen in der Fristenübersicht, Zuständige mit Vertretung – ohne weiteres Zutun.
+2. **Heizkostenabrechnung gescannt** → Eingang erkennt Art, Objekt und Jahr → Ablage im Ordner Abrechnungen → Vorschlag „Abrechnung eingegangen“ in der Fristenübersicht.
+3. **Versammlung beendet** → Unterschriftstermin mit Einladungen → Scan ins Protokollordner → Versand an alle Eigentümer → Stufe „Protokoll versendet“ → Löschung von Ton und Mitschrift nach zwei Monaten.
+4. **Kündigung erfasst** → Kette „Kündigung“ mit Fristen → Inserat entsteht → Vorlegen und Kostenbestätigung → Veröffentlichung überall → Deaktivierung nach dem Vertrag.
+5. **Mitarbeiter abwesend** → Krank- oder Urlaubsmeldung → Glocke und Mail an Vorgesetzte → Aufgaben und Fristen gehen an die Vertretung → Outlook-Kalender und Abwesenheitsnotiz.
+
+Jede Verbindung ist im Tutorial-Modus eine Tour im Reiter, in dem sie beginnt (Objekte, Büro, Objekte, Vermietung, Firma), und steht unter ? › Alle Anleitungen.
+
+## 7. Tutorial-Modus
+
+- Einschalten unter Einstellungen › Tutorial-Modus (Admin). Dann erscheinen Übungsdaten, alle mit 🎓 markiert: zwei Objekte (WEG und Mietobjekt) mit Einheiten, Eigentümern und Mietern, zwei Kolleginnen und Kollegen mit Urlaub und Arbeitszeiten, zwei Aufgaben, eine geplante Versammlung und eine Heizkostenabrechnung im Eingang. Echte Daten bleiben unberührt.
+- Oben im Inhalt steht die Tutorial-Leiste. „Tour starten“ führt Schritt für Schritt durch den Reiter, in dem man gerade ist; man wechselt den Reiter ganz normal und startet dort die nächste Tour. Du klickst selbst, „Weiter“ geht einen Schritt vor, Esc beendet.
+- Ausschalten entfernt alle Übungsdaten wieder, auch Einträge, die mit ihnen entstanden sind (Tickets der Fristen-Automatik, Journal, Glocke).
+- Der Assistent (Taste ? oder Knopf oben) beantwortet jederzeit „Wie mache ich …?“ mit einem Weg durch die Software.
+
+## 8. Vor dem ersten echten Einsatz
+
+Fristen, Arbeitszeit, Tonaufnahme, Mitarbeiterdaten und Bonus müssen vor dem ersten echten Einsatz rechtlich geprüft werden (Datenschutz, Arbeitszeitgesetz, Mitbestimmung, WEG-Recht). Der Lohnexport ist mit dem Steuerberater abzustimmen, die Portalanbindungen sind mit den Zugangsdaten des Kunden einzurichten, Microsoft 365 braucht die Freigabe durch die IT. Fragen beantwortet der Hersteller; Änderungen an den Vorgaben stehen unter Fristen › Gesetzliche Fristen (anpassbar) und Einstellungen.
+
+## 9. Wo finde ich was
+
+| Aufgabe | Weg |
+|---|---|
+| Fristen aller Objekte | Fristen › Übersicht |
+| Vorlaufzeiten und gesetzliche Fristen ändern | Fristen › Gesetzliche Fristen (anpassbar) |
+| Versammlung durchführen und schließen | Objekte › Eigentümerversammlungen › Protokoll |
+| Inserat anlegen, vorlegen, veröffentlichen | Vermietung › Inserate / Exposé / Portale |
+| Scan ablegen | Büro › Dokumentenablage › Eingang |
+| Ablage einrichten, Löschliste freigeben | Einstellungen › Objektablage |
+| Arbeitszeit stempeln | Firma › Arbeitszeit |
+| Urlaub beantragen oder genehmigen | Firma › Urlaub |
+| Krank melden | Firma › Krankmeldungen |
+| Monat abschließen, Lohnexport | Firma › Lohn-Export |
+| Regelarbeitszeit, Kernzeit, Lohnarten, Bonus-Schalter | Einstellungen › Zeiterfassung |
+| Übungsdaten und Touren | Einstellungen › Tutorial-Modus |
+`;
+/* ===================== ENDE TUTORIAL ===================== */
+
 /* ===================== ENDE ASSISTENT ===================== */
 if(!D.seed1){D.seed1=1;L('objekte').push({id:uid(),name:'Musterstraße 1',art:'WEG',eig:'WEG Musterstraße 1'});['Max Mustermann','Max Musterfrau'].forEach(n=>L('zugaenge').push({id:uid(),name:n,rolle:'Eigentümer',obj:'Musterstraße 1'}));sv()}
 R();

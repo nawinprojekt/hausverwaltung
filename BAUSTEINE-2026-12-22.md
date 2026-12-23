@@ -217,7 +217,7 @@ Jeder Schritt endet mit Tests (`tests/*.js`), einem Stand auf dem lokalen Testse
 5f Microsoft 365 Kalender und Abwesenheitsnotiz je Person (Frage 11 entschieden: Zugriff über Sicherheitsgruppe und Application Access Policy, Rückfall auf Verwaltungskalender und Text zum Einfügen); Monatsabschluss; LODAS und Lohn und Gehalt nach Beispieldatei des Steuerberaters.
 5g Zeit je Objekt/Aufgabe freiwillig; Zusammenführung `zeit`/`tzeit`.
 
-**Schritt 6 – Zusammenspiel und Tutorial**
+**Schritt 6 – Zusammenspiel und Tutorial** ✔ umgesetzt 23.12.2026 (Branch tutorial): Tutorial-Modus unter Einstellungen (Entscheidung 32): Übungsdaten mit 🎓 (zwei Objekte, Einheiten, Eigentümer, Mieter, zwei Kollegen, Urlaub, Arbeitszeiten, Aufgaben, Versammlung, Heizkostenabrechnung im Eingang) getrennt von den echten Daten, beim Ausschalten restlos entfernt (auch Folgeeinträge); Tutorial-Leiste mit Tour für den aktuellen Reiter (kuratierte Verbindungen plus Rundgang durch alle Unterpunkte, Assistent-Technik); die fünf Verbindungen als Touren in Objekte (1, 3), Büro (2), Vermietung (4), Firma (5) und unter ? › Alle Anleitungen; Anleitung zum Nachlesen in der Software (druckbar, PDF über den Druckdialog) und als ANLEITUNG.md – derselbe Text, der Test prüft es; Prüfliste um die sechs Bausteine und die Abläufe 12–16 ergänzt. Im Browser sind die fünf Verbindungen noch nicht durchgespielt (kein Testserver); automatisch geprüft in tests/app-test.js Abschnitt 35.
 Die fünf Verbindungen aus dem Auftrag durchspielen (neues Objekt, Heizkosten gescannt, Versammlung beendet, Kündigung erfasst, Mitarbeiter abwesend), Tutorial-Themen für alle Bausteine, Prüfliste ergänzen.
 
 **Schritt 7 – Modulschalter je Kunde, zum Schluss (Entscheidung 23.12.2026: aus Schritt 0a hierher verschoben)**
