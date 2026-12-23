@@ -1421,14 +1421,29 @@ function runApp(opt) {
   return job;
 }
 let NIGHT = null;
+/* Tagesmail je Person (Reiter Fristen): die App stellt die Mails im Kopflos-Betrieb zusammen, der Server versendet sie über den eingerichteten Mailweg.
+   Ohne Mailversand werden die Mails nur gezählt und nicht als gesendet vermerkt, damit sie nachgeholt werden, sobald Mail eingerichtet ist. */
+async function tagesmails(l, mailOn) {
+  if (!Array.isArray(l) || !l.length) return 0;
+  if (!mailOn) { log('Tagesmail: ' + l.length + ' Mail(s) warten – kein Mailversand eingerichtet (config.json › mail).'); return 0; }
+  let n = 0;
+  for (const x of l) {
+    if (!x || !addrOk(String(x.to || ''))) continue;
+    try { await mcpCall('Gmail', 'send_message', { to: [x.to], subject: x.subject, body: x.body }, 'Server'); n++; } catch (e) { log('Tagesmail an ' + x.to + ': ' + (e && e.message)); }
+  }
+  if (n) log('Tagesmail: ' + n + ' von ' + l.length + ' Mail(s) versendet.');
+  return n;
+}
 async function nightlyCheck(trigger) {
   if (NIGHT) return NIGHT;
   NIGHT = (async () => {
     const t0 = Date.now(); let r;
     try {
       const items = inboxTake();
-      r = await runApp({ tasks: items.length ? [{ fn: 'eingang', arg: items }] : [] });
+      const mailOn = CFG.mail && (CFG.mail.type === 'smtp' || CFG.mail.type === 'graph');
+      r = await runApp({ tasks: (items.length ? [{ fn: 'eingang', arg: items }] : []).concat([{ fn: 'fzMailAlle', arg: mailOn ? 1 : 0 }]) });
       inboxDone(items, r.tasks && r.tasks.eingang);
+      try { r.tagesmails = await tagesmails(r.tasks && r.tasks.fzMailAlle, mailOn); } catch (e) { log('Tagesmail: ' + e.message); }
       try { bwFilesTidy(); } catch (e) { log('Bewerber-Dateien: ' + e.message); }
     } catch (e) { r = { ok: false, fehler: e.message }; }
     r.at = new Date().toISOString().replace('T', ' ').slice(0, 16); r.dauer = Math.round((Date.now() - t0) / 1000) + ' s'; r.anlass = trigger;

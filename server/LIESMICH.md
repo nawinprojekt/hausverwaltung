@@ -541,4 +541,5 @@ Die Fristen der rechtlichen Automatiken (Eichfristen je Zählerart, Sperrfrist n
 - `sicherung.js`: verschlüsselte Zweitkopie (AES-256-GCM als Strom, Schlüssel per scrypt aus `"backupKey"`), Lesen von Sicherungsdateien und Dateien der Zweitkopie für die Wiederherstellung, Überwachung (Sicherungsalter, Zweitkopie, freier Platz, Nachtprüfung, Protokoll, Journal) (Abschnitt 28)
 - `pwa.js`: Manifest, Service Worker und Symbol für die App-Installation; Web Push nach RFC 8291/8292 ohne fremde Pakete
 - `core.js`: Datenspeicher, Kalender-Feed, Portal-Daten und der Kopflos-Betrieb. Für die nächtliche Prüfung führt der Server die App selbst ohne Bildschirm aus. So gelten dieselben Regeln wie im Browser, und die Prüflogik muss nicht doppelt gepflegt werden.
+- Die nächtliche Prüfung stellt außerdem die Tagesmail je Person zusammen (Reiter „Fristen“: gelbe und rote Fristen der eigenen Objekte, eigene Tickets der nächsten 7 Tage) und versendet sie über den eingerichteten Mailweg (`mail` in config.json). Ohne Mailweg wartet sie und wird nicht als gesendet vermerkt.
 - Die App erkennt den Server automatisch und speichert dann dort statt im Browser.

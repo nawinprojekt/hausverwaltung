@@ -180,7 +180,7 @@ Jeder Schritt endet mit Tests (`tests/*.js`), einem Stand auf dem lokalen Testse
 0c ✔ umgesetzt 23.12.2026 – Änderungsprotokoll: alle betroffenen Listen in `CH_COLS`, volle alt/neu-Werte für Statusfelder, Verlauf je Datensatz abrufbar (Grundlage für „beim Draufzeigen“).
 0d ✔ umgesetzt 23.12.2026 – Datenmodell-Version mit Migrationsschritten, die rückwärts laufen können, und Sicherung davor.
 
-**Schritt 1 – Fristenübersicht (mittel)**
+**Schritt 1 – Fristenübersicht (mittel)** ✔ umgesetzt 23.12.2026 (Branch fristen): eigener Reiter „Fristen“ (Übersicht, Jahresplaner, Verträge & Versicherungen, Fristen-Automatik, Gesetzliche Fristen), Matrix je Objekt und Thema mit Stufen und Ampel (42/28 Tage, verstrichen mit Rahmen), Versammlung als Sammelpunkt mit Fehlt-Liste, Terminvorschlag aus dem Vorjahr, Einladungssperre ohne Tagesordnung, Fristen 31.12./12 Monate/2 Monate, Feiertage je Bundesland mit § 193 BGB, Glocke je Person (Objektbetreuer → Vertretung → Vorgesetzte → Sammelpostfach), Tagesmail je Person (Browser und Server-Nachtlauf), Datenmodell Version 2; 1b „Verlauf beim Draufzeigen“ steht über das Änderungsprotokoll (Bereich Fristen-Stand) bereit.
 1a Matrix nur lesend über die vorhandenen Stände (Jahresplaner-Logik, Heizkosten-Stand, ETV, Wirtschaftsplan), Jahr umschaltbar, je Objekt „gilt / gilt nicht“.
 1b Gemeinsamer Status je Thema und Jahr mit Stufen, Klick, Dropdown, Haken; Herkunft automatisch/Hand; Übernahme aus den vier Statusmodellen; Verlauf beim Draufzeigen.
 1c Versammlung: letzter/geplanter/spätester Termin, Vorschlag Folgejahr, Versanddatum, Sperre für „eingeladen“ ohne Tagesordnung.
