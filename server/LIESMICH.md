@@ -141,14 +141,15 @@ Damit landen gesendete Mails im Ordner „Gesendet“, Entwürfe im Ordner „En
 2. Unter **API-Berechtigungen** › Microsoft Graph › **Anwendungsberechtigungen** hinzufügen:
    - `Mail.Send`
    - `Mail.ReadWrite` (für Entwürfe)
-   - `Calendars.ReadWrite` (nur wenn Termine in Outlook eingetragen werden sollen)
+   - `Calendars.ReadWrite` (nur wenn Termine in Outlook eingetragen werden sollen; auch für die Abwesenheit aus der Zeiterfassung, Abschnitt 31)
+   - `MailboxSettings.ReadWrite` (nur für die Abwesenheitsnotiz je Person aus der Zeiterfassung, Abschnitt 31)
 
    Danach „Administratorzustimmung erteilen“ klicken.
 3. Unter **Zertifikate & Geheimnisse** einen geheimen Clientschlüssel erzeugen.
 4. Den Abschnitt `mail_beispiel_outlook_microsoft365` aus der Beispieldatei als `"mail"` übernehmen. Dort eintragen: Verzeichnis-ID (tenant), Anwendungs-ID (clientId), Geheimnis (clientSecret) und die Absenderadresse (from).
 5. Für Termine in Outlook zusätzlich `"calendar": { "graph": true }` setzen.
 
-Sicherheitstipp: Eine Anwendungsberechtigung darf grundsätzlich alle Postfächer der Firma nutzen. Mit einer „Application Access Policy“ (Exchange Online PowerShell, `New-ApplicationAccessPolicy`) lässt sie sich auf das eine Verwaltungspostfach beschränken.
+Sicherheitstipp: Eine Anwendungsberechtigung darf grundsätzlich alle Postfächer der Firma nutzen. Mit einer „Application Access Policy“ (Exchange Online PowerShell, `New-ApplicationAccessPolicy`) lässt sie sich auf das eine Verwaltungspostfach beschränken. Sollen Urlaub und Krankheit aus der Zeiterfassung in Kalender und Abwesenheitsnotiz der Mitarbeiter eingetragen werden (Abschnitt 31), nimmt man deren Postfächer in eine Sicherheitsgruppe und gibt diese Gruppe in der Application Access Policy zusätzlich frei. Ohne Freigabe landet der Eintrag im Verwaltungskalender, und die Person bekommt den Abwesenheitstext zum Einfügen.
 
 ## 4. Kalender abonnieren (jedes Kalenderprogramm)
 
@@ -244,7 +245,7 @@ Jeder Eintrag (wer, wann, was, bei gespeicherten Dokumenten der SHA-256-Hash des
 - **Eine alte Sicherung einspielen** (Dateien in `data/docs` von Hand ersetzen) zeigt sich ebenfalls als Befund. Das ist gewollt: Es bleibt sichtbar, wann der Datenbestand außerhalb der Software ersetzt wurde. Die Sicherung über die App (⚙ Einstellungen › Datensicherung) läuft dagegen über die Software und wird normal protokolliert.
 - Test: `node tests/protokoll-test.js` (Eingriffe aller Art, Anker, Monatswechsel, abgeschnittene Zeile, 5.000 Einträge).
 
-## 22. Leserechte je Bereich
+## 22. Leserechte je Bereich und je Datensatz
 
 Die Bereichsrechte aus Einstellungen › Mitarbeiter und Zugänge gelten für die sensiblen Listen auch auf dem Server, nicht nur in der Ansicht. Ohne sie liefert der Server diese Listen nicht aus, weder beim Laden noch als Live-Änderung, und nimmt auch keine Änderungen daran an:
 
@@ -252,13 +253,16 @@ Die Bereichsrechte aus Einstellungen › Mitarbeiter und Zugänge gelten für di
 |---|---|
 | Selbstauskünfte, Anfragen, Suchprofile, Besichtigungen, GwG-Prüfungen, Maklerverträge, Provisionen | Bereich „Vermietung“ (intern `Vermarktung`) |
 | Festgehaltene Bonusverteilungen | nur Admins |
+| Arbeitszeiten, Stempeluhr, Überstundenkonto, Kernzeit-Abweichungen | je Datensatz: nur die Person selbst, ihre Vorgesetzten und Admins (Abschnitt 31) |
+| Urlaub, Krankmeldungen | vollständig nur Person, Vorgesetzte und Admins; alle anderen sehen nur „abwesend von–bis“ |
+| Gehalt im Mitarbeiter-Eintrag | nur Person, Vorgesetzte und Admins; für andere ausgeblendet |
 
 - Maßgeblich ist der Mitarbeiter-Eintrag, der mit dem Anmeldekonto verknüpft ist („freigeschaltet“). Ein Konto ohne verknüpften Eintrag sieht diese Listen nicht. Admins sehen alles.
 - Ändert der Admin die Rechte, laden die offenen Browser der betroffenen Person die Daten sofort neu. Kommt ein Recht hinzu, erscheinen die Listen. Fällt es weg, verschwinden sie aus dem Browser.
 - Einträge in einer gesperrten Liste speichert der Server nicht. Die App sagt das einmal und verwirft sie, statt es immer wieder zu versuchen.
-- Arbeitszeit, Urlaub und Überstunden bleiben für alle lesbar, weil jede Person ihre eigenen Zeiten bucht. Kennzahlen und Bonus rechnet nur die Admin-Ansicht.
+- Seit Schritt 5 (23.12.2026) gilt für Arbeitszeit, Stempeluhr, Überstunden, Kernzeit-Abweichungen, Urlaub und Krankmeldungen ein **Leserecht je Datensatz**: Der Server liefert beim Laden, beim Einzelabruf und im Live-Strom nur die Einträge der Person selbst und ihrer Zugeordneten (Kette über das Organigramm); Admins sehen alles. Beim Speichern verschmilzt der Server die Liste: fremde Einträge bleiben, wie sie waren; einen fremden Neueintrag, die Genehmigung des eigenen Urlaubs und Änderungen in einem abgeschlossenen Monat lehnt er mit 403 ab. Ein Konto ohne verknüpften Mitarbeiter-Eintrag kann diese Listen nicht schreiben. Kennzahlen und Bonus rechnet nur die Admin-Ansicht.
 - Die Rollenvorlagen (Hausmeister, Buchhaltung, Vermietung, Beirat, Sachbearbeitung) setzen die heutigen Bereichsnamen. Ältere Vorlagen setzten Namen wie „Vermietung“ oder „Rechnungen“, die als Recht nicht mehr gelten. Bitte die Rechte bestehender Mitarbeiter einmal ansehen.
-- Test: `node tests/leserechte-test.js` (startet einen Server mit leerem Datenordner, 32 Prüfungen einschließlich der Rechnungsnummern aus Abschnitt 23).
+- Test: `node tests/leserechte-test.js` (startet einen Server mit leerem Datenordner, Prüfungen einschließlich der Rechnungsnummern aus Abschnitt 23); das Leserecht je Datensatz prüft `node tests/zeit-test.js`.
 
 ## 23. Rechnungsnummern und Offene Posten
 
@@ -523,6 +527,32 @@ Schon vorhandene Dateien übergibt man mit `-TesseractSetup` und `-TesseractDeu`
 
 **Tests:** `node tests/ablage-test.js` prüft `server/ocr.js` (JPEG-Seiten aus PDFs, Zustand ohne Einrichtung, Fehlerfälle) mit dem nachgebauten Tesseract `tests/fake-tesseract.js`, die Routen `/api/ocr`, das Leserecht je Datei (Lesegrenze, Ordnerstufe, Ausschluss, Personalakte) und die nächtliche Aufgabe; der App-Test (`tests/app-test.js`, Abschnitt 33) prüft Einrichtung, Regeln, Ablegen, Rückgängig, Löschliste, Überführung und Ansichten.
 
+## 31. Zeiterfassung: Stempeluhr, Urlaub, Krankmeldung, Monatsabschluss, Lohnexport, Microsoft 365
+
+Schritt 5 der Bausteine vom 22.12.2026 (umgesetzt 23.12.2026). Alles baut auf den vorhandenen Listen Arbeitszeit, Urlaub und Überstunden auf; neu sind die Listen Stempeluhr (`stempel`), Krankmeldungen (`krank`) und Kernzeit-Abweichungen (`ztabw`). Es läuft ohne KI und ohne Internet.
+
+**Was die Software tut**
+
+- **Stempeluhr** (Zeiterfassung › Arbeitszeit): Start, Pause, Weiter, Ende am PC oder Handy. Jeder Druck wird sofort im Gerät gespeichert; ohne Verbindung läuft die Uhr weiter und gleicht sich beim nächsten Kontakt ab. „Ende“ bucht die Arbeitszeit mit Pause und Quelle „Stempeluhr“. Eine vergessene Uhr schließt der Nachtlauf und bittet die Person per Glocke, die Zeit von Hand einzutragen.
+- **Regelarbeitszeit** je Wochentag unter Einstellungen › Zeiterfassung (leer = Wochenstunden ÷ 5 an Mo–Fr), Abweichung je Person im Organigramm (Feld „Regelarbeitszeit Mo–So“). **Feiertage immer nach dem Bundesland** (Entscheidung 12): Arbeitszeit nach dem Bundesland des Arbeitsorts der Person, sonst der Verwaltung; Fristen nach dem Objekt. Örtliche Feiertage (Fronleichnam in Teilen von Sachsen/Thüringen, Mariä Himmelfahrt, Augsburger Friedensfest) sind Schalter.
+- **Arbeitszeitgesetz nur als Hinweis** (Entscheidung 28): zu kurze Pause (ab 6 h 30 Min., ab 9 h 45 Min.), mehr als 10 Stunden, weniger als 11 Stunden Ruhezeit. Nichts wird gesperrt oder geändert; der Hinweis steht in der Spalte „Hinweise“ und geht einmal per Glocke an Admin und Vorgesetzte.
+- **Kernarbeitszeit** (Entscheidung 28a): Schalter mit Zeiten und Kernpause, Abweichung je Wochentag oder Person. Fehlt jemand in der Kernzeit, werden Admin und Vorgesetzte informiert; die Person trägt unter Arbeitszeit einen Grund ein, der ihnen angezeigt wird.
+- **Urlaub**: Konto je Jahr (Anspruch, Übertrag Vorjahr nur Admin, genommen, beantragt, Rest), halbe Tage, Sonderurlaub und unbezahlte Tage ohne Kontoabzug. Antrag durch die Person, Genehmigung nur durch Vorgesetzte oder Admin, nie durch die Person selbst (der Server prüft das). Glocke in beide Richtungen.
+- **Krankmeldung**: Dauer, Attest ja/nein, „Kind krank“. Meldung per Glocke und, wenn eine Adresse hinterlegt ist, per Mail an alle Vorgesetzten (Server-Mailweg, sonst Mailprogramm). Krankheitstage mindern das Soll und erzeugen keine Minusstunden. Fristen und Aufgaben gehen automatisch an die Vertretung bzw. Vorgesetzte über; diese sehen unter Tickets › Meine die offenen Aufgaben der abwesenden Person.
+- **Monatsabschluss**: Der Admin schließt einen Monat ab; danach ändern Mitarbeiter dort keine Zeiten mehr (App und Server). Wieder öffnen jederzeit.
+- **Lohnexport** (Entscheidung 31): LODAS-Bewegungsdaten (`[Allgemein]`, `[Satzbeschreibung]` 100 mit Personalnummer, Abrechnungszeitraum, Wert, eigener Lohnart, `[Bewegungsdaten]`) und Lohn und Gehalt ASCII (CSV plus Importbeschreibung .ini). Berater-, Mandantennummer und Lohnartnummern unter Einstellungen › Zeiterfassung. **Beide Formate sind nach den veröffentlichten DATEV-Beschreibungen gebaut und gegen DATEV ungeprüft** – vor dem ersten Einsatz mit dem Steuerberater abstimmen und einen Testimport machen.
+- **Bonus** nur hinter dem Schalter „Bonusregel ist rechtlich geprüft“ (Entscheidung 7, Standard aus). Die Kennzahl „Umsatz je Stunde“ bleibt sichtbar.
+
+**Leserecht je Datensatz** (Entscheidung 9, Abschnitt 22): Jede Person sieht nur ihre eigenen Zeiten, Vorgesetzte ihr Team (Kette über das Organigramm), der Admin alles. Von fremdem Urlaub und fremder Krankheit sehen andere nur „abwesend von–bis“. Der Server filtert und prüft dieselbe Regel.
+
+**Microsoft 365** (Entscheidung 11): Genehmigter Urlaub und Krankheit lassen sich mit „Outlook“ als ganztägiger Termin „abwesend“ und als geplante Abwesenheitsnotiz in das Postfach der Person eintragen (`POST /api/m365/abwesenheit`). Dafür braucht die App-Registrierung aus Abschnitt 3 die Anwendungsberechtigungen `Calendars.ReadWrite` und `MailboxSettings.ReadWrite`, und die Application Access Policy muss neben dem Verwaltungspostfach eine **Sicherheitsgruppe mit den Postfächern der Mitarbeiter** freigeben (das richtet die IT des Kunden ein). Ohne Freigabe oder ohne Mailadresse der Person landet der Eintrag im Verwaltungskalender, und die Person erhält den Abwesenheitstext zum Einfügen unter Datei › Automatische Antworten. Ohne Microsoft 365 gibt es nur den Text.
+
+**Nachtlauf**: prüft den Vortag aller Personen (Arbeitszeitgesetz, Kernzeit) und schließt vergessene Stempeluhren; Ergebnis unter `zeit` in der Antwort von `POST /api/pruefen`.
+
+**Rechtlicher Hinweis**: Arbeitszeit, Mitarbeiterdaten, Krankmeldungen und Bonus vor dem ersten echten Einsatz rechtlich prüfen lassen (Mitbestimmung, Datenschutz, Arbeitszeitgesetz).
+
+Test: `node tests/zeit-test.js` (21 Prüfungen: gefilterte Sicht beim Laden, Einzelabruf und im Live-Strom, Verschmelzen beim Schreiben mit allen Ablehnungen, Gehalt, Microsoft 365 mit nachgebautem Graph-Dienst, Nachtlauf) und Abschnitt 34 in `tests/app-test.js`.
+
 ## 19. KI-Stufen: Modelle auf diesem Server
 
 Unter `…/ki` (Admin, verlinkt auf „Benutzer und Server“) wird die KI eingerichtet. Sie läuft auf diesem Server: Die Daten verlassen das Büro nicht. Gebraucht wird eine Modell-Laufzeit, empfohlen **Ollama** (Windows-Installer von ollama.com, läuft als Dienst auf `http://127.0.0.1:11434`). Alternativ geht jede OpenAI-kompatible Laufzeit (llama.cpp-Server, LM Studio).
@@ -584,6 +614,8 @@ node tests/app-test.js
 lädt die App ohne Browser mit einem festen Testbestand und prüft Nebenkostenabrechnung, Mahnwesen, die Fristen-Automatik (Prüfserien, Rechtsfälle, Anträge, Liquidität, GEG, Erhöhungs-Radar, Skonto, Kündigungskette, Mahnlauf), die lernende Bankzuordnung, Zählerstände aus dem Portal, Abstimmungen, das Änderungsprotokoll mit Papierkorb, Instandhaltungsplan, Liquidität, Suche, Cockpit, Rollenvorlagen und Importziele sowie die rechtlichen Fristen (Eichfristen, Sperrfrist § 577a, Vermieterkündigung mit Widerspruchsfrist, Kautionsabrechnung, Modernisierungskette, Verwalterbestellung, § 28 WEG, neue Prüfserien), die DATEV-Kopfzeile, die Objektübernahme-Kette und den Jahresplaner sowie Ratenzahlung, NK-Hochrechnung, Reaktionszeiten mit Eskalation, den Eigentümerbericht, die Datenqualitäts-Prüfung sowie Farbschemata, Leiste mit Untermenü und den Anruf-Assistenten für Verträge. Ergebnis in `tests/app-test.txt`, Exit-Code 1 bei Fehlern. Vor jeder Änderung an der Fachlogik laufen lassen.
 
 `node tests/erechnung-test.js` prüft den E-Mail-Aufbau mit Anhängen (`server/mime.js`): Textteil, XML- und PDF-Anhang, Dateinamen mit Umlauten, Grenzen (Anzahl, Größe, Base64), keine eingeschleusten Kopfzeilen.
+
+`node tests/zeit-test.js` prüft die Zeiterfassung auf dem Server (Abschnitt 31): Leserecht je Datensatz beim Laden, Einzelabruf und im Live-Strom, Verschmelzen beim Schreiben mit allen Ablehnungen, Gehalt, Microsoft-365-Abwesenheit mit nachgebautem Graph-Dienst, Nachtlauf.
 
 Zwei weitere Werkzeuge für den Rundgang durch die Software: `node tests/testbestand.js` erzeugt `tests/testbestand.json`, einen erfundenen Bestand mit vier Objekten (WEG und Mietobjekt, je einmal 12 und einmal 100 Einheiten) samt Eigentümern, Mietern, Verträgen, zwölf Monaten Sollstellung und Bankumsätzen, Buchungen, Wirtschaftsplänen, Rechnungen, Tickets, Versammlungen, Zählern, Anlagen und Prüfserien; einspielen unter ⚙ Einstellungen › Datensicherung › „Sicherung einspielen“ (ersetzt alle Daten). `node tests/render-test.js` ruft mit diesem Bestand jede Ansicht der Software einmal auf (Bereiche, Unterpunkte, Objekt-Registerkarten, Einstellungen, Cockpit) und meldet Fehler, leere Seiten und Rohwerte; mit `liste` schreibt er `PRUEFLISTE.md`, die Liste aller Unterpunkte zum Abhaken.
 

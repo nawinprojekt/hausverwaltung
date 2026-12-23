@@ -39,7 +39,7 @@ const ORDNER = [
     brett: 'Schwarzes Brett (Aushänge)', unterlagen: 'Unterlagen für das Portal', joins: 'Verknüpfungen', ablrund: 'Ablage-Abgleich', kiq: 'KI-Aufträge', kij: 'KI-Journal', zeich: 'Zeichnungen'
   }],
   ['06 Vermarktung', { expose: 'Exposés', inserate: 'Inserate', anfragen: 'Anfragen (Interessenten)', besicht: 'Besichtigungen', selbst: 'Selbstauskünfte', suchprofile: 'Suchprofile', maklervertr: 'Maklerverträge' }],
-  ['07 Personal', { tzeit: 'Arbeitszeit', zeit: 'Zeiterfassung', urlaub: 'Urlaub', weiterb: 'Weiterbildung', bonus: 'Bonusverteilungen' }],
+  ['07 Personal', { stempel: 'Stempeluhr', krank: 'Krankmeldungen', ztabw: 'Kernarbeitszeit – Abweichungen', tzeit: 'Arbeitszeit', zeit: 'Zeiterfassung', urlaub: 'Urlaub', weiterb: 'Weiterbildung', bonus: 'Bonusverteilungen' }],
   ['08 Schreiben', { doks: 'Schreiben (Briefe und Entwürfe)', dokumente: 'Dokumente (Akte und Objektablage)', vdok: 'Vertragsdokumente', ableingang: 'Objektablage – Eingang', abljournal: 'Objektablage – Journal', loeschliste: 'Objektablage – Löschliste (Aufbewahrungsfristen)', ablmig: 'Objektablage – Überführungen alter Ordner' }],
   ['09 Protokolle', { chlog: 'Änderungsprotokoll der App', importlog: 'Import-Protokoll', trash: 'Papierkorb (gelöschte Einträge)' }]
 ];

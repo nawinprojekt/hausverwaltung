@@ -424,7 +424,89 @@ function verborgeneListen(u) {
 }
 const listeVon = p => { const m = /^[cd]\/([A-Za-z0-9_]+)\.[a-z]~\d+$/.exec(p); return m ? m[1] : ''; };
 function verborgen(u, p) { const k = listeVon(p); return !!k && Object.prototype.hasOwnProperty.call(BEREICH_LISTEN, k) && verborgeneListen(u).includes(k); }
-store.subscribe(e => { if (e.col === 'c' && /^ma\./.test(e.id)) { MA_RECHTE = null; setImmediate(rechteGeaendert); } });
+/* ---------------- Leserecht je Datensatz (Zeiterfassung, Entscheidung 9 vom 23.12.2026, LIESMICH Abschnitt 22) ----------------
+   zeit, stempel, uebst, ztabw: nur die Person selbst, ihre Vorgesetzten (Kette über ma.vorg) und Admins sehen und schreiben die Einträge.
+   urlaub, krank: andere sehen nur „abwesend von–bis“ (id, ma, von, bis, Status) ohne Grund und Notiz. Das Gehalt (ma.gehalt) sehen nur Admin, Person und Vorgesetzte.
+   Beim Schreiben verschmilzt der Server die Liste: fremde Einträge bleiben erhalten; fremde Neueinträge, Selbstgenehmigung von Urlaub und Änderungen in abgeschlossenen Monaten werden abgelehnt. */
+const REKORD = { zeit: 1, stempel: 1, uebst: 1, ztabw: 1, urlaub: 2, krank: 2 };
+let MA_ALLE = null, CFG_SRV = null;
+function maAlle() {
+  if (MA_ALLE) return MA_ALLE;
+  const out = [];
+  for (const { id, data } of store.list('c')) {
+    if (!/^ma\.a~\d+$/.test(id) || !data || typeof data.j !== 'string') continue;
+    let a; try { a = JSON.parse(data.j); } catch (e) { continue; }
+    for (const k in a) { const x = Array.isArray(a[k]) ? a[k][1] : null; if (x && typeof x === 'object') out.push(x); }
+  }
+  return (MA_ALLE = out);
+}
+function cfgServer() {
+  if (CFG_SRV) return CFG_SRV;
+  const o = {};
+  for (const { id, data } of store.list('c')) {
+    if (!/^cfg\.m~\d+$/.test(id) || !data || typeof data.j !== 'string') continue;
+    let a; try { a = JSON.parse(data.j); } catch (e) { continue; }
+    for (const k in a) o[k] = Array.isArray(a[k]) ? a[k][1] : a[k];
+  }
+  return (CFG_SRV = o);
+}
+const maVon = u => u ? (maAlle().find(x => x.uid && String(x.uid) === String(u.id)) || maAlle().find(x => x.name === u.name) || null) : null;
+function maChef(m, name) { const l = maAlle(); let p = l.find(x => x.name === name), n = 0; while (m && p && p.vorg && n++ < 12) { if (p.vorg === m.name) return true; p = l.find(x => x.name === p.vorg); } return false; }
+function sichtbar(u, rec, m) { if (!u || u.role === 'admin') return true; if (!rec || typeof rec !== 'object') return false; const name = m ? m.name : u.name; return rec.ma === name || (!!m && maChef(m, rec.ma)); }
+const rekordListe = (u, p) => !!(u && u.role !== 'admin' && REKORD[listeVon(p)]);
+const parseJ = j => { if (typeof j !== 'string') return {}; try { const a = JSON.parse(j); return a && typeof a === 'object' && !Array.isArray(a) ? a : {}; } catch (e) { return {}; } };
+const recOf = e => Array.isArray(e) ? e[1] : null;
+function rechteLesen(u, p, b) {
+  if (!u || u.role === 'admin' || !b || typeof b.j !== 'string') return b;
+  const k = listeVon(p); if (!k) return b;
+  const m = maVon(u);
+  if (/^c\//.test(p) && k === 'ma') {
+    const a = parseJ(b.j); let ge = false;
+    for (const id in a) { const r = recOf(a[id]); if (r && r.gehalt != null && !(r.name === (m ? m.name : u.name) || (m && maChef(m, r.name)))) { const c = Object.assign({}, r); delete c.gehalt; a[id] = [a[id][0], c]; ge = true; } }
+    return ge ? Object.assign({}, b, { j: JSON.stringify(a) }) : b;
+  }
+  if (!REKORD[k]) return b;
+  const a = parseJ(b.j), out = {}; let ge = false;
+  for (const id in a) { const r = recOf(a[id]); if (!r) continue; if (sichtbar(u, r, m)) { out[id] = a[id]; continue; } ge = true; if (REKORD[k] === 2) out[id] = [a[id][0], { id: r.id, ma: r.ma, von: r.von, bis: r.bis, st: r.st, halb: r.halb, abwesend: 1 }]; }
+  return ge ? Object.assign({}, b, { j: JSON.stringify(out) }) : b;
+}
+function rechteSchreiben(u, p, b) {
+  const k = listeVon(p);
+  if (!u || u.role === 'admin' || !REKORD[k] || !b || typeof b.j !== 'string') return b;
+  const m = maVon(u), name = m ? m.name : u.name, alt = store.get(p), a0 = parseJ(alt && alt.j), a1 = parseJ(b.j), out = {};
+  const abschluss = ((cfgServer().zeit || {}).abschluss) || {}, zu = r => (k === 'zeit' || k === 'stempel') && r && r.datum && abschluss[String(r.datum).slice(0, 7)];
+  const e403 = msg => Object.assign(new Error(msg), { status: 403 });
+  if (!m) throw e403('Du bist nicht als Mitarbeiter eingetragen – der Admin verknüpft dein Konto unter Firma › Organigramm.');
+  for (const id in a0) { const r0 = recOf(a0[id]); if (!sichtbar(u, r0, m)) { out[id] = a0[id]; continue; } if (a1[id] === undefined && zu(r0)) throw e403('Der Monat ' + String(r0.datum).slice(0, 7) + ' ist abgeschlossen – Löschen nur durch den Admin.'); }
+  for (const id in a1) {
+    if (out[id] !== undefined) continue; // fremder Eintrag: bleibt, wie er gespeichert ist
+    const r1 = recOf(a1[id]); if (!r1) continue; const r0 = a0[id] ? recOf(a0[id]) : null;
+    if (!sichtbar(u, r1, m)) throw e403('Einträge für ' + (r1.ma || '?') + ' legen nur die Person selbst, ihre Vorgesetzten oder der Admin an.');
+    const neu = !a0[id] || JSON.stringify(recOf(a0[id])) !== JSON.stringify(r1);
+    if (neu && (zu(r1) || zu(r0))) throw e403('Der Monat ' + String((r1.datum || (r0 && r0.datum) || '')).slice(0, 7) + ' ist abgeschlossen – Änderungen nur durch den Admin.');
+    if (k === 'urlaub' && neu && r1.ma === name && (r1.st === 'genehmigt' || r1.st === 'abgelehnt') && (!r0 || r0.st !== r1.st)) throw e403('Den eigenen Urlaubsantrag genehmigt oder lehnt die vorgesetzte Person oder der Admin ab.');
+    out[id] = a1[id];
+  }
+  return Object.assign({}, b, { j: JSON.stringify(out) });
+}
+/* Microsoft 365 (Entscheidung 11, LIESMICH Abschnitt 31): Kalender und Abwesenheitsnotiz im Postfach der Person; ohne Freigabe Verwaltungskalender und Text zum Einfügen */
+const tagDanach = d => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); };
+async function m365Abwesenheit(j) {
+  const TZ = 'W. Europe Standard Time', text = String(j.text || '').slice(0, 4000), von = j.von, bis = j.bis || j.von, mail = String(j.mail || '').trim(), betreff = String(j.betreff || 'Abwesend').slice(0, 120), wer = String(j.ma || '').slice(0, 80);
+  if (!CFG.mail || CFG.mail.type !== 'graph') return { weg: 'text', text, hinweis: 'Kein Microsoft 365 eingerichtet (config.json › mail.type „graph“) – Abwesenheitstext zum Einfügen.' };
+  const ev = { subject: betreff, isAllDay: true, showAs: 'oof', start: { dateTime: von + 'T00:00:00', timeZone: TZ }, end: { dateTime: tagDanach(bis) + 'T00:00:00', timeZone: TZ }, body: { contentType: 'Text', content: text } };
+  let fehler = '';
+  if (mail && addrOk(mail)) {
+    try {
+      await graph('POST', '/events', ev, mail);
+      try { await graph('PATCH', '/mailboxSettings', { automaticRepliesSetting: { status: 'scheduled', scheduledStartDateTime: { dateTime: von + 'T00:00:00', timeZone: TZ }, scheduledEndDateTime: { dateTime: tagDanach(bis) + 'T00:00:00', timeZone: TZ }, internalReplyMessage: text, externalReplyMessage: text, externalAudience: 'all' } }, mail); return { weg: 'person', kalender: true, notiz: true }; }
+      catch (e) { return { weg: 'person', kalender: true, notiz: false, text, hinweis: 'Kalender eingetragen, Abwesenheitsnotiz nicht (' + e.message + ') – Text zum Einfügen.' }; }
+    } catch (e) { fehler = e.message; }
+  }
+  try { await graph('POST', '/events', Object.assign({}, ev, { subject: (wer ? wer + ': ' : '') + betreff, showAs: 'free' }), CFG.mail.from); return { weg: 'verwaltung', kalender: true, text, hinweis: (mail ? 'Postfach der Person nicht freigegeben' + (fehler ? ' (' + fehler + ')' : '') : 'Keine Mailadresse der Person hinterlegt') + ' – Eintrag im Verwaltungskalender, Abwesenheitstext zum Einfügen.' }; }
+  catch (e) { return { weg: 'text', text, hinweis: 'Microsoft 365 nicht erreichbar: ' + e.message + ' – Abwesenheitstext zum Einfügen.' }; }
+}
+store.subscribe(e => { if (e.col === 'c' && /^ma\./.test(e.id)) { MA_RECHTE = null; MA_ALLE = null; setImmediate(rechteGeaendert); } if (e.col === 'c' && /^cfg\./.test(e.id)) CFG_SRV = null; });
 /* Rechte geändert: Browser, deren sichtbare Listen sich ändern, laden neu (der Adapter in index.html holt dann alles neu) */
 function rechteGeaendert() {
   for (const [c, k] of CLIENTS) {
@@ -438,8 +520,8 @@ function rechteGeaendert() {
 const CLIENTS = new Map(); // Antwort-Stream → { uid, sig }
 store.subscribe(e => {
   if (e.col !== 'c' && e.col !== 'd') return;
-  const msg = 'id: ' + EPOCH + ':' + e.seq + '\ndata: ' + JSON.stringify({ c: e.col, id: e.id, b: e.data }) + '\n\n';
-  for (const [c, k] of CLIENTS) { if (verborgen(USERS.find(x => x.id === k.uid), e.col + '/' + e.id)) continue; try { c.write(msg); } catch (x) { CLIENTS.delete(c); } }
+  const msgFor = b => 'id: ' + EPOCH + ':' + e.seq + '\ndata: ' + JSON.stringify({ c: e.col, id: e.id, b }) + '\n\n', msg = msgFor(e.data);
+  for (const [c, k] of CLIENTS) { const uu = USERS.find(x => x.id === k.uid); if (verborgen(uu, e.col + '/' + e.id)) continue; const b = rechteLesen(uu, e.col + '/' + e.id, e.data); try { c.write(b === e.data ? msg : msgFor(b)); } catch (x) { CLIENTS.delete(c); } }
 });
 setInterval(() => { for (const c of CLIENTS.keys()) { try { c.write(': ping\n\n'); } catch (x) { CLIENTS.delete(c); } } }, 25000).unref();
 function events(req, res, u) {
@@ -452,7 +534,7 @@ function events(req, res, u) {
     const a = store.since('c', +m[2]), b = store.since('d', +m[2]);
     if (a && b) {
       reset = false;
-      a.concat(b).sort((x, y) => x.seq - y.seq).filter(e => !verborgen(u, e.col + '/' + e.id)).forEach(e => res.write('id: ' + EPOCH + ':' + e.seq + '\ndata: ' + JSON.stringify({ c: e.col, id: e.id, b: e.data }) + '\n\n'));
+      a.concat(b).sort((x, y) => x.seq - y.seq).filter(e => !verborgen(u, e.col + '/' + e.id)).forEach(e => res.write('id: ' + EPOCH + ':' + e.seq + '\ndata: ' + JSON.stringify({ c: e.col, id: e.id, b: rechteLesen(u, e.col + '/' + e.id, e.data) }) + '\n\n'));
     }
   }
   if (reset && last) res.write('event: reset\ndata: {}\n\n');
@@ -601,7 +683,7 @@ let GTOK = { t: '', exp: 0 };
 async function graphToken() {
   const g = CFG.mail;
   if (GTOK.t && GTOK.exp > Date.now() + 60e3) return GTOK.t;
-  const r = await fetch('https://login.microsoftonline.com/' + encodeURIComponent(g.tenant) + '/oauth2/v2.0/token', {
+  const r = await fetch((g.loginBase || 'https://login.microsoftonline.com') + '/' + encodeURIComponent(g.tenant) + '/oauth2/v2.0/token', {
     method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ client_id: g.clientId, client_secret: g.clientSecret, scope: 'https://graph.microsoft.com/.default', grant_type: 'client_credentials' })
   });
@@ -611,7 +693,7 @@ async function graphToken() {
   return GTOK.t;
 }
 async function graph(method, p, body, user, extraHeaders) {
-  const r = await fetch('https://graph.microsoft.com/v1.0/users/' + encodeURIComponent(user || CFG.mail.from) + p, {
+  const r = await fetch((CFG.mail.graphBase || 'https://graph.microsoft.com/v1.0') + '/users/' + encodeURIComponent(user || CFG.mail.from) + p, {
     method, headers: Object.assign({ Authorization: 'Bearer ' + await graphToken(), 'Content-Type': 'application/json' }, extraHeaders || {}), body: body ? JSON.stringify(body) : undefined
   });
   if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error('Microsoft 365: ' + ((j.error && j.error.message) || r.status)); }
@@ -1469,11 +1551,12 @@ async function nightlyCheck(trigger) {
     try {
       const items = inboxTake();
       const mailOn = CFG.mail && (CFG.mail.type === 'smtp' || CFG.mail.type === 'graph');
-      r = await runApp({ tasks: (items.length ? [{ fn: 'eingang', arg: items }] : []).concat([{ fn: 'fzMailAlle', arg: mailOn ? 1 : 0 }, { fn: 'vsTonNacht', arg: 0 }, { fn: 'oaNacht', arg: 0 }]) });
+      r = await runApp({ tasks: (items.length ? [{ fn: 'eingang', arg: items }] : []).concat([{ fn: 'fzMailAlle', arg: mailOn ? 1 : 0 }, { fn: 'vsTonNacht', arg: 0 }, { fn: 'oaNacht', arg: 0 }, { fn: 'ztNacht', arg: 0 }]) });
       inboxDone(items, r.tasks && r.tasks.eingang);
       try { r.tagesmails = await tagesmails(r.tasks && r.tasks.fzMailAlle, mailOn); } catch (e) { log('Tagesmail: ' + e.message); }
       try { bwFilesTidy(); } catch (e) { log('Bewerber-Dateien: ' + e.message); }
       if (r.tasks && r.tasks.oaNacht) r.ablage = r.tasks.oaNacht; // Löschliste der Objektablage (Abschnitt 30)
+      if (r.tasks && r.tasks.ztNacht) r.zeit = r.tasks.ztNacht; // Zeiterfassung: Vortag geprüft, vergessene Stempeluhren (Abschnitt 31)
       try { const tn = TON ? TON.aufraeumen(r.tasks && r.tasks.vsTonNacht) : null; if (tn) r.ton = { geloescht: tn.geloescht.length, verwaist: tn.verwaist.length, behalten: tn.behalten }; } catch (e) { log('Tonaufnahmen: ' + e.message); }
     } catch (e) { r = { ok: false, fehler: e.message }; }
     r.at = new Date().toISOString().replace('T', ' ').slice(0, 16); r.dauer = Math.round((Date.now() - t0) / 1000) + ' s'; r.anlass = trigger;
@@ -1993,15 +2076,16 @@ async function handle(req, res) {
   if (p === '/api/doc') {
     const dp = url.searchParams.get('p') || '';
     if (!Core.validPath(dp)) return fail(res, 400, 'invalid_argument', 'Ungültiger Pfad');
-    if (M === 'GET') { if (!canRead(u, dp)) return fail(res, 403, 'permission_denied'); const b = store.get(dp); return json(res, 200, { exists: b != null, b }); }
+    if (M === 'GET') { if (!canRead(u, dp)) return fail(res, 403, 'permission_denied'); const b = rechteLesen(u, dp, store.get(dp)); return json(res, 200, { exists: b != null, b }); }
     if (!canWrite(u, dp)) return fail(res, 403, 'permission_denied', 'Keine Schreibberechtigung.');
     MIET.at = 0; BILD_OK.at = 0; // Bewerbungsseite beim nächsten Aufruf neu bauen
     if (M === 'PUT') {
       const j = await bodyJson(req, (/^b\//.test(dp) ? 24 : 4) * 1048576);
       if (!j || typeof j.b !== 'object' || j.b === null) return fail(res, 400, 'invalid_argument', 'Inhalt fehlt');
-      return json(res, 200, { seq: EPOCH + ':' + store.set(dp, j.b, u.name) });
+      let bb; try { bb = rechteSchreiben(u, dp, j.b); } catch (e) { return fail(res, e.status || 403, 'permission_denied', e.message); }
+      return json(res, 200, { seq: EPOCH + ':' + store.set(dp, bb, u.name) });
     }
-    if (M === 'DELETE') return json(res, 200, { seq: EPOCH + ':' + store.del(dp, u.name) });
+    if (M === 'DELETE') { if (rekordListe(u, dp)) return fail(res, 403, 'permission_denied', 'Diese Liste löscht nur der Admin.'); return json(res, 200, { seq: EPOCH + ':' + store.del(dp, u.name) }); }
   }
   /* Mehrere Dokumente als ein Vorgang – ganz oder gar nicht (Transaktionsjournal, LIESMICH Abschnitt 24) */
   if (p === '/api/docs' && M === 'POST') {
@@ -2013,6 +2097,7 @@ async function handle(req, res) {
       if (op.b != null && (typeof op.b !== 'object' || JSON.stringify(op.b).length > (/^b\//.test(op.p) ? 24 : 4) * 1048576)) return fail(res, 400, 'invalid_argument', 'Inhalt fehlt oder ist zu groß: ' + op.p);
       if (!canWrite(u, op.p)) return fail(res, 403, 'permission_denied', 'Keine Schreibberechtigung: ' + op.p);
     }
+    for (const op of ops) { if (op.b == null) { if (rekordListe(u, op.p)) return fail(res, 403, 'permission_denied', 'Diese Liste löscht nur der Admin: ' + op.p); continue; } try { op.b = rechteSchreiben(u, op.p, op.b); } catch (e) { return fail(res, e.status || 403, 'permission_denied', e.message); } }
     const alt = tx ? txErledigt(tx) : null;
     if (alt) return json(res, 200, Object.assign({ wiederholt: true }, alt.ergebnis));
     MIET.at = 0; BILD_OK.at = 0;
@@ -2027,11 +2112,22 @@ async function handle(req, res) {
     const c = url.searchParams.get('c');
     if (c !== 'c' && c !== 'd') return fail(res, 400, 'invalid_argument');
     const vb = verborgeneListen(u);
-    return json(res, 200, { seq: EPOCH + ':' + store.seq, docs: vb.length ? store.list(c).filter(x => !vb.includes(listeVon(c + '/' + x.id))) : store.list(c), verborgen: vb });
+    const docs = (vb.length ? store.list(c).filter(x => !vb.includes(listeVon(c + '/' + x.id))) : store.list(c)).map(x => { const d = rechteLesen(u, c + '/' + x.id, x.data); return d === x.data ? x : Object.assign({}, x, { data: d }); });
+    return json(res, 200, { seq: EPOCH + ':' + store.seq, docs, verborgen: vb });
   }
   if (p === '/api/events' && M === 'GET') return events(req, res, u);
 
   /* Objektablage (Abschnitt 30): Texterkennung für Scans mit Tesseract auf diesem Server – Bild oder Scan-PDF als Rohdaten, Antwort { text, seiten, dauer } */
+  /* Microsoft 365 (Abschnitt 31): Abwesenheit je Person in Kalender und Abwesenheitsnotiz, Rückfall Verwaltungskalender und Text */
+  if (p === '/api/m365/status' && M === 'GET') return json(res, 200, { graph: !!(CFG.mail && CFG.mail.type === 'graph'), from: (CFG.mail && CFG.mail.from) || '' });
+  if (p === '/api/m365/abwesenheit' && M === 'POST') {
+    if (u.role === 'lesen') return fail(res, 403, 'permission_denied', 'Nur mit Schreibrecht.');
+    const j = await bodyJson(req, 65536);
+    if (!j || !/^\d{4}-\d{2}-\d{2}$/.test(String(j.von || '')) || (j.bis && !/^\d{4}-\d{2}-\d{2}$/.test(String(j.bis)))) return fail(res, 400, 'invalid_argument', 'Datum fehlt (JJJJ-MM-TT).');
+    const r = await m365Abwesenheit(j);
+    audit(u.name, 'm365_abwesenheit', (j.ma || '') + ' ' + j.von + '–' + (j.bis || j.von) + ' → ' + r.weg);
+    return json(res, 200, r);
+  }
   if (p === '/api/ocr' && M === 'GET') return json(res, 200, OCR ? OCR.info() : { aktiv: false });
   if (p === '/api/ocr' && M === 'POST') {
     if (u.role === 'lesen') return fail(res, 403, 'permission_denied', 'Nur mit Schreibrecht.');
