@@ -77,7 +77,7 @@ ssh -L 7080:127.0.0.1:7080 benutzer@zentrale.hv-zentrale.de
 Danach `http://localhost:7080` öffnen und mit dem Anmeldeschlüssel anmelden. Die Sitzung gilt 12 Stunden. Nach zehn Fehlversuchen in 15 Minuten ist die Anmeldung gesperrt.
 
 - **Kunden** mit Ampel. Rote Fälle stehen oben: keine Meldung seit 36 Stunden, keine oder alte Sicherung, Update fehlgeschlagen oder zurückgenommen, Zertifikat unter 14 Tagen, Platte fast voll, Lizenz abgelaufen. Gelb sind: Nachtprüfung mit Fehler, Tunnel getrennt, veraltete Version, Lizenz läuft in 30 Tagen ab.
-- **Kunde öffnen:** gebuchte Stufen (Tunnel, Wartungsbefehle, Support-Sitzung), KI (automatisch, Cloud, aus), Update-Kanal, Laufzeit der Lizenz. Dazu eine Nachricht an die Verwaltung, die beim Admin erscheint, und eine interne Notiz. Außerdem: Kunde sperren, neuer Schlüssel, Tunnel einrichten (legt den Eintrag in `relay.json` an und zeigt den Tunnel-Schlüssel einmal), die letzten 20 Meldungen.
+- **Kunde öffnen:** gebuchte Stufen (Tunnel, Wartungsbefehle, Support-Sitzung), gebuchte Bausteine (Fristenübersicht, Versammlungsprotokoll, Inserieren, Objektablage, Zeiterfassung – Obergrenze, der Admin der Verwaltung kann darunter abschalten), KI (automatisch, Cloud, aus), Update-Kanal, Laufzeit der Lizenz. Dazu eine Nachricht an die Verwaltung, die beim Admin erscheint, und eine interne Notiz. Außerdem: Kunde sperren, neuer Schlüssel, Tunnel einrichten (legt den Eintrag in `relay.json` an und zeigt den Tunnel-Schlüssel einmal), die letzten 20 Meldungen.
 - **Fernwartung:** offene Support-Sitzungen mit Link, offene Fälle und die Abrechnung je Kunde und Monat (erledigte Fälle mit kostenpflichtiger Ursache, Minuten). Im Kunden: „Diagnose anfordern“ und die gesendeten Diagnosen, Wartungsbefehl senden (nur mit gebuchter Stufe; Stand und Ergebnis erscheinen nach der nächsten Abfrage des Servers), Support-Sitzungen, Fälle anlegen und bearbeiten (Ursache, Minuten, Antwort an den Kunden; ohne Ursache kein Abschluss).
 - **Prüfberichte** mit Einstufung, „Ansehen“ (alle Prüfpunkte) und „Als Kunde“ (übernimmt Name und Kontakt in „Neuer Kunde“).
 
@@ -94,7 +94,7 @@ Danach `http://localhost:7080` öffnen und mit dem Anmeldeschlüssel anmelden. D
 
 ## Lizenz
 
-Die Lizenz ist JSON (Kundennummer, Name, gebuchte Stufen, KI, Kanal, gültig bis, ausgestellt), mit Ed25519 signiert. Sie kommt mit jeder Meldung neu. Der Kundenserver prüft Signatur, Kundennummer und Ablauf. Eine manipulierte oder fremde Lizenz gilt als ungültig und bucht nichts. **Eine Lizenz sperrt nie den Zugriff auf die eigenen Daten.** Ist sie abgelaufen, läuft alles weiter, nur gebuchte Zusatzstufen ruhen. Nicht gebuchte Stufen sieht der Admin ausgegraut.
+Die Lizenz ist JSON (Kundennummer, Name, gebuchte Stufen, gebuchte Bausteine, KI, Kanal, gültig bis, ausgestellt), mit Ed25519 signiert. Sie kommt mit jeder Meldung neu. Der Kundenserver prüft Signatur, Kundennummer und Ablauf. Eine manipulierte oder fremde Lizenz gilt als ungültig und bucht nichts. **Eine Lizenz sperrt nie den Zugriff auf die eigenen Daten.** Ist sie abgelaufen, läuft alles weiter, nur gebuchte Zusatzstufen ruhen. Nicht gebuchte Stufen sieht der Admin ausgegraut.
 
 ## Fernwartung
 
@@ -123,6 +123,7 @@ node zentrale.js schluessel [--neu]             # Lizenz-Schlüsselpaar
 node zentrale.js verwaltung-schluessel          # Anmeldeschlüssel der Verwaltungsseite (neu, der alte verfällt)
 node zentrale.js kunde-anlegen <kurz> <Name …>  # wie „Neuer Kunde“
 node zentrale.js kunden                         # Liste
+node zentrale.js baustein <kurz|Nr> <fristen|protokoll|inserate|ablage|zeit> an|aus   # Baustein in der Lizenz
 node relay.js kunde-anlegen <name> <host …>     # Tunnel ohne Zentrale anlegen
 node relay.js kunden | kunde-sperren <name>
 ```

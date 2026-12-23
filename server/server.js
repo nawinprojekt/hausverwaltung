@@ -379,7 +379,7 @@ function mailName() { return CFG.mail.type === 'graph' ? 'Outlook (Microsoft 365
 function serveApp(req, res, u) {
   let html;
   try { html = appHtml(); } catch (e) { return send(res, 500, 'Die App-Datei wurde nicht gefunden: ' + APP); }
-  const info = { v: VERSION, name: CFG.name, user: { id: u.id, name: u.name, role: u.role }, mail: mailName(), drafts: CFG.mail.type === 'graph', kal: '/kalender/' + CAL_TOKEN + '.ics', kalGraph: !!(CFG.calendar.graph && CFG.mail.type === 'graph'), maxUploadMB: CFG.maxUploadMB, epoch: EPOCH, ton: !!(TON && TON.aktiv()), ocr: !!(OCR && OCR.aktiv()), tonTyp: TON ? TON.typ() : 'aus' };
+  const info = { v: VERSION, name: CFG.name, user: { id: u.id, name: u.name, role: u.role }, mail: mailName(), drafts: CFG.mail.type === 'graph', kal: '/kalender/' + CAL_TOKEN + '.ics', kalGraph: !!(CFG.calendar.graph && CFG.mail.type === 'graph'), maxUploadMB: CFG.maxUploadMB, epoch: EPOCH, ton: !!(TON && TON.aktiv()), ocr: !!(OCR && OCR.aktiv()), tonTyp: TON ? TON.typ() : 'aus', module: modulLizenz() };
   const inj = '<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="' + esc(CFG.themeColor || '#1f5fbf') + '"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="apple-touch-icon" href="/icon-192.png"><script>window.HV_SERVER=' + JSON.stringify(info).replace(/</g, '\\u003c') + '</script>';
   html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, m => m + inj) : inj + html;
   send(res, 200, html, 'text/html; charset=utf-8');
@@ -1079,6 +1079,17 @@ async function best(){$('br').textContent='bestellt … (bis zu einer Minute)';t
 }
 /* Zentrale des Herstellers: nächtliche Technik-Meldung (ohne Kundendaten) und Lizenz – siehe meldung.js */
 let ZENTRALE = null;
+/* ---------------- Bausteine (Abschnitt 33): Lizenz der Zentrale als Obergrenze, darunter der Admin-Schalter (Einstellung „module“ der App) ----------------
+   Ohne Lizenz oder ohne Bausteinangabe in der Lizenz gilt alles als gebucht; eine ungültige Lizenz bucht und sperrt nichts. Eine abgelaufene Lizenz behält ihre Bausteinangabe. */
+const MODULE = { fristen: 'Fristenübersicht', protokoll: 'Versammlungsprotokoll', inserate: 'Inserieren', ablage: 'Objektablage', zeit: 'Zeiterfassung' };
+function modulLizenz() {
+  const l = ZENTRALE ? ZENTRALE.lizenz() : null, d = l && (l.zustand === 'gueltig' || l.zustand === 'abgelaufen') ? l.daten : null, o = {};
+  for (const k in MODULE) o[k] = !(d && d.module && d.module[k] === false);
+  return o;
+}
+function modulAktiv(k) { if (!modulLizenz()[k]) return false; const m = cfgServer().module; return !(m && m[k] === false); }
+const MODUL_ROUTE = [[/^\/api\/ton(\/|$)/, 'protokoll'], [/^\/api\/ocr(\/|$)/, 'ablage'], [/^\/api\/m365(\/|$)/, 'zeit'], [/^\/api\/portale(\/|$)/, 'inserate'], [/^\/mieten(\/|$)/, 'inserate']];
+function modulGesperrt(p) { const r = MODUL_ROUTE.find(x => x[0].test(p)); return r && !modulAktiv(r[1]) ? r[1] : null; }
 /* ---------------- KI-Stufen (server/ki.js): Modelle auf diesem Server, sonst Cloud ----------------
    Einstellungen: config.json "ki" (Schlüssel für die Cloud nur dort) und data/ki.json (Seite /ki, ohne Schlüssel). */
 let KI = null;
@@ -1282,6 +1293,7 @@ function st(){const s=Z.status,L=s.lizenz;let h='';
  (s.hinweise||[]).forEach(x=>{h+='<p class="mu">'+E(x)+'</p>'});
  h+='<h3>Lizenz</h3><p class="'+(L.zustand=='gueltig'?'ok':'w')+'">'+E(L.text)+(L.daten?' Gültig bis '+E(new Date(L.daten.bis).toLocaleDateString('de-DE'))+' · Update-Kanal '+E(L.daten.kanal):'')+'</p>';
  h+='<table><tr><th>Stufe</th><th></th></tr><tr><td>Grundpaket mit Ferndiagnose</td><td class="ok">enthalten</td></tr>'+(L.stufen||[['Tunnel über die Zentrale'],['Wartungsbefehle aus der Zentrale'],['Support-Sitzung nach Freigabe']].map(x=>({name:x[0]}))).map(x=>'<tr style="'+(x.gebucht?'':'color:#9ca3af')+'"><td>'+E(x.name)+'</td><td>'+(x.gebucht?'<span class="ok">gebucht</span>':'nicht gebucht')+'</td></tr>').join('')+'</table>';
+ h+='<h3>Bausteine</h3><p class="mu">Gebuchte Bausteine laut Lizenz (Obergrenze); der Admin kann darunter in der App unter Einstellungen › Bausteine abschalten. Ohne Lizenz gelten alle als gebucht.</p><table><tr><th>Baustein</th><th></th></tr>'+(L.module||[]).map(x=>'<tr style="'+(x.gebucht?'':'color:#9ca3af')+'"><td>'+E(x.name)+'</td><td>'+(x.gebucht?'<span class="ok">gebucht</span>':'nicht gebucht')+'</td></tr>').join('')+'</table>';
  $('st').innerHTML=h;$('vs').textContent=JSON.stringify(Z.vorschau,null,1)}
 async function load(){try{Z=await api('GET','/api/zentrale');const s=Z.status;$('url').value=s.url||'';$('kunde').value=s.kunde||'';$('an').checked=!!s.an;$('schluessel').placeholder=s.schluesselGesetzt?'gespeichert':'';st()}catch(e){$('st').innerHTML='<p class="w">'+E(e.message)+'</p>'}}
 async function sp(){$('sr').textContent='…';try{await api('PUT','/api/zentrale',{url:$('url').value,kunde:$('kunde').value,schluessel:$('schluessel').value,an:$('an').checked});$('schluessel').value='';$('sr').innerHTML='<span class="ok">✓ gespeichert</span>';load()}catch(e){$('sr').innerHTML='<span class="w">'+E(e.message)+'</span>'}}
@@ -1521,7 +1533,7 @@ function runApp(opt) {
     RUNNING = true;
     try {
       return await Core.runHeadless(Object.assign({
-        html: appHtml(), store, host: CFG.publicUrl || 'http://localhost', timeoutMs: 120000, hostGlobals: hostGlobals(),
+        html: appHtml(), store, host: CFG.publicUrl || 'http://localhost', timeoutMs: 120000, hostGlobals: hostGlobals(), hv: { module: modulLizenz() },
         evalFn: (code, sb) => { const ctx = vm.createContext(sb, { name: 'Hausverwaltung (Server)' }); return vm.runInContext(code, ctx, { filename: 'index.html' }); },
         mcp: mcpCall, log: m => log('[App] ' + m)
       }, opt || {}));
@@ -1551,12 +1563,13 @@ async function nightlyCheck(trigger) {
     try {
       const items = inboxTake();
       const mailOn = CFG.mail && (CFG.mail.type === 'smtp' || CFG.mail.type === 'graph');
-      r = await runApp({ tasks: (items.length ? [{ fn: 'eingang', arg: items }] : []).concat([{ fn: 'fzMailAlle', arg: mailOn ? 1 : 0 }, { fn: 'vsTonNacht', arg: 0 }, { fn: 'oaNacht', arg: 0 }, { fn: 'ztNacht', arg: 0 }]) });
+      r = await runApp({ tasks: (items.length ? [{ fn: 'eingang', arg: items }] : []).concat([{ fn: 'vsTonNacht', arg: 0 }], modulAktiv('fristen') ? [{ fn: 'fzMailAlle', arg: mailOn ? 1 : 0 }] : [], modulAktiv('ablage') ? [{ fn: 'oaNacht', arg: 0 }] : [], modulAktiv('zeit') ? [{ fn: 'ztNacht', arg: 0 }] : []) });
       inboxDone(items, r.tasks && r.tasks.eingang);
       try { r.tagesmails = await tagesmails(r.tasks && r.tasks.fzMailAlle, mailOn); } catch (e) { log('Tagesmail: ' + e.message); }
       try { bwFilesTidy(); } catch (e) { log('Bewerber-Dateien: ' + e.message); }
       if (r.tasks && r.tasks.oaNacht) r.ablage = r.tasks.oaNacht; // Löschliste der Objektablage (Abschnitt 30)
       if (r.tasks && r.tasks.ztNacht) r.zeit = r.tasks.ztNacht; // Zeiterfassung: Vortag geprüft, vergessene Stempeluhren (Abschnitt 31)
+      r.bausteine = Object.keys(MODULE).filter(modulAktiv); // Bausteine (Abschnitt 33): nur deren Aufgaben liefen; die Löschung alter Tonaufnahmen läuft immer
       try { const tn = TON ? TON.aufraeumen(r.tasks && r.tasks.vsTonNacht) : null; if (tn) r.ton = { geloescht: tn.geloescht.length, verwaist: tn.verwaist.length, behalten: tn.behalten }; } catch (e) { log('Tonaufnahmen: ' + e.message); }
     } catch (e) { r = { ok: false, fehler: e.message }; }
     r.at = new Date().toISOString().replace('T', ' ').slice(0, 16); r.dauer = Math.round((Date.now() - t0) / 1000) + ' s'; r.anlass = trigger;
@@ -1870,7 +1883,8 @@ async function handle(req, res) {
       return send(res, 302, '', 'text/plain', { Location: '/login' });
     }
   }
-  /* Öffentliche Bewerbungsseite: ohne Anmeldung */
+  /* Öffentliche Bewerbungsseite: ohne Anmeldung – nur mit eingeschaltetem Baustein Inserieren (Abschnitt 33) */
+  if (/^\/mieten(\/|$)/.test(p) && !modulAktiv('inserate')) return send(res, 404, 'Nicht gefunden');
   if (p === '/mieten' || p === '/mieten/') {
     if (M !== 'GET' && M !== 'HEAD') return send(res, 405, 'Nicht erlaubt');
     let m; try { m = await mietLaden(); } catch (e) { log('Bewerbungsseite: ' + e.message); }
@@ -1928,6 +1942,8 @@ async function handle(req, res) {
     return send(res, 302, '', 'text/plain', { Location: '/login?aussen=1' });
   }
 
+  /* Bausteine (Abschnitt 33): die Routen eines ausgeschalteten Bausteins gibt es nicht */
+  { const g = modulGesperrt(p); if (g) return p.startsWith('/api/') ? fail(res, 404, 'modul_aus', 'Der Baustein „' + MODULE[g] + '“ ist ausgeschaltet (Einstellungen › Bausteine).') : send(res, 404, 'Nicht gefunden'); }
   /* Support-Sitzung: keine Benutzer, Zugänge, Fernwartung, Zentrale und keine dauerhaften Schlüssel */
   if (u.support && /^\/(api\/)?(fernwartung|users|zentrale|zugang|password|extkey|totp|push|benutzer)(\/|$)/.test(p)) return p.startsWith('/api/') ? fail(res, 403, 'permission_denied', 'In der Support-Sitzung gesperrt.') : send(res, 403, 'In der Support-Sitzung gesperrt.');
   /* Mieter und Eigentümer: nur das Portal, nie die Verwaltungsdaten */
@@ -2488,7 +2504,7 @@ async function cli(a) {
   ZUGANG.start();
   /* gemeldet wird die installierte Paketversion (app\version.json aus Release.ps1, dieselbe Zählung wie beim Update), sonst die Programmversion */
   const paketVersion = (() => { try { return String(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'version.json'), 'utf8').replace(/^\uFEFF/, '')).version || ''); } catch (e) { return ''; } })();
-  ZENTRALE = Meldung.create({ dataDir: DATA, vorgabeUrl: CFG.zentrale || '', version: paketVersion || VERSION, log, anker: a => PROT.ankerSetzen(a), audit, bericht: zentraleBericht });
+  ZENTRALE = Meldung.create({ dataDir: DATA, vorgabeUrl: CFG.zentrale || '', schluesselDatei: CFG.lizenzSchluessel || undefined, version: paketVersion || VERSION, log, anker: a => PROT.ankerSetzen(a), audit, bericht: zentraleBericht });
   ZENTRALE.start();
   KI = Ki.create({ dataDir: DATA, log, audit, cfg: kiCfg, zentraleUrl: () => (ZENTRALE && ZENTRALE.status().url) || CFG.zentrale || '',
     lizenzKi: () => { const l = ZENTRALE && ZENTRALE.lizenz(); return l && l.zustand === 'gueltig' && l.daten ? (l.daten.ki || null) : null; },

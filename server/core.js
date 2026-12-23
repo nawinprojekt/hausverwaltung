@@ -285,7 +285,7 @@
     };
     const H = o.hostGlobals || {};
     const sb = Object.assign({
-      document: doc, localStorage: ls, sessionStorage: memStorage(), claude, HV_SERVER: { headless: true },
+      document: doc, localStorage: ls, sessionStorage: memStorage(), claude, HV_SERVER: Object.assign({ headless: true }, o.hv || {}),
       navigator: { userAgent: 'Hausverwaltung-Server', language: 'de-DE', onLine: true, clipboard: { writeText: async () => {} } },
       location: { href: (o.host || 'http://localhost') + '/', origin: o.host || 'http://localhost', host: 'localhost', hostname: 'localhost', protocol: 'http:', pathname: '/', search: '', hash: '', reload() {}, assign() {}, replace() {} },
       history: { pushState() {}, replaceState() {}, back() {} },

@@ -62,19 +62,22 @@ let KUNDEN = readJ(P.kunden, []);
 const saveKunden = () => writeJ(P.kunden, KUNDEN);
 const inEinemJahr = () => { const d = new Date(); d.setFullYear(d.getFullYear() + 1); return d.toISOString().slice(0, 10); };
 function basisUrl() { const p = +C.aussenPort || +C.httpsPort; return C.domain ? 'https://' + C.domain + (p && p !== 443 ? ':' + p : '') : 'http://' + (C.bind === '0.0.0.0' ? '127.0.0.1' : C.bind) + ':' + C.httpPort; }
+/* Fachliche Bausteine der App (Schritt 7, 23.12.2026): je Kunde gebucht oder nicht; die Lizenz trägt die Angabe, der Kundenserver nimmt sie als Obergrenze */
+const BAUSTEINE = ['fristen', 'protokoll', 'inserate', 'ablage', 'zeit'];
+const moduleVon = k => { const o = {}; BAUSTEINE.forEach(b => { o[b] = !(k.lizenz.module && k.lizenz.module[b] === false); }); return o; };
 function kundeAnlegen(o) {
   const kurz = String(o.kurz || '').trim().toLowerCase(), name = String(o.name || '').trim();
   if (!/^[a-z0-9][a-z0-9-]{1,29}$/.test(kurz)) throw new Error('Kurzname: 2–30 Zeichen, Kleinbuchstaben, Ziffern und Bindestrich (wird Teil der Tunnel-Adresse).');
   if (!name) throw new Error('Name der Verwaltung fehlt.');
   if (KUNDEN.some(k => k.kurz === kurz)) throw new Error('Diesen Kurznamen gibt es schon.');
   const nr = 'K' + (KUNDEN.reduce((m, k) => Math.max(m, +k.nr.slice(1) || 0), 1000) + 1), schluessel = neuerSchluessel();
-  const k = { nr, kurz, name, kontakt: String(o.kontakt || '').trim(), notiz: '', nachricht: '', bericht: String(o.bericht || ''), angelegt: new Date().toISOString().slice(0, 10), schluessel: sha(schluessel), gesperrt: false, tunnelHost: '', lizenz: { stufen: { tunnel: false, wartung: false, support: false }, ki: 'auto', kanal: 'stabil', bis: inEinemJahr() }, meldung: null };
+  const k = { nr, kurz, name, kontakt: String(o.kontakt || '').trim(), notiz: '', nachricht: '', bericht: String(o.bericht || ''), angelegt: new Date().toISOString().slice(0, 10), schluessel: sha(schluessel), gesperrt: false, tunnelHost: '', lizenz: { stufen: { tunnel: false, wartung: false, support: false }, ki: 'auto', kanal: 'stabil', bis: inEinemJahr(), module: { fristen: true, protokoll: true, inserate: true, ablage: true, zeit: true } }, meldung: null };
   KUNDEN.push(k); saveKunden(); log('Kunde angelegt: ' + nr + ' ' + name);
   return { nr, schluessel, url: basisUrl() };
 }
 function lizenzKey() { try { return crypto.createPrivateKey(fs.readFileSync(rel(C.lizenzSchluessel))); } catch (e) { return null; } }
 function signiere(k) {
-  const d = { kunde: k.nr, name: k.name, stufen: k.lizenz.stufen, ki: k.lizenz.ki, kanal: k.lizenz.kanal, bis: k.lizenz.bis, ausgestellt: new Date().toISOString() };
+  const d = { kunde: k.nr, name: k.name, stufen: k.lizenz.stufen, ki: k.lizenz.ki, kanal: k.lizenz.kanal, bis: k.lizenz.bis, module: moduleVon(k), ausgestellt: new Date().toISOString() };
   const daten = Buffer.from(JSON.stringify(d)).toString('base64url'), key = lizenzKey();
   return { daten, signatur: key ? crypto.sign(null, Buffer.from(daten), key).toString('base64url') : '' };
 }
@@ -98,6 +101,13 @@ if (arg[0] === 'kunde-anlegen') {
   try { const r = kundeAnlegen({ kurz: arg[1], name: arg.slice(2).join(' ') }); console.log('Kunde ' + r.nr + ' angelegt.\nFür die Verwaltung (Benutzer und Server › Zentrale und Lizenz):\n  Adresse:      ' + r.url + '\n  Kundennummer: ' + r.nr + '\n  Schlüssel:    ' + r.schluessel + '   (nur jetzt sichtbar)'); process.exit(0); } catch (e) { console.error(e.message); process.exit(1); }
 }
 if (arg[0] === 'kunden') { KUNDEN.forEach(k => console.log(k.nr + '  ' + k.kurz.padEnd(20) + (k.gesperrt ? 'GESPERRT ' : '') + k.name + '  · Lizenz bis ' + k.lizenz.bis + '  · letzte Meldung ' + (k.meldung ? k.meldung.eingang.slice(0, 16) : '–'))); process.exit(0); }
+if (arg[0] === 'baustein') {
+  const k = KUNDEN.find(x => x.kurz === arg[1] || x.nr === arg[1]);
+  if (!k) { console.error('Kunde nicht gefunden: ' + arg[1]); process.exit(1); }
+  if (!BAUSTEINE.includes(arg[2]) || !['an', 'aus'].includes(arg[3])) { console.error('Aufruf: node zentrale.js baustein <kurz|Nr> <' + BAUSTEINE.join('|') + '> an|aus'); process.exit(1); }
+  k.lizenz.module = k.lizenz.module || {}; k.lizenz.module[arg[2]] = arg[3] === 'an'; saveKunden(); log('Kunde ' + k.nr + ': Baustein ' + arg[2] + ' ' + arg[3]);
+  console.log(k.nr + ' ' + k.name + ': ' + BAUSTEINE.map(b => b + '=' + (k.lizenz.module[b] === false ? 'aus' : 'an')).join(', ') + '\nGilt mit der nächsten Meldung des Kundenservers (nachts oder „Jetzt melden“).'); process.exit(0);
+}
 if (arg[0]) { console.error('Unbekannter Befehl: ' + arg[0]); process.exit(1); }
 
 /* ---------- Fernwartung: Befehle, Diagnosen, Support-Sitzungen, Fälle ---------- */
@@ -329,6 +339,7 @@ async function zeigKunde(nr){const k=await api('GET','/api/kunde/'+encodeURIComp
  $('dt').innerHTML='<h2>'+E(k.nr)+' · '+E(k.name)+'</h2><p class="mu">Kurzname '+E(k.kurz)+' · angelegt '+E(k.angelegt)+(k.tunnelHost?' · Tunnel '+E(k.tunnelHost):'')+'</p>'+
  '<label>Name<input id="k_name" value="'+E(k.name)+'"></label><label>Kontakt<input id="k_kontakt" value="'+E(k.kontakt)+'"></label>'+
  '<p><b>Gebuchte Stufen</b> (Grundpaket mit Ferndiagnose ist immer enthalten)</p><div class="g"><label>'+ck('k_tunnel',L.stufen.tunnel)+' Tunnel</label><label>'+ck('k_wartung',L.stufen.wartung)+' Wartungsbefehle</label><label>'+ck('k_support',L.stufen.support)+' Support-Sitzung</label></div>'+
+ '<p><b>Gebuchte Bausteine</b> (Obergrenze; der Admin der Verwaltung kann darunter abschalten)</p><div class="g">'+[['fristen','Fristenübersicht'],['protokoll','Versammlungsprotokoll'],['inserate','Inserieren'],['ablage','Objektablage'],['zeit','Zeiterfassung']].map(x=>'<label>'+ck('k_m_'+x[0],!(L.module&&L.module[x[0]]===false))+' '+x[1]+'</label>').join('')+'</div>'+
  '<label>KI<select id="k_ki">'+[['auto','automatisch nach Hardware'],['cloud','Cloud-Anbindung'],['aus','aus']].map(o=>'<option value="'+o[0]+'"'+(L.ki==o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></label>'+
  '<label>Update-Kanal<select id="k_kanal">'+['stabil','test'].map(o=>'<option'+(L.kanal==o?' selected':'')+'>'+o+'</option>').join('')+'</select></label>'+
  '<label>Lizenz gültig bis<input type="date" id="k_bis" value="'+E(L.bis)+'"></label>'+
@@ -339,7 +350,7 @@ async function zeigKunde(nr){const k=await api('GET','/api/kunde/'+encodeURIComp
  (k.protokollBruch?'<div style="border:1px solid #b42318;border-radius:8px;padding:8px 10px;margin:10px 0;color:#b42318"><b>Änderungsprotokoll verändert</b> ('+dt(k.protokollBruch.zeit)+'): '+E(k.protokollBruch.text)+'<br><span class="mu">Mit der Verwaltung klären (Wiederherstellung einer alten Sicherung? Eingriff in den Datenordner?), dann quittieren.</span> <button class="s" id="k_pq">Geklärt, quittieren</button></div>':'')+
  '<h3>Letzte Meldungen</h3>'+(k.verlauf.length?'<table><tr><th>Eingang</th><th>Version</th><th>Sicherung</th><th>Update</th><th>Zugang</th><th>Platte frei</th><th>KI-Stufe</th></tr>'+k.verlauf.map(m=>{const d=m.daten||{},r=d.rechner||{};return '<tr><td>'+dt(m.eingang)+'</td><td>'+E(d.version)+'</td><td>'+E(d.sicherung&&d.sicherung.letzte)+'</td><td>'+E(d.update?d.update.ergebnis+' '+(d.update.nach||''):'–')+'</td><td>'+E(d.zugang?d.zugang.modus+(d.zugang.zertTage!=null?' · Zert. '+d.zugang.zertTage+' T.':''):'–')+'</td><td>'+E(r.platte?r.platte.freiGB+' von '+r.platte.gesamtGB+' GB':'–')+'</td><td>'+E(r.kiStufe)+'</td></tr>'}).join('')+'</table>':'<p class="mu">Noch keine Meldung.</p>')+
  (k.meldung?'<details><summary>Letzte Meldung vollständig</summary><pre>'+E(JSON.stringify(k.meldung.daten,null,1))+'</pre></details>':'')+fwKunde(k);
- $('k_sp').onclick=async()=>{try{await api('PUT','/api/kunde/'+encodeURIComponent(nr),{name:$('k_name').value,kontakt:$('k_kontakt').value,nachricht:$('k_nachricht').value,notiz:$('k_notiz').value,gesperrt:$('k_gesperrt').checked,lizenz:{stufen:{tunnel:$('k_tunnel').checked,wartung:$('k_wartung').checked,support:$('k_support').checked},ki:$('k_ki').value,kanal:$('k_kanal').value,bis:$('k_bis').value}});$('k_r').innerHTML='<p>✓ gespeichert – die Verwaltung bekommt die neue Lizenz mit der nächsten Meldung.</p>';load()}catch(e){$('k_r').textContent=e.message}};
+ $('k_sp').onclick=async()=>{try{await api('PUT','/api/kunde/'+encodeURIComponent(nr),{name:$('k_name').value,kontakt:$('k_kontakt').value,nachricht:$('k_nachricht').value,notiz:$('k_notiz').value,gesperrt:$('k_gesperrt').checked,lizenz:{stufen:{tunnel:$('k_tunnel').checked,wartung:$('k_wartung').checked,support:$('k_support').checked},module:{fristen:$('k_m_fristen').checked,protokoll:$('k_m_protokoll').checked,inserate:$('k_m_inserate').checked,ablage:$('k_m_ablage').checked,zeit:$('k_m_zeit').checked},ki:$('k_ki').value,kanal:$('k_kanal').value,bis:$('k_bis').value}});$('k_r').innerHTML='<p>✓ gespeichert – die Verwaltung bekommt die neue Lizenz mit der nächsten Meldung.</p>';load()}catch(e){$('k_r').textContent=e.message}};
  if($('k_pq'))$('k_pq').onclick=async()=>{try{await api('PUT','/api/kunde/'+encodeURIComponent(nr),{protokollQuittiert:true});load();zeigKunde(nr)}catch(e){alert(e.message)}};
 $('k_sl').onclick=async()=>{if(!confirm('Neuen Schlüssel erzeugen? Der alte gilt sofort nicht mehr; die Verwaltung muss den neuen eintragen.'))return;try{$('k_r').innerHTML=zugangstext(await api('POST','/api/kunde/'+encodeURIComponent(nr)+'/schluessel'))}catch(e){$('k_r').textContent=e.message}};
  $('k_tu').onclick=async()=>{try{const r=await api('POST','/api/kunde/'+encodeURIComponent(nr)+'/tunnel');$('k_r').innerHTML='<div class="box">In der Software unter <b>Zugang von außen › Tunnel</b> eintragen:<br>Adresse: <code>'+E(r.host)+'</code><br>Relay der Zentrale: <code>'+E(r.relay)+'</code><br>Zugangsschlüssel: <code>'+E(r.token)+'</code><br><span class="mu">Nur jetzt sichtbar. Die Stufe Tunnel ist damit gebucht.</span></div>';load()}catch(e){$('k_r').textContent=e.message}};
@@ -447,6 +458,7 @@ async function verwaltung(req, res) {
         ['name', 'kontakt', 'notiz', 'nachricht'].forEach(f => { if (j[f] !== undefined) k[f] = String(j[f]).slice(0, 2000); });
         if (j.protokollQuittiert && k.protokollBruch) { log('Kunde ' + k.nr + ': Bruch im Änderungsprotokoll quittiert (' + k.protokollBruch.text + ')'); k.protokollGeklaert = (k.protokollGeklaert || []).concat([Object.assign({ quittiert: new Date().toISOString() }, k.protokollBruch)]).slice(-20); k.protokollBruch = null; }
         if (L.stufen) for (const s of ['tunnel', 'wartung', 'support']) k.lizenz.stufen[s] = !!L.stufen[s];
+        if (L.module) { k.lizenz.module = k.lizenz.module || {}; for (const b of BAUSTEINE) if (L.module[b] !== undefined) k.lizenz.module[b] = !!L.module[b]; }
         ['ki', 'kanal', 'bis'].forEach(f => { if (L[f]) k.lizenz[f] = L[f]; });
         if (j.gesperrt !== undefined && !!j.gesperrt !== k.gesperrt) {
           k.gesperrt = !!j.gesperrt;

@@ -14,6 +14,9 @@ const crypto = require('crypto');
 
 const DEF = { url: '', kunde: '', schluessel: '', an: true };
 const STUFEN = [['tunnel', 'Tunnel über die Zentrale'], ['wartung', 'Wartungsbefehle aus der Zentrale'], ['support', 'Support-Sitzung nach Freigabe']];
+/* Fachliche Bausteine der App (Schritt 7, 23.12.2026): die Lizenz nennt, welche gebucht sind; fehlt die Angabe, gelten alle als gebucht */
+const MODULE = [['fristen', 'Fristenübersicht'], ['protokoll', 'Versammlungsprotokoll'], ['inserate', 'Inserieren'], ['ablage', 'Objektablage'], ['zeit', 'Zeiterfassung']];
+const modAlle = () => MODULE.map(([k, name]) => ({ k, name, gebucht: true }));
 
 function kiStufe(ramGB, kerne) { return ramGB >= 32 && kerne >= 12 ? 2 : ramGB >= 16 && kerne >= 6 ? 1 : 0; }
 const okUrl = u => { try { const x = new URL(u); return x.protocol === 'https:' || (x.protocol === 'http:' && /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(x.hostname)); } catch (e) { return false; } };
@@ -33,14 +36,15 @@ function create(o) {
   /* --- Lizenz prüfen --- */
   function lizenz() {
     const L = ST.lizenz;
-    if (!L || !L.daten) return { zustand: 'keine', text: 'Noch keine Lizenz von der Zentrale erhalten.' };
-    let d; try { d = JSON.parse(Buffer.from(L.daten, 'base64url').toString('utf8')); } catch (e) { return { zustand: 'falsch', text: 'Lizenz nicht lesbar.' }; }
+    if (!L || !L.daten) return { zustand: 'keine', text: 'Noch keine Lizenz von der Zentrale erhalten.', module: modAlle() };
+    let d; try { d = JSON.parse(Buffer.from(L.daten, 'base64url').toString('utf8')); } catch (e) { return { zustand: 'falsch', text: 'Lizenz nicht lesbar.', module: modAlle() }; }
     let sig = 'ungeprueft';
     try { const k = crypto.createPublicKey(fs.readFileSync(PUB)); sig = L.signatur && crypto.verify(null, Buffer.from(L.daten), k, Buffer.from(L.signatur, 'base64url')) ? 'ok' : 'falsch'; } catch (e) { sig = fs.existsSync(PUB) ? 'falsch' : 'ungeprueft'; }
     const stufen = STUFEN.map(([k, name]) => ({ k, name, gebucht: !!(d.stufen && d.stufen[k]) }));
-    const r = { daten: d, stufen, signatur: sig, kundePasst: !S.kunde || d.kunde === S.kunde, tage: d.bis ? Math.floor((Date.parse(d.bis + 'T23:59:59') - Date.now()) / 864e5) : null };
-    if (sig === 'falsch') return Object.assign(r, { zustand: 'falsch', text: 'Die Signatur der Lizenz stimmt nicht. Bitte die Zentrale anrufen.' });
-    if (!r.kundePasst) return Object.assign(r, { zustand: 'falsch', text: 'Die Lizenz gehört zu einer anderen Kundennummer.' });
+    const module = MODULE.map(([k, name]) => ({ k, name, gebucht: !(d.module && d.module[k] === false) }));
+    const r = { daten: d, stufen, module, signatur: sig, kundePasst: !S.kunde || d.kunde === S.kunde, tage: d.bis ? Math.floor((Date.parse(d.bis + 'T23:59:59') - Date.now()) / 864e5) : null };
+    if (sig === 'falsch') return Object.assign(r, { zustand: 'falsch', module: modAlle(), text: 'Die Signatur der Lizenz stimmt nicht. Bitte die Zentrale anrufen.' });
+    if (!r.kundePasst) return Object.assign(r, { zustand: 'falsch', module: modAlle(), text: 'Die Lizenz gehört zu einer anderen Kundennummer.' });
     if (r.tage !== null && r.tage < 0) return Object.assign(r, { zustand: 'abgelaufen', text: 'Die Lizenz ist abgelaufen. Alles läuft weiter; gebuchte Zusatzstufen ruhen bis zur Verlängerung.' });
     return Object.assign(r, { zustand: 'gueltig', text: sig === 'ok' ? 'Lizenz gültig und von der Zentrale signiert.' : 'Lizenz gültig (Signatur nicht prüfbar: lizenz-oeffentlich.pem fehlt).' });
   }
@@ -125,4 +129,4 @@ function create(o) {
   return { start, setzen, status, melden, vorschau, lizenz, gebucht, bereit, anfrage, kunde: () => S.kunde, schluesselDatei: PUB, _intern: { faellig, kiStufe, versatzMin } };
 }
 
-module.exports = { create, kiStufe, STUFEN };
+module.exports = { create, kiStufe, STUFEN, MODULE };

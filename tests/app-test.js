@@ -1278,6 +1278,22 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ok(aus35 === 'false|false|0|true', 'Ausschalten: keine Übungsdaten mehr (auch nicht im Papierkorb), alle echten Einträge noch da, das Änderungsprotokoll behält die Historie', aus35);
     ev("S.t='Tickets';S.tutDoc=0");
   }
+  /* 36. Bausteine-Schalter (Schritt 7, 23.12.2026): Lizenz als Obergrenze, Admin-Schalter darunter; aus = Reiter, Unterpunkte, Einstellungskarten, Automatiken und Touren des Bausteins weg, der Rest läuft */
+  {
+    const m36 = ev("D.me='Admin';R();[MODS.length,MODS.map(m=>m.k).join('+'),MODS.every(m=>modOn(m.k)),/<h3>Bausteine<\\/h3>/.test(settings()),T.includes('Fristen'),GR['Büro'].some(e=>e[0]=='Jahresplaner'),SU.Tickets.includes('Fristen-Automatik'),typeof XO['Unterlagen']].join('|')");
+    ok(m36 === '5|fristen+protokoll+inserate+ablage+zeit|true|true|true|false|false|function', 'Fünf Bausteine angemeldet und eingeschaltet, Karte „Bausteine“ in den Einstellungen, Reiter Fristen da, alte Plätze nicht doppelt', m36);
+    const f36 = ev("modSet('fristen',false);[modOn('fristen'),T.includes('Fristen'),tabOK('Fristen'),GR['Büro'].some(e=>e[0]=='Jahresplaner')&&GR['Büro'].some(e=>e[0]=='Verträge & Versicherungen'),SU.Tickets.indexOf('Fristen-Automatik')==SU.Tickets.indexOf('Liste')+1,fzBellItems().length+fzDueT().length+fzMailAlle(0).length,hiWege().some(w=>w.st.some(s=>s.a=='Fristen')),hiWege().some(w=>w.id=='tut_objekt'||w.id=='tut_abwesend'),S.t].join('|')");
+    ok(f36 === 'false|false|false|true|true|0|false|false|Tickets', 'Fristenübersicht aus: Reiter weg, Jahresplaner und Verträge wieder unter Büro, Fristen-Automatik wieder unter Tickets, Glocke und Tagesmail still, keine Fristen-Touren', f36);
+    const f36b = ev("modSet('fristen',true);[T.includes('Fristen'),GR['Büro'].some(e=>e[0]=='Jahresplaner'),SU.Tickets.includes('Fristen-Automatik'),hiWege().some(w=>w.id=='tut_objekt')].join('|')");
+    ok(f36b === 'true|false|false|true', 'Wieder ein: Reiter zurück, alte Plätze wieder nur Verweise, Touren zurück', f36b);
+    const z36 = ev("modSet('zeit',false);const a=XV.Zeiterfassung('Arbeitszeit')||'';const r=[modOn('zeit'),GR.Zeiterfassung.some(e=>e[0]=='Krankmeldungen'),SU.Zeiterfassung.includes('Krankmeldungen'),/Stempeluhr/.test(a),settings().includes(ztEinstCard()),hiWege().some(w=>w.id=='tut_abwesend')];modSet('zeit',true);r.push(/Stempeluhr/.test(XV.Zeiterfassung('Arbeitszeit')||''),settings().includes(ztEinstCard()),GR.Zeiterfassung.some(e=>e[0]=='Krankmeldungen'));r.join('|')");
+    ok(z36 === 'false|false|false|false|false|false|true|true|true', 'Zeiterfassung aus: Krankmeldungen weg, Arbeitszeit ohne Stempeluhr, Einstellungskarte weg, Tour „Mitarbeiter abwesend“ weg – wieder ein: alles zurück', z36);
+    const a36 = ev("window.HV_SERVER={module:{ablage:false}};R();const r=[modLiz('ablage'),modAdm('ablage'),modOn('ablage'),typeof XO['Unterlagen'],XV.DokumenteV()==dokView(),settings().includes(oaEinrichtCard()),/nicht gebucht/.test(settings()),hiWege().some(w=>w.id=='tut_heizkosten'||w.id=='tut_versammlung')];modSet('ablage',true);r.push(modOn('ablage'));delete window.HV_SERVER;R();r.push(modOn('ablage'),typeof XO['Unterlagen'],XV.DokumenteV()!=dokView());r.join('|')");
+    ok(a36 === 'false|true|false|undefined|true|false|true|false|false|true|function|true', 'Lizenz als Obergrenze: Objektablage nicht gebucht → bisherige Dokumentenablage, keine Registerkarte Unterlagen, keine Einstellungskarte, Admin kann nicht einschalten; ohne Lizenzgrenze wieder da', a36);
+    const p36 = ev("modSet('protokoll',false);modSet('inserate',false);const a=XV.Vermietung('Inserate');const r=[modOn('protokoll'),modOn('inserate'),hiWege().some(w=>w.id=='tut_versammlung'||w.id=='tut_kuendigung'),/<h3>Bausteine<\\/h3>/.test(settings())];modSet('protokoll',true);modSet('inserate',true);r.push(XV.Vermietung('Inserate')!==a,hiWege().some(w=>w.id=='tut_kuendigung'),MODS.every(m=>modOn(m.k)),JSON.stringify(cfg().module));r.join('|')");
+    ok(p36 === 'false|false|false|true|true|true|true|{}', 'Versammlungsprotokoll und Inserieren aus: Touren weg, Inserate-Ansicht die bisherige; wieder ein: alles zurück, Einstellung leer', p36);
+    ev("S.t='Tickets'");
+  }
   ok(errors.length === 0, 'Keine Fehler in der Konsole', errors.slice(0, 5));
   timers.forEach(h => clearTimeout(h));
   done();

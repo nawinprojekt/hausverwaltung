@@ -237,3 +237,4 @@ Abläufe von Anfang bis Ende (zusätzlich zu den Unterpunkten):
 | ☐ | Ablauf | 14 | Versammlung beendet → Unterschriftstermin, Ablage, Versand, Frist erledigt | Tour „Verbindung 3“; im Browser noch nicht durchgespielt |
 | ☐ | Ablauf | 15 | Kündigung erfasst → Kette, Inserat, Veröffentlichung, Deaktivierung | Tour „Verbindung 4“; im Browser noch nicht durchgespielt |
 | ☐ | Ablauf | 16 | Mitarbeiter abwesend → Meldung, Vertretung, Fristen gehen über, Outlook | Tour „Verbindung 5“; im Browser noch nicht durchgespielt |
+| ☐ | Einstellungen | Bausteine | Fünf Bausteine mit Lizenzstand und Ein/Aus; Lizenz der Zentrale als Obergrenze; Aus verbirgt Reiter, Unterpunkte, Einstellungskarten, Automatiken, Server-Routen und Touren gemeinsam, alte Plätze kehren zurück | Neu am 23.12.2026 (Schritt 7); app-test Abschnitt 36, tests/modul-test.js; im Browser noch nicht durchgegangen |
