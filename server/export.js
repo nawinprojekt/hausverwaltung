@@ -40,7 +40,7 @@ const ORDNER = [
   }],
   ['06 Vermarktung', { expose: 'Exposés', inserate: 'Inserate', anfragen: 'Anfragen (Interessenten)', besicht: 'Besichtigungen', selbst: 'Selbstauskünfte', suchprofile: 'Suchprofile', maklervertr: 'Maklerverträge' }],
   ['07 Personal', { tzeit: 'Arbeitszeit', zeit: 'Zeiterfassung', urlaub: 'Urlaub', weiterb: 'Weiterbildung', bonus: 'Bonusverteilungen' }],
-  ['08 Schreiben', { doks: 'Schreiben (Briefe und Entwürfe)', dokumente: 'Dokumente (Akte)', vdok: 'Vertragsdokumente' }],
+  ['08 Schreiben', { doks: 'Schreiben (Briefe und Entwürfe)', dokumente: 'Dokumente (Akte und Objektablage)', vdok: 'Vertragsdokumente', ableingang: 'Objektablage – Eingang', abljournal: 'Objektablage – Journal', loeschliste: 'Objektablage – Löschliste (Aufbewahrungsfristen)', ablmig: 'Objektablage – Überführungen alter Ordner' }],
   ['09 Protokolle', { chlog: 'Änderungsprotokoll der App', importlog: 'Import-Protokoll', trash: 'Papierkorb (gelöschte Einträge)' }]
 ];
 const WEITERE = '09 Protokolle/Weitere Listen';

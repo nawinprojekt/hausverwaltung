@@ -52,6 +52,8 @@
   "ton": { "typ": "whisper", "url": "http://127.0.0.1:8178", "exe": "C:\\Hausverwaltung\\sprache\\whisper-server.exe", "modellDatei": "C:\\Hausverwaltung\\sprache\\modelle\\ggml-large-v3-turbo.bin", "sprache": "de", "start": true, "threads": 0 },
   "ton_beispiel_aus": { "typ": "aus" },
   "ton_beispiel_openai_kompatibel": { "typ": "openai", "url": "http://127.0.0.1:8000", "modell": "Systran/faster-whisper-large-v3", "sprache": "de", "key": "" },
+  "ocr": { "exe": "C:\\Hausverwaltung\\ocr\\tesseract.exe", "tessdata": "C:\\Hausverwaltung\\ocr\\tessdata", "sprache": "deu", "psm": 3, "seiten": 5, "zeitS": 120 },
+  "ocr_beispiel_aus": { "typ": "aus" },
   "innenNetze": ["203.0.113.0/24"],
   "filesBackupDir": "/mnt/storagebox/hausverwaltung",
   "backupKey": "",

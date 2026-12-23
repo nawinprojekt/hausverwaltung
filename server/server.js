@@ -32,6 +32,7 @@ const Mime = require('./mime.js');
 const Export = require('./export.js');
 const Sicherung = require('./sicherung.js');
 const Ton = require('./ton.js');
+const Ocr = require('./ocr.js');
 
 const VERSION = '1.0';
 const DIR = __dirname;
@@ -378,7 +379,7 @@ function mailName() { return CFG.mail.type === 'graph' ? 'Outlook (Microsoft 365
 function serveApp(req, res, u) {
   let html;
   try { html = appHtml(); } catch (e) { return send(res, 500, 'Die App-Datei wurde nicht gefunden: ' + APP); }
-  const info = { v: VERSION, name: CFG.name, user: { id: u.id, name: u.name, role: u.role }, mail: mailName(), drafts: CFG.mail.type === 'graph', kal: '/kalender/' + CAL_TOKEN + '.ics', kalGraph: !!(CFG.calendar.graph && CFG.mail.type === 'graph'), maxUploadMB: CFG.maxUploadMB, epoch: EPOCH, ton: !!(TON && TON.aktiv()), tonTyp: TON ? TON.typ() : 'aus' };
+  const info = { v: VERSION, name: CFG.name, user: { id: u.id, name: u.name, role: u.role }, mail: mailName(), drafts: CFG.mail.type === 'graph', kal: '/kalender/' + CAL_TOKEN + '.ics', kalGraph: !!(CFG.calendar.graph && CFG.mail.type === 'graph'), maxUploadMB: CFG.maxUploadMB, epoch: EPOCH, ton: !!(TON && TON.aktiv()), ocr: !!(OCR && OCR.aktiv()), tonTyp: TON ? TON.typ() : 'aus' };
   const inj = '<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="' + esc(CFG.themeColor || '#1f5fbf') + '"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="apple-touch-icon" href="/icon-192.png"><script>window.HV_SERVER=' + JSON.stringify(info).replace(/</g, '\\u003c') + '</script>';
   html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, m => m + inj) : inj + html;
   send(res, 200, html, 'text/html; charset=utf-8');
@@ -499,6 +500,7 @@ function download(req, res, id, u) {
   if (!FILE_ID.test(id)) return fail(res, 404, 'not_found');
   const meta = readJson(path.join(P.files, id + '.json'), null), f = path.join(P.files, id);
   if (!meta || !fs.existsSync(f)) return fail(res, 404, 'not_found', 'Datei nicht gefunden');
+  if (u && u.role !== 'portal' && !ablDarf(u, id)) return fail(res, 403, 'permission_denied', 'Diese Unterlage ist für dich nicht freigegeben (Vertraulichkeit – der Admin stellt das unter Firma › Mitarbeiter ein).');
   if (u && u.role === 'portal' && meta.by !== u.id) {
     const pd = Core.portalData(Core.docsToD(store), u.zid);
     if (!pd || !pd.files.includes(id)) return fail(res, 404, 'not_found', 'Datei nicht gefunden');
@@ -933,6 +935,25 @@ const BANK = Bank.create({
 const PORTALE = Portale.create({ file: path.join(DATA, 'portale.json'), secret: SECRET.portalKey, log, files: P.files });
 /* Recht „Inserate veröffentlichen“ (Entscheidung 23.12.2026): Admins immer, Mitarbeiter nur mit Häkchen in der Mitarbeiterliste der App (Feld inspub); Deaktivieren darf jede Person mit Schreibrecht */
 function insDarf(u) { if (!u || u.role === 'lesen') return false; if (u.role === 'admin') return true; const D = Core.docsToD(store) || {}; const m = (D.ma || []).find(x => x && x.name === u.name); return !!(m && m.inspub); }
+/* Objektablage (Abschnitt 30): Leserecht je Datei – dieselbe Regel wie in der App (oaLesen). Standard: jeder liest alles; der Admin begrenzt je Person die Stufe (vertMax),
+   nimmt Objekte oder Ordner aus (ablAus) und vergibt die Personalrolle. Personalakten lesen Admin, die Person selbst, ihre Vorgesetzten und Personalrollen. */
+function ablDarf(u, id) {
+  if (!u || u.role === 'admin') return true;
+  const D = Core.docsToD(store) || {}, d = (D.dokumente || []).find(x => x && !x.geloescht && (x.url === '/api/files/' + id || x.fid === id));
+  if (!d) return true;
+  const ma = D.ma || [], m = ma.find(x => x && String(x.uid || '') === String(u.id)) || ma.find(x => x && x.name === u.name) || null;
+  const unter = pid => { let p = ma.find(x => x && x.id === pid), n = 0; while (m && p && p.vorg && n++ < 12) { if (p.vorg === m.name) return true; p = ma.find(x => x && x.name === p.vorg); } return false; };
+  if (d.personal) return !!(m && (m.id === d.personal || unter(d.personal) || m.personal === 'alle' || (m.personal === 'bereich' && unter(d.personal))));
+  const abl = (D.cfg && D.cfg.ablage) || {}, o = d.obj ? (D.objekte || []).find(x => x && x.name === d.obj) : null, g = /^WEG/.test(String((o && o.art) || '')) ? 'WEG' : 'MV';
+  const f = ((abl.baum || {})[g] || []).find(x => x && x.nr === d.ordner);
+  const stufe = d.vert != null && d.vert !== '' ? +d.vert : (f && f.vert ? +f.vert : 0), max = m && m.vertMax != null && m.vertMax !== '' ? +m.vertMax : 2;
+  if (stufe > max) return false;
+  const aus = String((m && m.ablAus) || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+  return !aus.some(a => a === String(d.obj || '').toLowerCase() || a === String(d.ordner || '').toLowerCase());
+}
+function bodyRaw(req, max) {
+  return new Promise((res, rej) => { const ch = []; let n = 0; req.on('data', d => { n += d.length; if (n > max) { req.destroy(); rej(Object.assign(new Error('Die Datei ist größer als ' + Math.round(max / 1048576) + ' MB.'), { status: 413 })); return; } ch.push(d); }); req.on('end', () => res(Buffer.concat(ch))); req.on('error', rej); });
+}
 /* Zugang von außen (direkt mit Portfreigabe oder Tunnel über die Zentrale), Zertifikat von Let's Encrypt – siehe zugang.js */
 let ZUGANG = null;
 function zugangPage() {
@@ -980,6 +1001,7 @@ let ZENTRALE = null;
    Einstellungen: config.json "ki" (Schlüssel für die Cloud nur dort) und data/ki.json (Seite /ki, ohne Schlüssel). */
 let KI = null;
 let TON = null; // Tonaufnahme der Versammlung und Spracherkennung (ton.js, Abschnitt 29)
+let OCR = null; // Texterkennung für Scans in der Objektablage (ocr.js, Abschnitt 30)
 let FERN = null;
 const KI_FELDER = ['modus', 'art', 'laufzeit', 'tagModell', 'nachtModell', 'vramGB', 'nachtVon', 'nachtBis', 'nachtMax'];
 const kiCfg = () => Object.assign({}, CFG.ki || {}, readJson(path.join(DATA, 'ki.json'), {}), { key: (CFG.ki && CFG.ki.key) || '' });
@@ -1447,10 +1469,11 @@ async function nightlyCheck(trigger) {
     try {
       const items = inboxTake();
       const mailOn = CFG.mail && (CFG.mail.type === 'smtp' || CFG.mail.type === 'graph');
-      r = await runApp({ tasks: (items.length ? [{ fn: 'eingang', arg: items }] : []).concat([{ fn: 'fzMailAlle', arg: mailOn ? 1 : 0 }, { fn: 'vsTonNacht', arg: 0 }]) });
+      r = await runApp({ tasks: (items.length ? [{ fn: 'eingang', arg: items }] : []).concat([{ fn: 'fzMailAlle', arg: mailOn ? 1 : 0 }, { fn: 'vsTonNacht', arg: 0 }, { fn: 'oaNacht', arg: 0 }]) });
       inboxDone(items, r.tasks && r.tasks.eingang);
       try { r.tagesmails = await tagesmails(r.tasks && r.tasks.fzMailAlle, mailOn); } catch (e) { log('Tagesmail: ' + e.message); }
       try { bwFilesTidy(); } catch (e) { log('Bewerber-Dateien: ' + e.message); }
+      if (r.tasks && r.tasks.oaNacht) r.ablage = r.tasks.oaNacht; // Löschliste der Objektablage (Abschnitt 30)
       try { const tn = TON ? TON.aufraeumen(r.tasks && r.tasks.vsTonNacht) : null; if (tn) r.ton = { geloescht: tn.geloescht.length, verwaist: tn.verwaist.length, behalten: tn.behalten }; } catch (e) { log('Tonaufnahmen: ' + e.message); }
     } catch (e) { r = { ok: false, fehler: e.message }; }
     r.at = new Date().toISOString().replace('T', ' ').slice(0, 16); r.dauer = Math.round((Date.now() - t0) / 1000) + ' s'; r.anlass = trigger;
@@ -2008,9 +2031,19 @@ async function handle(req, res) {
   }
   if (p === '/api/events' && M === 'GET') return events(req, res, u);
 
+  /* Objektablage (Abschnitt 30): Texterkennung für Scans mit Tesseract auf diesem Server – Bild oder Scan-PDF als Rohdaten, Antwort { text, seiten, dauer } */
+  if (p === '/api/ocr' && M === 'GET') return json(res, 200, OCR ? OCR.info() : { aktiv: false });
+  if (p === '/api/ocr' && M === 'POST') {
+    if (u.role === 'lesen') return fail(res, 403, 'permission_denied', 'Nur mit Schreibrecht.');
+    if (!OCR || !OCR.aktiv()) return fail(res, 503, 'ocr_aus', 'Keine Texterkennung eingerichtet – Tesseract mit deutscher Sprachdatei in config.json › ocr eintragen oder Setup mit -Texterkennung ausführen (LIESMICH Abschnitt 30).');
+    let buf; try { buf = await bodyRaw(req, 48 * 1048576); } catch (e) { return fail(res, e.status || 400, 'invalid_argument', e.message); }
+    if (!buf.length) return fail(res, 400, 'invalid_argument', 'Keine Daten.');
+    try { const r = await OCR.erkennen(buf, String(req.headers['content-type'] || '')); audit(u.name, 'texterkennung', r.seiten + ' Seite(n), ' + buf.length + ' Bytes, ' + r.dauer + ' ms'); return json(res, 200, r); }
+    catch (e) { return fail(res, e.code === 'ocr_pdf' ? 422 : e.code === 'ocr_aus' ? 503 : 500, e.code || 'ocr_fehler', e.message); }
+  }
   if (p === '/api/files' && M === 'POST') return upload(req, res, u);
   const fm = /^\/api\/files\/([a-f0-9]+)$/.exec(p);
-  if (fm && (M === 'GET' || M === 'HEAD')) return download(req, res, fm[1]);
+  if (fm && (M === 'GET' || M === 'HEAD')) return download(req, res, fm[1], u); // u: Leserecht je Datei (Objektablage, Abschnitt 30)
   if (fm && M === 'DELETE') return removeFile(res, u, fm[1]);
 
   /* Tonaufnahme der Versammlung (Abschnitt 29): Teile in Text umwandeln und – nur mit Einwilligung aller Anwesenden – verschlüsselt aufbewahren.
@@ -2367,6 +2400,7 @@ async function cli(a) {
     hinweis: x => { inboxAdd([Object.assign({ quelle: 'hinweis', datum: today(), von: '', name: 'KI-Nachtprüfung' }, x)]); scheduleInbox(1000); } });
   KI.start();
   TON = Ton.create({ dataDir: DATA, log, audit, cfg: () => CFG.ton || {}, key: SECRET.tonKey });
+  OCR = Ocr.create({ cfg: () => CFG.ocr || {}, log });
   if (TON.start()) log('Spracherkennung: whisper-server wird vom Server gestartet (config.json › ton).'); else if (TON.aktiv()) log('Spracherkennung: ' + TON.typ() + ' unter ' + (CFG.ton.url || Ton.DEF.url) + ' (wird nicht vom Server gestartet).');
   FERN = Fern.create({ dataDir: DATA, log, audit, version: VERSION, root: path.join(__dirname, '..', '..'), schluesselDatei: ZENTRALE.schluesselDatei,
     zentrale: { bereit: () => ZENTRALE.bereit(), kunde: () => ZENTRALE.kunde(), gebucht: k => ZENTRALE.gebucht(k), anfrage: (pf, b) => ZENTRALE.anfrage(pf, b) },
