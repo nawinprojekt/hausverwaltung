@@ -4,6 +4,8 @@ Erzeugt aus der Navigation der Software (tests/render-test.js liste). Status: �
 
 **Durchgegangen am 17.12.2026** auf dem Testserver im Browser (Sichtprüfung aller Ansichten, Abläufe 1–11 mit Testdaten durchgespielt). Ergebnis: alle Zeilen geprüft; 18 Fehler in `index.html` behoben (in den Anmerkungen mit „behoben“ markiert, Zusammenfassung in AUSBAUPLAN.md, Nachtrag „Prüfliste durchgegangen“), 8 Verbesserungen notiert (✎). Tests danach: app-test 193 bestanden, render-test 231 Ansichten ohne Fehler.
 
+**Vor der Auslieferung (Auftrag vom 22.12.2026, noch offen):** Fristen (§ 556 BGB, § 24 und § 28 WEG, interne Ziele), Arbeitszeit (ArbZG, Pausen, Ruhezeit, Nachweis), Tonaufnahme und Mitschrift (DSGVO, § 201 StGB), Mitarbeiterdaten (Krankmeldung, Leserechte, Gehalt) und Bonus rechtlich prüfen lassen, bevor eine Verwaltung damit arbeitet. Dieser Hinweis wird vor der Auslieferung wiederholt.
+
 | Status | Bereich | Teil | Unterpunkt | Anmerkung |
 |---|---|---|---|---|
 | ☑ | Verträge | Verträge | Anruf-Assistent | Ablauf 2: Vertragsentwurf und Neuvermietung aus dem Assistenten geprüft |

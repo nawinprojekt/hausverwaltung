@@ -176,9 +176,9 @@ Jeder Schritt endet mit Tests (`tests/*.js`), einem Stand auf dem lokalen Testse
 
 **Schritt 0 – Fundament (klein, mehrere kleine Commits)**
 0a **Verschoben ans Ende als Schritt 7 (Entscheidung 23.12.2026).** Modulschalter je Kunde: eine Liste der fachlichen Bausteine mit Ein/Aus (Lizenz als Obergrenze, Admin schaltet darunter ab; Entscheidung 22.12.2026), die Ansichten, Fristen-Automatiken, Server-Routen und Tutorial-Themen eines Bausteins gemeinsam verbirgt; Rest läuft weiter. Danach die bestehenden Teile daran anmelden.
-0b Stammdaten: Verwaltungsart Gewerbe als sechste Art (Entscheidung 22.12.2026), Feld Objektnummer, Bundesland der Verwaltung (Entscheidung 23.12.2026: Standard für alle, Abweichung je Mitarbeiter nur als Option), Mailadresse je Mitarbeiter.
-0c Änderungsprotokoll: alle betroffenen Listen in `CH_COLS`, volle alt/neu-Werte für Statusfelder, Verlauf je Datensatz abrufbar (Grundlage für „beim Draufzeigen“).
-0d Datenmodell-Version mit Migrationsschritten, die rückwärts laufen können, und Sicherung davor.
+0b ✔ umgesetzt 23.12.2026 (Branch fundament) – Stammdaten: Verwaltungsart Gewerbe als sechste Art (Entscheidung 22.12.2026), Feld Objektnummer, Bundesland der Verwaltung (Entscheidung 23.12.2026: Standard für alle, Abweichung je Mitarbeiter nur als Option), Mailadresse je Mitarbeiter.
+0c ✔ umgesetzt 23.12.2026 – Änderungsprotokoll: alle betroffenen Listen in `CH_COLS`, volle alt/neu-Werte für Statusfelder, Verlauf je Datensatz abrufbar (Grundlage für „beim Draufzeigen“).
+0d ✔ umgesetzt 23.12.2026 – Datenmodell-Version mit Migrationsschritten, die rückwärts laufen können, und Sicherung davor.
 
 **Schritt 1 – Fristenübersicht (mittel)**
 1a Matrix nur lesend über die vorhandenen Stände (Jahresplaner-Logik, Heizkosten-Stand, ETV, Wirtschaftsplan), Jahr umschaltbar, je Objekt „gilt / gilt nicht“.

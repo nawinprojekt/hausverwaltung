@@ -977,6 +977,46 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ok(csv.rk === 0 && csv.b.rk === 1 && !csv.b.rks && csv.row, 'CSV ohne Kennungen: Rücklastschrift nur markiert, Zuordnung bleibt Handarbeit', csv);
     ev('D.soll=D.soll.filter(s=>s.id!="rk1"&&s.rkvon!="rk1");D.bank=D.bank.filter(b=>!/^rkb/.test(b.id)&&b.e2e!="Srk1"&&!(b.vz||"").startsWith("RUECKLASTSCHRIFT Miete 10/2026"));D.zlauf=D.zlauf.filter(z=>!(z.items||[]).includes("rk1"));D.doks=D.doks.filter(d=>d.quelle!="Rücklastschrift");const z=L("zugaenge").find(x=>x.id=="z3");["rksperre","rkn","prot","mref","mdat","mst","iban","mlast"].forEach(k=>delete z[k]);delete L("objekte").find(x=>x.name=="Haus A").iban;$("mo").innerHTML=""');
   }
+  /* 29. Fundament für die fünf Bausteine (23.12.2026): Gewerbe, Objektnummer, Bundesland, E-Mail, Änderungsprotokoll, Datenmodell-Version */
+  {
+    ok(ev("AR.includes('Gewerbe')&&G.Mietverwaltung.includes('Gewerbe')&&!isW({art:'Gewerbe'})"), 'Gewerbe ist sechste Verwaltungsart, zählt zur Mietverwaltung und nicht als WEG');
+    const ia = ev("[impArt('Gewerbe-Mietverwaltung'),impArt('WEG light'),impArt('Mietverwaltung'),impArt('Garantiemiete'),impArt('Sondereigentum')]");
+    ok(JSON.stringify(ia) === JSON.stringify(['Gewerbe', 'WEG light', 'MV', 'GM', 'SEV']), 'Import ordnet Verwaltungsarten zu, Gewerbe vor Miete', ia);
+    ok(ev("OF[0].k==='nr'&&IMT.objekte.F[0].k==='nr'"), 'Objektnummer ist erstes Feld im Objekt und im Excel-Import');
+    ev("L('objekte').forEach(o=>delete o.nr)");
+    const n1 = ev("objNextNr()"); ev("L('objekte')[0].nr='007'"); const n2 = ev("objNextNr()"); ev("delete L('objekte')[0].nr");
+    ok(n1 === '001' && n2 === '008', 'Nächste freie Objektnummer dreistellig', [n1, n2]);
+    ok(ev("firmaLand()") === 'BW', 'Bundesland der Verwaltung: ohne Angabe wie bisher Baden-Württemberg');
+    ev("D.firma=Object.assign({},D.firma||{},{land:'BY'});L('ma').push({id:'maT1',name:'Test Mitarbeiterin',mail:' test@example.org '},{id:'maT2',name:'Außenstelle',land:'HH'})");
+    ok(ev("firmaLand()") === 'BY' && ev("maLand('Test Mitarbeiterin')") === 'BY' && ev("maLand('Außenstelle')") === 'HH' && ev("maMail('Test Mitarbeiterin')") === 'test@example.org' && ev("maMail('Niemand')") === '', 'Bundesland je Mitarbeiter: Standard Verwaltung, Abweichung je Person; E-Mail je Mitarbeiter', [ev("maLand('Außenstelle')"), ev("maMail('Test Mitarbeiterin')")]);
+    const mh = ev("mac()");
+    ok(/<option value="BY"[^>]*>Bayern<\/option>/.test(mh) && /E-Mail/.test(mh), 'Personalliste zeigt Bundesland mit Namen (Wert = Kürzel) und E-Mail', mh.length);
+    ev("delete D.firma.land;D.ma=L('ma').filter(m=>!/^maT/.test(m.id))");
+    ev('chSnap("objekte");const o=L("objekte")[0];o.f1="a";o.f2="b";o.f3="c";o.f4="d";o.f5="e";o.f6="x".repeat(80);o.text="Brief";chDiff()');
+    const ce = ev('L("chlog").filter(c=>c.k=="objekte"&&c.a=="geändert").slice(-1)[0]');
+    ok(ce && ce.f.length === 7 && ce.f.some(f => f.length > 85) && ce.f.some(f => /^text: – → Brief$/.test(f)), 'Änderungsprotokoll hält alle geänderten Felder mit vollen Werten fest (auch Texte, keine Kürzung auf 4 Felder und 40 Zeichen)', ce && ce.f.map(f => f.length));
+    ev('const o=L("objekte")[0];["f1","f2","f3","f4","f5","f6","text"].forEach(k=>delete o[k]);chSnap("objekte")');
+    ev('chDiff();D.nkst=D.nkst||{};D.nkst["Haus A|2025"]="Versendet";D.cfg.testwert="neu";chDiff()');
+    const cm = ev('L("chlog").filter(c=>c.k=="nkst").slice(-1)[0]'), cc = ev('L("chlog").filter(c=>c.k=="cfg"&&c.rid=="testwert").slice(-1)[0]');
+    ok(cm && cm.rid === 'Haus A|2025' && /– → Versendet/.test(cm.f[0]) && cc && /– → neu/.test(cc.f[0]), 'Statuskarten (Nebenkosten-Status) und Einstellungen werden je Schlüssel protokolliert', [cm, cc]);
+    const hist = ev('chHist("nkst","Haus A|2025").length') , last = ev('chLast("objekte",L("objekte")[0].id,"f6")');
+    ok(hist === 1 && /^– → x{80} \(/.test(last), 'Verlauf je Datensatz und letzter Wert je Feld abrufbar', [hist, last.slice(0, 30)]);
+    ev('delete D.nkst["Haus A|2025"];delete D.cfg.testwert;chDiff()');
+    const vh = ev('xchHist("nkst","Haus A|2025")'), cv = ev('chView()');
+    ok(/gelöscht/.test(vh) && /Versendet/.test(vh) && /Nebenkosten-Status/.test(cv) && /xchHistE/.test(cv), 'Verlauf-Fenster und Bereichsfilter zeigen die neuen Bereiche', [String(vh).slice(0, 200), /Nebenkosten-Status/.test(cv), /xchHistE/.test(cv)]);
+    ev('$("mo").innerHTML=""');
+    ev("D.schema=0;D.migs=[];L('objekte').forEach(o=>delete o.nr)");
+    const mr = await ev("migRun()");
+    const ms = ev("({v:D.schema,nr:L('objekte').map(o=>o.nr),migs:L('migs').length,log:L('chlog').filter(c=>c.k=='schema').length,sich:L('migs')[0]&&L('migs')[0].sicherung})");
+    ok(mr === 1 && ms.v === 1 && JSON.stringify(ms.nr) === JSON.stringify(['001', '002']) && ms.migs === 1 && ms.log >= 1 && /Browser-Kopie/.test(ms.sich), 'Datenmodell Version 1: Sicherung vorher, Objektnummern vergeben, Schritt protokolliert', ms);
+    const mb = await ev("migBackDo()");
+    const ms2 = ev("({v:D.schema,nr:L('objekte').map(o=>o.nr),migs:L('migs').length})");
+    ok(mb === 1 && ms2.v === 0 && ms2.nr.every(x => x === undefined) && ms2.migs === 2, 'Datenmodell-Schritt rückwärts: Objektnummern wieder entfernt, protokolliert', ms2);
+    ev("L('objekte')[0].nr='042'");
+    await ev("migRun()");
+    ok(ev("L('objekte').map(o=>o.nr).join()") === '042,043' && ev("D.schema") === 1, 'Vorhandene Nummern bleiben, fehlende werden fortgezählt', ev("L('objekte').map(o=>o.nr)"));
+    ok(/Datenmodell/.test(ev('migCard()')) && /Version 1 von 1/.test(ev('migCard()')), 'Einstellungen zeigen Datenmodell-Karte mit Stand', '');
+  }
   ok(errors.length === 0, 'Keine Fehler in der Konsole', errors.slice(0, 5));
   timers.forEach(h => clearTimeout(h));
   done();
