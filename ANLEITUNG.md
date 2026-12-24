@@ -94,3 +94,4 @@ Fristen, Arbeitszeit, Tonaufnahme, Mitarbeiterdaten und Bonus müssen vor dem er
 | Regelarbeitszeit, Kernzeit, Lohnarten, Bonus-Schalter | Einstellungen › Zeiterfassung |
 | Übungsdaten und Touren | Einstellungen › Tutorial-Modus |
 | Aufbewahrung Belege (Löschsperre der Dateien auf dem Server) | Einstellungen › Gesetzliche Fristen (anpassbar); Festschreiben unter Büro › GoBD |
+| Lastschrift-Vorankündigung erzeugen, Einzug eines Zahlers von Hand aussetzen | Zahlungen › Lastschriften (Karte „Vorankündigung“) bzw. Zahlungen › Mandate; Frist unter Einstellungen › Gesetzliche Fristen |
