@@ -611,9 +611,53 @@ function removeFile(res, u, id) {
   const meta = readJson(path.join(P.files, id + '.json'), null);
   if (!meta) return fail(res, 404, 'not_found');
   if (u.role !== 'admin' && meta.by !== u.id) return fail(res, 403, 'permission_denied', 'Nur die hochladende Person oder ein Admin darf löschen.');
+  const sp = meta.sperre; // Löschsperre für Belege (Abschnitt 34): bis zum Ende der Aufbewahrungsfrist löscht niemand, auch kein Admin
+  if (sp && sp.bis && sp.bis >= today()) { audit(u.name, 'datei löschen verweigert', id + ' ' + meta.name + ' gesperrt bis ' + sp.bis); return fail(res, 423, 'gesperrt', 'Die Datei ist als Beleg bis ' + sp.bis.split('-').reverse().join('.') + ' gegen Löschen gesperrt' + (sp.grund ? ' (' + sp.grund + ')' : '') + '.'); }
   for (const f of [id, id + '.json']) { try { fs.unlinkSync(path.join(P.files, f)); } catch (e) { /* schon weg */ } }
   audit(u.name, 'datei gelöscht', id + ' ' + meta.name);
   json(res, 200, { ok: true });
+}
+/* Löschsperre (Abschnitt 34): die App setzt sie beim Festschreiben eines Belegs und beim Ablegen in einen Ordner mit Aufbewahrungsfrist;
+   sie lässt sich nur verlängern, nie verkürzen oder aufheben. Ablauf = 31.12. des letzten Aufbewahrungsjahres. */
+function sperreFile(res, u, id, j) {
+  if (u.role === 'lesen') return fail(res, 403, 'permission_denied', 'Nur mit Schreibrecht.');
+  if (!FILE_ID.test(id)) return fail(res, 404, 'not_found');
+  const f = path.join(P.files, id + '.json'), meta = readJson(f, null);
+  if (!meta) return fail(res, 404, 'not_found');
+  const bis = String(j && j.bis || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(bis)) return fail(res, 400, 'invalid_argument', 'bis: Datum als JJJJ-MM-TT');
+  const alt = meta.sperre || null;
+  if (alt && alt.bis >= bis) return json(res, 200, { ok: true, sperre: alt, unveraendert: true });
+  meta.sperre = { bis, grund: String(j && j.grund || '').slice(0, 200), von: u.name, am: today() };
+  writeJson(f, meta);
+  audit(u.name, 'datei gesperrt', id + ' ' + meta.name + ' bis ' + bis + (meta.sperre.grund ? ' (' + meta.sperre.grund + ')' : ''));
+  json(res, 200, { ok: true, sperre: meta.sperre });
+}
+const shaDatei = f => new Promise((res, rej) => { const h = crypto.createHash('sha256'); fs.createReadStream(f).on('data', d => h.update(d)).on('end', () => res(h.digest('hex'))).on('error', rej); });
+/* Dateiprüfung (Abschnitt 34): rechnet die SHA-256 aller Dateien im Dateiordner nach. Fehlende oder veränderte Dateien kommen ins
+   Änderungsprotokoll, nach status.json (dateien, für die Überwachung) und einmal je neuem Befund als Hinweis in den Posteingang.
+   opt.nurLesen: nur rechnen und melden (Befehlszeile bei laufendem Server). */
+async function dateienPruefen(anlass, opt) {
+  const t0 = Date.now(), fehler = []; let geprueft = 0, gesperrt = 0, ohneHash = 0, namen = [];
+  try { namen = fs.readdirSync(P.files).filter(f => /^[a-f0-9]{32}\.json$/.test(f)); } catch (e) { fehler.push('Dateiordner nicht lesbar: ' + e.message); }
+  for (const f of namen) {
+    const meta = readJson(path.join(P.files, f), null); if (!meta || !meta.id) continue;
+    if (meta.sperre && meta.sperre.bis >= today()) gesperrt++;
+    if (!meta.sha256) { ohneHash++; continue; }
+    const df = path.join(P.files, meta.id);
+    if (!fs.existsSync(df)) { fehler.push('fehlt: ' + meta.name + ' (' + meta.id + ')'); continue; }
+    let h; try { h = await shaDatei(df); } catch (e) { fehler.push('nicht lesbar: ' + meta.name + ' (' + meta.id + '): ' + e.message); continue; }
+    geprueft++;
+    if (h !== meta.sha256) fehler.push('verändert: ' + meta.name + ' (' + meta.id + '), Prüfsumme ' + h.slice(0, 12) + '… statt ' + meta.sha256.slice(0, 12) + '…');
+  }
+  const r = { ok: !fehler.length, zeit: new Date().toISOString(), anlass, dateien: namen.length, geprueft, gesperrt, ohneHash, befunde: fehler.length, fehler: fehler.slice(0, 50), dauer: Math.round((Date.now() - t0) / 1000) + ' s' };
+  if (!r.ok) log('Dateiprüfung (' + anlass + '): ' + fehler.length + ' Befund(e), zuerst: ' + fehler[0]);
+  if (opt && opt.nurLesen) return r;
+  const st = readJson(P.status, {}), sig = r.ok ? '' : sha(fehler.join('|')).slice(0, 16);
+  if (!r.ok && st.dateienSig !== sig) inboxAdd([{ id: 'df' + sig, quelle: 'hinweis', datum: today(), von: '', name: 'Dateiprüfung', betr: 'Dateiprüfung: ' + fehler.length + ' Datei(en) fehlen oder wurden verändert', text: 'Die Prüfung der Prüfsummen (SHA-256) aller Dateien auf dem Server hat ' + fehler.length + ' Befund(e) ergeben:\n- ' + fehler.slice(0, 15).join('\n- ') + '\n\nBelege und Unterlagen dürfen nach dem Speichern nicht mehr verändert werden (GoBD). Eine Abweichung heißt: Jemand hat die Datei im Datenordner verändert oder gelöscht, oder die Platte hat Fehler. Bitte prüfen, wer Zugriff auf den Datenordner hatte, die Datei aus der Sicherung zurückholen und den Hersteller informieren. Die Befunde bleiben im Änderungsprotokoll stehen.' }]);
+  st.dateien = r; st.dateienSig = sig; writeJson(P.status, st);
+  audit('Server', 'dateiprüfung', JSON.stringify({ ok: r.ok, dateien: r.dateien, geprueft, gesperrt, befunde: fehler.length, fehler: fehler.slice(0, 15), anlass }));
+  return r;
 }
 function filesInfo() {
   let n = 0, b = 0;
@@ -1579,6 +1623,7 @@ async function nightlyCheck(trigger) {
     if (trigger === 'nacht' && r.ok && r.neu > 0) pushStaff({ title: 'Nächtliche Prüfung', body: r.neu + ' neue Fristen oder Vorgänge, ' + r.fristenOffen + ' offen. Tickets › Heute.', url: '/', tag: 'nacht' }).catch(() => {});
     delete r.tasks;
     const pk = protokollPruefen(trigger); r.protokoll = { ok: pk.ok, eintraege: pk.eintraege, befunde: (pk.fehler || []).length };
+    try { const df = await dateienPruefen(trigger); r.dateien = { ok: df.ok, dateien: df.dateien, geprueft: df.geprueft, gesperrt: df.gesperrt, befunde: df.befunde }; } catch (e) { log('Dateiprüfung: ' + e.message); } // Belegdateien (Abschnitt 34)
     audit('Server', 'prüfung', JSON.stringify(r));
     return r;
   })();
@@ -2157,6 +2202,8 @@ async function handle(req, res) {
   const fm = /^\/api\/files\/([a-f0-9]+)$/.exec(p);
   if (fm && (M === 'GET' || M === 'HEAD')) return download(req, res, fm[1], u); // u: Leserecht je Datei (Objektablage, Abschnitt 30)
   if (fm && M === 'DELETE') return removeFile(res, u, fm[1]);
+  const fsp = /^\/api\/files\/([a-f0-9]+)\/sperre$/.exec(p);
+  if (fsp && M === 'POST') { let j; try { j = await bodyJson(req, 65536); } catch (e) { return fail(res, e.status || 400, 'invalid_argument', e.message); } return sperreFile(res, u, fsp[1], j); }
 
   /* Tonaufnahme der Versammlung (Abschnitt 29): Teile in Text umwandeln und – nur mit Einwilligung aller Anwesenden – verschlüsselt aufbewahren.
      Anhören und Löschen dürfen Admin, Versammlungsleitung und Protokollführung der jeweiligen Versammlung. */
@@ -2469,6 +2516,7 @@ async function cli(a) {
   }
   if (c === 'benutzer-liste') { USERS.forEach(u => console.log(u.login.padEnd(24) + u.role.padEnd(13) + (u.disabled ? 'gesperrt  ' : '') + u.name)); return true; }
   if (c === 'pruefen') { const r = await nightlyCheck('befehl'); console.log(JSON.stringify(r, null, 1)); return true; }
+  if (c === 'dateien-pruefen') { const r = await dateienPruefen('befehl', { nurLesen: AUDIT_UMLEITEN }); console.log(JSON.stringify(r, null, 1)); if (!r.ok) process.exitCode = 2; return true; }
   if (c === 'sicherung') {
     const r = backup(), z = await filesBackup();
     console.log('Sicherung geschrieben: data/backups/' + r.name + ' (' + r.dokumente + ' Dokumente, ' + r.dateien + ' Einstellungsdateien, ' + Math.round(r.bytes / 1024) + ' KB)' + (z ? '\nZweitkopie: ' + (z.ok ? z.dateien + ' neue oder veränderte Dateien nach ' + z.ziel + (z.verschluesselt ? ' (verschlüsselt)' : ' (unverschlüsselt)') : 'fehlgeschlagen – ' + z.fehler) : '\nKeine Zweitkopie eingerichtet ("filesBackupDir" in config.json).'));

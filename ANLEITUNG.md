@@ -93,3 +93,4 @@ Fristen, Arbeitszeit, Tonaufnahme, Mitarbeiterdaten und Bonus müssen vor dem er
 | Monat abschließen, Lohnexport | Firma › Lohn-Export |
 | Regelarbeitszeit, Kernzeit, Lohnarten, Bonus-Schalter | Einstellungen › Zeiterfassung |
 | Übungsdaten und Touren | Einstellungen › Tutorial-Modus |
+| Aufbewahrung Belege (Löschsperre der Dateien auf dem Server) | Einstellungen › Gesetzliche Fristen (anpassbar); Festschreiben unter Büro › GoBD |

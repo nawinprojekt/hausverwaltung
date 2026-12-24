@@ -568,6 +568,16 @@ Ein ausgeschalteter Baustein verschwindet als Ganzes: seine Reiter und Unterpunk
 
 Die Seite „Zentrale und Lizenz“ zeigt die gebuchten Bausteine. Für eine eigene Test-Zentrale lässt sich der öffentliche Lizenzschlüssel in `config.json` mit `lizenzSchluessel` (Pfad zur PEM-Datei) umstellen; Vorgabe ist `server/lizenz-oeffentlich.pem`.
 
+## 34. Belegdateien: Löschsperre und Dateiprüfung
+
+Hochgeladene Dateien (Rechnungen aus dem Posteingang, Unterlagen der Objektablage, Anhänge) tragen ihre SHA-256-Prüfsumme in der Datei-Beschreibung (`data/files/<id>.json`). Seit dem 24.12.2026 kommen zwei Dinge dazu (Feedback-Punkt A2):
+
+**Löschsperre.** Die App setzt beim Festschreiben (Büro › GoBD) für die Dateien der festgeschriebenen Belege und beim Ablegen in einen Ordner der Objektablage mit Aufbewahrungsfrist eine Sperre `sperre: {bis, grund, von, am}` in der Datei-Beschreibung (`POST /api/files/<id>/sperre`, jede Schreibrolle). `bis` ist der 31.12. des letzten Aufbewahrungsjahres: bei Belegen das Belegjahr plus die Einstellung „Aufbewahrung Belege“ (Vorgabe 8 Jahre, § 147 AO; Einstellungen › Gesetzliche Fristen), bei der Ablage die Vorgabe des Ordners (Abschnitt 30). Eine Sperre lässt sich nur verlängern, nie verkürzen oder aufheben – auch nicht vom Admin. `DELETE /api/files/<id>` antwortet für eine gesperrte Datei mit 423 `gesperrt`; der Versuch steht im Änderungsprotokoll. Nach Ablauf löscht die Löschliste der Ablage wie gewohnt. In der Ablage zeigt die Zeile „🔒 bis 31.12.JJJJ“.
+
+**Dateiprüfung.** Der Nachtlauf rechnet die Prüfsummen aller Dateien nach (`dateien` im Ergebnis der Prüfung und in `status.json`). Fehlt eine Datei oder stimmt die Prüfsumme nicht, stehen die Befunde im Änderungsprotokoll (`dateiprüfung`), die Überwachung (Abschnitt 28) warnt „Dateiprüfung: n Datei(en) fehlen oder wurden verändert“, und einmal je neuem Befund kommt ein Hinweis in den Posteingang. Von Hand: `node server.js dateien-pruefen` (Exit-Code 2 bei Befunden; läuft der Server gerade, rechnet der Befehl nur und schreibt nichts). Beides steht in der Verfahrensdokumentation (Büro › GoBD), Abschnitt 5 „Internes Kontrollsystem“.
+
+Was die Sperre nicht kann: Sie hält, solange die Datei über den Server angesprochen wird. Wer mit Zugriff auf den Datenordner eine Datei im Explorer löscht oder ändert, umgeht sie – genau das deckt die Dateiprüfung am nächsten Morgen auf. Die Zweitkopie (Abschnitt 28) bleibt der Weg, die Datei zurückzuholen.
+
 ## 19. KI-Stufen: Modelle auf diesem Server
 
 Unter `…/ki` (Admin, verlinkt auf „Benutzer und Server“) wird die KI eingerichtet. Sie läuft auf diesem Server: Die Daten verlassen das Büro nicht. Gebraucht wird eine Modell-Laufzeit, empfohlen **Ollama** (Windows-Installer von ollama.com, läuft als Dienst auf `http://127.0.0.1:11434`). Alternativ geht jede OpenAI-kompatible Laufzeit (llama.cpp-Server, LM Studio).
@@ -605,6 +615,7 @@ node server.js wiederherstellen <Datei> [--ja] [--alles] Sicherung einspielen, n
 node server.js sicherungsschluessel                      Schlüssel für die verschlüsselte Zweitkopie erzeugen
 node server.js entschluesseln <Datei.enc> [Ziel]         Datei der Zweitkopie entschlüsseln
 node server.js ueberwachung                              Stand der Datensicherung als JSON; Exit-Code 2 bei Warnungen
+node server.js dateien-pruefen                           Prüfsummen aller Dateien nachrechnen; Exit-Code 2 bei Befunden (Abschnitt 34)
 node server.js postfach                                  Postfach und Kontoauszug-Ordner jetzt abholen
 node server.js 2fa-aus <login>                           Zwei-Faktor-Anmeldung eines Benutzers abschalten
 node server.js bank                                      alle aktiven Bankzugänge jetzt abrufen
@@ -633,6 +644,8 @@ lädt die App ohne Browser mit einem festen Testbestand und prüft Nebenkostenab
 `node tests/zeit-test.js` prüft die Zeiterfassung auf dem Server (Abschnitt 31): Leserecht je Datensatz beim Laden, Einzelabruf und im Live-Strom, Verschmelzen beim Schreiben mit allen Ablehnungen, Gehalt, Microsoft-365-Abwesenheit mit nachgebautem Graph-Dienst, Nachtlauf.
 
 `node tests/modul-test.js` prüft die Bausteine-Schalter auf dem Server (Abschnitt 33): ohne Lizenz alles gebucht, Admin-Schalter sperrt die Routen von Zeiterfassung und Inserieren samt `/mieten` (404 `modul_aus`), der Nachtlauf führt nur eingeschaltete Aufgaben aus, eine signierte Lizenz (eigenes Ed25519-Schlüsselpaar über `lizenzSchluessel`) nimmt der Objektablage die Buchung und der Admin kann sie nicht einschalten, eine manipulierte Lizenz bucht und sperrt nichts.
+
+`node tests/belege-test.js` prüft Löschsperre und Dateiprüfung der Belegdateien (Abschnitt 34): Sperre nur verlängerbar und nur mit Schreibrecht, 423 beim Löschen auch für den Admin, abgelaufene Sperre gibt frei, veränderte und fehlende Datei werden gefunden und in status.json, Überwachung, Änderungsprotokoll und Posteingang gemeldet (einmal je Befund), Befehl `dateien-pruefen` bei laufendem und gestopptem Server.
 
 Zwei weitere Werkzeuge für den Rundgang durch die Software: `node tests/testbestand.js` erzeugt `tests/testbestand.json`, einen erfundenen Bestand mit vier Objekten (WEG und Mietobjekt, je einmal 12 und einmal 100 Einheiten) samt Eigentümern, Mietern, Verträgen, zwölf Monaten Sollstellung und Bankumsätzen, Buchungen, Wirtschaftsplänen, Rechnungen, Tickets, Versammlungen, Zählern, Anlagen und Prüfserien; einspielen unter ⚙ Einstellungen › Datensicherung › „Sicherung einspielen“ (ersetzt alle Daten). `node tests/render-test.js` ruft mit diesem Bestand jede Ansicht der Software einmal auf (Bereiche, Unterpunkte, Objekt-Registerkarten, Einstellungen, Cockpit) und meldet Fehler, leere Seiten und Rohwerte; mit `liste` schreibt er `PRUEFLISTE.md`, die Liste aller Unterpunkte zum Abhaken.
 

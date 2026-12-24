@@ -180,10 +180,13 @@ function ueberwachung(o) {
   if (n && nacht.alterStunden != null && nacht.alterStunden > S.nachtStunden) warnungen.push('Nächtliche Prüfung seit ' + Math.round(nacht.alterStunden) + ' Stunden nicht gelaufen');
   const pk = st.protokoll || null;
   if (pk && pk.ok === false) warnungen.push('Änderungsprotokoll: ' + ((pk.fehler || []).length || 1) + ' Befund(e), zuerst: ' + ((pk.fehler || [])[0] || ''));
+  /* Dateiprüfung der Belegdateien (Abschnitt 34) */
+  const df = st.dateien || null;
+  if (df && df.ok === false) warnungen.push('Dateiprüfung: ' + (df.befunde || (df.fehler || []).length || 1) + ' Datei(en) fehlen oder wurden verändert, zuerst: ' + ((df.fehler || [])[0] || ''));
   /* Liegengebliebene Journaldateien (Transaktionsjournal) */
   let journal = 0; try { const jd = path.join(o.dataDir, 'journal'); journal = fs.readdirSync(jd).filter(f => /^tx-.*\.json$/.test(f) && Date.now() - fs.statSync(path.join(jd, f)).mtimeMs > 3600e3).length; } catch (e) { /* kein Ordner */ }
   if (journal) warnungen.push(journal + ' Vorgang/Vorgänge liegen seit über einer Stunde im Transaktionsjournal (data/journal)');
-  return { zeit: new Date().toISOString(), warnungen, hinweise, sicherung, zweitkopie: zweit, platz: { daten: pd, zweitkopie: pz }, nacht, protokoll: pk ? { ok: !!pk.ok, befunde: (pk.fehler || []).length, zeit: pk.zeit || '' } : null, journal };
+  return { zeit: new Date().toISOString(), warnungen, hinweise, sicherung, zweitkopie: zweit, platz: { daten: pd, zweitkopie: pz }, nacht, protokoll: pk ? { ok: !!pk.ok, befunde: (pk.fehler || []).length, zeit: pk.zeit || '' } : null, dateien: df ? { ok: !!df.ok, befunde: df.befunde || (df.fehler || []).length, zeit: df.zeit || '', geprueft: df.geprueft || 0, gesperrt: df.gesperrt || 0 } : null, journal };
 }
 
 module.exports = { schluessel, neuerSchluessel, verschluesseln, entschluesseln, entschluesselnBuffer, istVerschluesselt, kopfLesen, zweitkopie, sicherungLesen, dateienZurueck, platz, ueberwachung, MAGIC };
