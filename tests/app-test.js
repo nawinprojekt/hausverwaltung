@@ -1328,6 +1328,11 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ok(r38 === JSON.stringify([true, 1, 'Widerspruch gegen die Nebenkostenabrechnung', 1, true, false, true, true, true, 'Lastschrift ausgesetzt', 'von Hand: Widerspruch gegen die Nebenkostenabrechnung', true, true, true]), 'Einzug von Hand aussetzen mit Grund: Sollstellung nennt den Grund ohne „Rücklastschrift“, Mandate zeigen „Wieder zulassen“ und die Vorankündigung, Akte des Zahlers führt beides', r38);
     ev('D.zugaenge=L("zugaenge").filter(z=>z.id!="z38");D.soll=L("soll").filter(s=>s.id!="va1"&&s.id!="va2");D.doks=L("doks").filter(d=>d.zi!="z38");D.zlauf=L("zlauf").filter(z=>!(z.items||[]).some(i=>i=="va1"||i=="va2"));S.mq=null;$("mo").innerHTML="";');
   }
+  /* 39. Löschfrist abgelehnter Bewerber einstellbar (A4, 24.12.2026): Vorgabe 90 Tage in „Gesetzliche Fristen“, wirkt auf Löschvorschläge, Dialog und Text */
+  {
+    const b39 = ev('(()=>{L("selbst").push({id:"s39",st:"abgelehnt",datum:ad(td(),-40),name:"Kurz Abgelehnt"});L("anfragen").push({id:"a39",st:"Absage",datum:ad(td(),-100),name:"Lang Abgelehnt"});const k1=loeschK();cfgSet("r_bewTage",30);const k2=loeschK();D.me="Admin";const s=settings();window._F={mo:{innerHTML:""}};globalThis._doc=document;document=new Proxy({},{get:(t,k)=>k=="getElementById"?(id=>_F[id]||_doc.getElementById(id)):_doc[k]});let h="";try{xloeschAsk();h=_F.mo.innerHTML}finally{document=_doc}cfgSet("r_bewTage","");const k3=loeschK();D.selbst=L("selbst").filter(x=>x.id!="s39");D.anfragen=L("anfragen").filter(x=>x.id!="a39");return JSON.stringify([RECHT_DEF.bewTage,k1.selbst.length,k1.anf.length,k2.selbst.length,k2.anf.length,/älter als 30 Tage/.test(s),/bewTage/.test(s),/älter als 30 Tage/.test(h),k3.selbst.length,rcfg("bewTage")])})()');
+    ok(b39 === JSON.stringify([90, 0, 1, 1, 1, true, true, true, 0, 90]), 'Löschfrist abgelehnter Bewerber: Vorgabe 90 Tage; mit Einstellung 30 Tage kommt auch die 40 Tage alte Absage auf die Liste; Karte, Text und Dialog nennen die eingestellte Frist', b39);
+  }
   ok(errors.length === 0, 'Keine Fehler in der Konsole', errors.slice(0, 5));
   timers.forEach(h => clearTimeout(h));
   done();

@@ -95,3 +95,4 @@ Fristen, Arbeitszeit, Tonaufnahme, Mitarbeiterdaten und Bonus müssen vor dem er
 | Übungsdaten und Touren | Einstellungen › Tutorial-Modus |
 | Aufbewahrung Belege (Löschsperre der Dateien auf dem Server) | Einstellungen › Gesetzliche Fristen (anpassbar); Festschreiben unter Büro › GoBD |
 | Lastschrift-Vorankündigung erzeugen, Einzug eines Zahlers von Hand aussetzen | Zahlungen › Lastschriften (Karte „Vorankündigung“) bzw. Zahlungen › Mandate; Frist unter Einstellungen › Gesetzliche Fristen |
+| Löschfrist für abgelehnte Bewerber (Vorgabe 90 Tage, § 21 Abs. 5 AGG) | Einstellungen › Gesetzliche Fristen (anpassbar); Löschvorschläge in den Einstellungen, Karte „Datenqualität und Datenschutz“ |

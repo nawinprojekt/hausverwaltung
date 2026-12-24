@@ -243,3 +243,4 @@ Abläufe von Anfang bis Ende (zusätzlich zu den Unterpunkten):
 | ☐ | Zahlungen | Lastschriften | Karte „Vorankündigung“: Zahler mit geändertem oder nie angekündigtem Betrag, Schreiben erzeugen (Einzugstag ≥ Frist), „Schon angekündigt“; Zeile warnt ⚠, SEPA-Datei fragt nach; Monatslauf Schritt 2 | A3 vom 24.12.2026 |
 | ☐ | Zahlungen | Mandate | Spalte Vorankündigung; „Einzug aussetzen“ von Hand mit Grund, „Wieder zulassen“; Sollstellung und Lastschriften nennen den Grund | A3 vom 24.12.2026 |
 | ☐ | Einstellungen | Gesetzliche Fristen | „Lastschrift-Vorankündigung“ (Vorgabe 14 Tage) | A3 vom 24.12.2026 |
+| ☐ | Einstellungen | Gesetzliche Fristen | „Löschfrist abgelehnte Bewerber“ (Vorgabe 90 Tage): mit 30 Tagen erscheint eine 40 Tage alte Absage in der Karte „Datenqualität und Datenschutz“ und im Dialog „Daten löschen“ | A4 vom 24.12.2026 |
