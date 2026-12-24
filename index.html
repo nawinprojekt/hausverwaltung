@@ -413,12 +413,6 @@ function loeschK(){const t=td(),old=d=>d&&dl(d)<=-rcfg('bewTage');return{selbst:
 function xloesch(){const k=loeschK(),a=new Set(k.selbst.map(x=>x.id)),b=new Set(k.anf.map(x=>x.id));D.selbst=L('selbst').filter(x=>!a.has(x.id));D.anfragen=L('anfragen').filter(x=>!b.has(x.id));sv();$('mo').innerHTML='';R()}
 function xloeschAsk(){const k=loeschK();mo('Daten löschen',`<p>${k.selbst.length} Selbstauskünfte und ${k.anf.length} abgelehnte Anfragen (älter als ${rcfg('bewTage')} Tage – Einstellungen › Gesetzliche Fristen) werden endgültig gelöscht.</p><p><button class="btn p" onclick="xloesch()">Endgültig löschen</button></p>`)}
 function goT(g,l){S.set=false;S.o=null;S.t=g;gP(g,l)}
-function cockpit(){const t=td(),tk=L('tickets').filter(r=>r.st!='Erledigt'&&(r.wv||r.frist)&&(r.wv||r.frist)<=t).sort((a,b)=>(a.wv||a.frist)<(b.wv||b.frist)?-1:1),od=L('soll').filter(s=>!s.bez&&s.faellig&&s.faellig<t),bk=L('bank').filter(b=>!b.sid&&b.betrag>0),re=L('rechnungen').filter(r=>r.status!='Freigegeben'&&r.status!='Bezahlt'&&r.status!='Zurückgewiesen'&&r.status!='Storniert'),bkf=L('bkfr').filter(b=>b.st!='versendet'&&bkF(b)&&dl(bkF(b))<=90),vt=VZ().filter(v=>v.bis&&dl(v.bis)<=183).length+L('mv').filter(m=>m.ende&&dl(m.ende)<=183&&dl(m.ende)>=0).length,wa=L('anlagen').filter(a=>nxW(a)&&dl(nxW(a))<=60),vk=L('versich').filter(v=>verKT(v)&&dl(verKT(v))<=60&&dl(v.ablauf)>=0),wd=L('maklervertr').filter(m=>{const w=wdr(m);return w&&w.al}),pr=L('provisionen').filter(p=>p.unterschr&&!p.berechnet),y=''+new Date().getFullYear(),eo=L('objekte').filter(isW).filter(o=>!L('etv').some(e=>e.obj==o.name&&e.typ!='außerordentlich'&&(e.datum||'').startsWith(y))),lk=loeschK(),lz=lk.selbst.length+lk.anf.length;
-const K=[['Heute fällige Tickets',tk.length,'Tickets','Kalender',1],['Überfällige Zahlungen',od.length,'Finanzen','Mahnwesen',1,od.length?' ('+eur(od.reduce((a,s)=>a+s.betrag,0))+')':''],['Nicht zugeordnete Bankbuchungen',bk.length,'Finanzen','Bankabgleich',0],['Rechnungen zu prüfen',re.length,'Rechnungen','',0],['Betriebskosten-Fristen ≤ 90 Tage',bkf.length,'Vermietung','Betriebskosten',1],['Verträge enden ≤ 6 Monate',vt,'Auswertung','Verträge & Honorare',0],['Wartungen ≤ 60 Tage',wa.length,'Tickets','Fristen-Automatik',0],['Versicherungen kündbar ≤ 60 Tage',vk.length,'Finanzen','Versicherungen',0],['Widerrufsfristen aktiv',wd.length,'Makler','Maklerverträge',0],['Provisionen rechnungsreif',pr.length,'Makler','Provisionen',0],['Ordentliche ETV ohne Planung',eo.length,'ETV','Planung',0],['Löschvorschläge (Datenschutz)',lz,'','',0]];
-const dq=[];L('objekte').forEach(o=>{if(o.vorl)dq.push('Objekt „'+o.name+'“ ist vorläufig – Verwaltungsdaten fehlen');else if(!o.iban)dq.push('Objekt „'+o.name+'“ ohne IBAN');if(isW(o)){const m=L('einheiten').filter(e=>e.obj==o.name).reduce((a,e)=>a+fnum(e.mea),0);if(!m)dq.push('Objekt „'+o.name+'“: keine Einheiten/MEA hinterlegt');else if(Math.abs(m-1000)>.01)dq.push('Objekt „'+o.name+'“: MEA ergeben '+m+' ‰ statt 1000 ‰')}});L('handwerker').filter(h=>!h.iban).forEach(h=>dq.push('Handwerker „'+h.name+'“ ohne IBAN'));L('zugaenge').filter(z=>!z.mail).forEach(z=>dq.push(z.rolle+' „'+z.name+'“ ohne E-Mail'));
-return `<div class="f"><button class="btn p" onclick="xfa()">Fristen prüfen</button>${S.fa?`<span class="ok">${S.fa} neue Wiedervorlage(n) angelegt</span>`:''}</div><div class="kpis">${K.map(k=>`<div class="kpi ${k[1]&&k[4]?'al':''}" onclick="${k[2]?`xgo('${k[2]}','${k[3]}')`:'xloeschAsk()'}"><b>${k[1]}</b><span>${k[0]}${k[5]||''}</span></div>`).join('')}</div>`+
-`<div class="card"><h3>Heute zu bearbeiten</h3>${tk.slice(0,10).map(r=>`<div style="padding:3px 0"><span class="${(r.wv||r.frist)<t?'w':'mu'}">${dt(r.wv||r.frist)}</span> · <a href="#" onclick="tko('${r.id}');return false">${esc(r.titel)}</a> <span class="mu">${esc(r.obj)}</span></div>`).join('')||'<span class="mu">Nichts fällig.</span>'}</div>`+
-`<div class="card"><h3>Datenqualität</h3>${dq.slice(0,12).map(x=>`<div>⚠ ${esc(x)}</div>`).join('')||'<span class="ok">Keine Auffälligkeiten.</span>'}${dq.length>12?`<p class="mu">… und ${dq.length-12} weitere</p>`:''}</div>`}
 
 const yr=s=>(s||'').slice(0,4);
 /* ---------- Vermietung ---------- */
@@ -6523,37 +6517,7 @@ function vbBrief(obj){
  dkMake({key:'vb|'+obj+'|'+td(),art:'Bericht',quelle:'Vermögensbericht',text:text});
  sv();R();mo('Vermögensbericht','<p>Als Entwurf gespeichert (Büro › Schreiben).</p>')}
 
-/* ==================== 7. ÜBERGABEPROTOKOLL (druckbar) ==================== */
-function uepGen(id){
- var r=L('uebergaben').find(function(x){return x.id==id});
- if(!r)return mo('Hinweis','Übergabe nicht gefunden.');
- var zaehler=L('zaehler').filter(function(z){return z.obj==r.obj&&(!r.einh||z.einh==r.einh)});
- var schluessel=L('schluessel').filter(function(s){return s.obj==r.obj&&(!r.einh||s.einh==r.einh)});
- var text='ÜBERGABEPROTOKOLL\n\n'+
-  'Vorgang: '+(r.typ||'Übergabe')+'\n'+
-  'Datum: '+(r.datum?dt(r.datum):dt(td()))+'\n'+
-  'Objekt: '+(r.obj||'')+'\nEinheit: '+(r.einh||'')+'\nMieter: '+(r.mieter||'')+'\n\n'+
-  '--- ZÄHLERSTÄNDE ---\n'+
-  (zaehler.length?zaehler.map(function(z){return z.art+' ('+z.nr+'): Stand _________ am '+dt(td())}).join('\n'):'Keine Zähler hinterlegt.')+
-  '\n\n--- SCHLÜSSEL ---\n'+
-  (schluessel.length?schluessel.map(function(s){return s.art+': '+s.nr+' (Anzahl: '+String(fnum(s.anz)||1)+')'}).join('\n'):'Keine Schlüssel hinterlegt.')+
-  '\n\n--- ZUSTAND DER RÄUME ---\n'+
-  ['Flur','Wohnzimmer','Schlafzimmer','Küche','Bad','Balkon/Terrasse','Keller','Sonstige'].map(function(r){return r+': ☐ einwandfrei  ☐ Mängel: _________________________'}).join('\n')+
-  '\n\n--- MÄNGEL / SCHÄDEN ---\n'+
-  '1. _________________________________________________\n'+
-  '2. _________________________________________________\n'+
-  '3. _________________________________________________\n\n'+
-  'Übergeben: _________________________ (Unterschrift Vermieter)\n\n'+
-  'Übernommen: _________________________ (Unterschrift Mieter)\n\n'+
-  'Datum: '+dt(td());
- dkMake({key:'uep|'+id,art:'Protokoll',quelle:'Übergabeprotokoll',text:text});
- sv();R();mo('Übergabeprotokoll','<p>Protokoll als Entwurf erzeugt (Büro › Schreiben). Du kannst es dort bearbeiten und drucken.</p>')}
 
-/* Übergabeprotokoll-Button in Übergaben-Tabelle einbinden */
-{var _ueOld=XV.Einzug_Auszug||XV['Einzug/Auszug']||null;
-var ueViewExt=function(s){
- var base=ueView();
- return base.replace(/<\/div>\s*$/,'')+'<p class="mu">Klicke auf „Checkliste" bei einem Eintrag, dann auf „Protokoll erzeugen" um ein druckbares Übergabeprotokoll zu erstellen.</p></div>'}}
 
 /* ==================== 8. MIETBESCHEINIGUNG (§19 BMG) ==================== */
 function mietbesch(mvid){
@@ -6671,34 +6635,10 @@ if(typeof OF!='undefined'){
 
 Object.assign(SCH,{Abrechnung:(SCH.Abrechnung||'')+' §35a-Bescheinigung: haushaltsnahe Dienstleistungen und Handwerkerleistungen für die Steuererklärung. CO2-Kostenaufteilung: Stufenmodell nach CO2KostAufG. Leerstandskosten: nicht umlagefähige Kosten bei Leerstand. Vermögensbericht: Aktiva, Passiva, Rücklage der WEG (§ 28 WEG). Indexmieterhöhung: Mietanpassung nach Verbraucherpreisindex. Kautionsabrechnung: automatische Abrechnung bei Mietende. Übergabeprotokoll: druckbares Protokoll mit Zählerständen und Schlüsseln. Wohnungsgeberbestätigung: §19 BMG.'});
 
-/* ==================== 11. MAHN-WORKFLOW ==================== */
-function mahnStufe(s){return fnum(s.stufe)||0}
-function mahnNext(sid){
- var s=L('soll').find(function(x){return x.id==sid});
- if(!s)return;
- var offen=sOpen?sOpen(s):fnum(s.betrag);
- if(offen<0.01)return mo('Hinweis','Keine offene Forderung.');
- var stufe=mahnStufe(s)+1;
- s.stufe=stufe;
- var arten={1:'Zahlungserinnerung',2:'1. Mahnung',3:'2. Mahnung',4:'Letzte Mahnung vor Kündigung'};
- var art=arten[stufe]||('Mahnung '+stufe);
- var frist=stufe<=2?14:7;
- var text=fillT(getVl('Mahnung'),bv({Name:s.name||'',Objekt:s.obj||'',Art:art,Betrag:eur(offen),Frist:dt(ad(td(),frist)),Stufe:String(stufe)}));
- dkMake({key:'mahn|'+sid+'|'+stufe,art:'Mahnung',quelle:art,text:text});
- sv();R();mo(art,'<p>'+art+' als Entwurf erzeugt (Büro › Schreiben). Frist: '+frist+' Tage.</p>'+(stufe>=3?'<p class="w">Bei weiterem Zahlungsverzug: fristlose Kündigung nach § 543 Abs. 2 Nr. 3 BGB prüfen (2 Monate Rückstand).</p>':''))}
+/* ==================== 11. MAHNVORLAGE (die Mahnansicht ist mahnView im Bereich Zahlungen) ==================== */
 DEFVL['Mahnung']='Betreff: {{Art}} – {{Objekt}}\n\nSehr geehrte/r {{Name}},\n\ntrotz Fälligkeit ist folgende Forderung noch offen:\n\nOffener Betrag: {{Betrag}}\n\nBitte überweisen Sie den Betrag bis zum {{Frist}} auf das Ihnen bekannte Konto.\n\nMit freundlichen Grüßen\n{{Absender}}';
 if(typeof VKAT=='object')VKAT['Mahnung']='Mahnung';
 
-function mahnView(){
- var offene=L('soll').filter(function(s){var o=sOpen?sOpen(s):fnum(s.betrag);return o>0.01});
- if(!offene.length)return '<div class="card"><h3>Mahnwesen</h3><p class="ok">Keine offenen Forderungen.</p></div>';
- return '<div class="card"><h3>Mahnwesen</h3>'+
-  tbl(['Mieter','Objekt','Art','Betrag','Fällig','Mahnstufe','Aktion'],offene.map(function(s){
-   var o=sOpen?sOpen(s):fnum(s.betrag);
-   var stufe=mahnStufe(s);
-   var stufeT=stufe==0?'–':stufe==1?'Erinnerung':stufe==2?'1. Mahnung':stufe==3?'2. Mahnung':'Letzte';
-   return '<tr><td>'+esc(s.name||'')+'</td><td>'+esc(s.obj||'')+'</td><td>'+esc(s.art||'')+'</td><td>'+eur(o)+'</td><td>'+(s.faellig?dt(s.faellig):'–')+'</td><td>'+stufeT+'</td><td><button class="btn" onclick="mahnNext('+jq(s.id)+')">Nächste Mahnstufe</button></td></tr>'}))+
-  '<p class="mu">Zahlungserinnerung → 1. Mahnung (14 Tage) → 2. Mahnung (14 Tage) → Letzte Mahnung (7 Tage). Ab 2 Monaten Rückstand: fristlose Kündigung möglich (§ 543 Abs. 2 Nr. 3 BGB).</p></div>'}
 
 /* ==================== 12. STAFFELMIETERHÖHUNG (§557a BGB) ==================== */
 function staffelCalc(){
@@ -8354,6 +8294,12 @@ function cockpit(){const t=td(),o=cob(),K=[];const add=(n,l,sub,go,w)=>{if(n)K.p
  try{const l=L('objekte').filter(x=>x.saldo!==undefined&&x.saldo!==''&&(!o||x.name==o));if(l.length){const neg=l.filter(x=>{try{return liqCalc(x).min<fnum(x.liqMin)}catch(e){return false}}).length;add(l.length,'Kontostände','Summe '+eur(l.reduce((a,x)=>a+fnum(x.saldo),0))+(neg?' · '+neg+' mit Engpass':''),"goT('Abrechnung','Liquidität')",neg>0)}}catch(e){}
  try{add(L('bank').filter(b=>fnum(b.betrag)>0&&bRest(b)>.005&&(!o||b.obj==o)).length,'Zahlungseingänge unzugeordnet','Kontoabgleich',"goT('Zahlungen','Kontoauszug')")}catch(e){}
  try{add(L('abstimm').filter(a=>a.st=='offen').length,'Abstimmungen offen','Umlaufbeschlüsse',"goT('ETV','Abstimmungen')")}catch(e){}
+ /* Hinweise aus dem Cockpit vom 4.12., die bei der Neufassung C4 verloren gingen (Doppelname, behoben 24.12.2026) */
+ try{add(L('bkfr').filter(b=>b.st!='versendet'&&bkF(b)&&dl(bkF(b))<=90&&(!o||b.obj==o)).length,'Betriebskosten-Fristen in 90 Tagen','§ 556 Abs. 3 BGB',"goT('Abrechnung','Frist-Warner')",1)}catch(e){}
+ try{add(L('maklervertr').filter(x=>{const w=wdr(x);return w&&w.al&&(!o||x.obj==o)}).length,'Widerrufsfristen laufen','Maklerverträge',"goT('Vermarktung','Maklerverträge')")}catch(e){}
+ try{add(L('provisionen').filter(p=>p.unterschr&&!p.berechnet).length,'Provisionen rechnungsreif','Makler',"goT('Vermarktung','Provisionen')")}catch(e){}
+ try{const y=''+new Date().getFullYear();add(L('objekte').filter(x=>isW(x)&&(!o||x.name==o)&&!L('etv').some(e=>e.obj==x.name&&e.typ!='außerordentlich'&&(e.datum||'').startsWith(y))).length,'Ordentliche ETV ohne Planung','dieses Jahr',"goT('ETV','Planung')")}catch(e){}
+ try{const lk=loeschK();add(lk.selbst.length+lk.anf.length,'Löschvorschläge','Datenschutz, Einstellungen',"xloeschAsk()")}catch(e){}
  if(!K.length)return '';return `<div class="card" style="padding:10px 12px"><div class="f" style="gap:8px;flex-wrap:wrap">${K.map(k=>`<button class="btn" style="text-align:left;line-height:1.2;padding:6px 10px;${k.w?'border-color:#c0392b':''}" onclick="S.set=false;S.o=null;${k.go}"><b style="font-size:17px">${k.n}</b> ${esc(k.l)}<br><span class="mu" style="font-size:11px">${esc(k.sub)}</span></button>`).join('')}</div></div>`}
 {const _xtC=XV.Tickets;XV.Tickets=s=>{const h=_xtC?_xtC(s):null;if(s!='Heute'||typeof h!='string')return h;let c='';try{c=cockpit()}catch(e){}return c+h}}
 
@@ -8554,9 +8500,9 @@ KT_DRAFT.uebernahme=(c,s)=>{if(s.k!='info')return null;const o=obG(c.obj),f=fi()
  const text='Betreff: Wechsel der Hausverwaltung – '+c.obj+' ab '+dt(c.ab)+'\n\nSehr geehrte Damen und Herren,\n\n'+(W?'die Wohnungseigentümergemeinschaft hat '+(f.name||'uns')+' zum Verwalter bestellt. ':'der Eigentümer'+(eig?' '+eig:'')+' hat '+(f.name||'uns')+' mit der Verwaltung beauftragt. ')+'Ab dem '+dt(c.ab)+' sind wir Ihre Ansprechpartner für '+c.obj+(c.vor?'. Die bisherige Verwaltung ('+c.vor+') übergibt uns alle Unterlagen':'')+'.\n\n'+(W?'Bitte überweisen Sie das Hausgeld ab '+dt(c.ab):'Ihr Mietvertrag gilt unverändert weiter; Vermieter bleibt '+(eig||'der bisherige Eigentümer')+'. Bitte überweisen Sie die Miete ab '+dt(c.ab))+' auf folgendes Konto:\n'+(o.iban?'IBAN '+o.iban:'IBAN [wird ergänzt]')+'\nVerwendungszweck: '+(W?'Hausgeld, Einheit und Name':'Miete, Wohnung und Name')+'.\nEin SEPA-Lastschriftmandat zugunsten der bisherigen Verwaltung endet mit dem Wechsel; wenn Sie den Einzug weiter wünschen, liegt ein neues Mandat bei.\n\nSo erreichen Sie uns:\n'+(f.name||'')+(f.tel?'\nTelefon: '+f.tel:'')+(f.mail?'\nE-Mail: '+f.mail:'')+'\nSchäden und Anliegen melden Sie am schnellsten über das Portal; die Zugangsdaten erhalten Sie in einem gesonderten Schreiben.\n\n'+(W?'Zur ersten Eigentümerversammlung laden wir Sie fristgerecht ein (§ 24 WEG).':'Ablesungen, Betriebskostenabrechnung und Reparaturen laufen ab sofort über uns.')+'\n\nMit freundlichen Grüßen\n'+(f.name||'');
  return dkMake({key:'o:'+(o.id||''),art:'Schreiben',quelle:'Vorgangskette Objektübernahme',empf:(W?'Alle Eigentümer ':'Alle Mieter ')+c.obj,text,fb:'Verwalterwechsel'})};
 KT_HEAD.uebernahme=c=>{const n=c.steps.length,d=c.steps.filter(s=>ktIsDone(s,c)).length;return `<p class="mu" style="white-space:normal">Übernahme zum ${esc(dD(c.ab||''))} · ${c.weg?'Wohnungseigentümergemeinschaft':'Mietobjekt'}${c.vor?' · bisherige Verwaltung: '+esc(c.vor):''} · ${d} von ${n} Schritten erledigt. Schritte, zu denen Daten erfasst sind, erledigen sich von selbst.</p>`};
-function ueView(){const run=ktRun('uebernahme').map(c=>c.obj),os=L('objekte').filter(o=>!run.includes(o.name));
+function uebernahmeView(){const run=ktRun('uebernahme').map(c=>c.obj),os=L('objekte').filter(o=>!run.includes(o.name));
  return ktView('uebernahme',`<div class="card"><h3>Neues Objekt übernehmen</h3><p class="mu" style="white-space:normal">Die Kette führt durch die Übernahme eines Mandats: Vertrag und Vollmacht, Unterlagen vom Vorverwalter, Konten, Stammdaten, Zähler, Versicherungen, Dienstleister, Anschreiben an Mieter oder Eigentümer, Prüfserien, Begehung, Portal und die erste Versammlung oder Abrechnung. Die Termine richten sich nach dem Übernahmetag. Das Objekt zuerst unter Objekte anlegen.</p><div class="f"><select id="ue_o">${os.map(o=>`<option ${o.name==(cob()||'')?'selected':''}>${esc(o.name)}</option>`).join('')}</select><input id="ue_v" placeholder="Bisherige Verwaltung (optional)" style="max-width:230px"><input type="date" id="ue_d" title="Übernahme zum" value="${esc(td())}"><button class="btn p" onclick="ueStart($('ue_o').value,$('ue_v').value,$('ue_d').value)" ${os.length?'':'disabled'}>Kette starten</button></div></div>`,'Noch keine Übernahme begonnen.')}
-grAdd('Büro',[['Objektübernahme','UeV']]);XV.UeV=()=>ueView();
+grAdd('Büro',[['Objektübernahme','UeV']]);XV.UeV=()=>uebernahmeView();
 
 /* ---------- X3 Jahresplaner: das Verwaltungsjahr je Objekt auf einer Seite ---------- */
 const JP_MON=['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'],JP_FIX={Steuer:1,Saison:1,Termin:1};
@@ -10962,6 +10908,7 @@ Fristen, Arbeitszeit, Tonaufnahme, Mitarbeiterdaten und Bonus müssen vor dem er
 | Aufbewahrung Belege (Löschsperre der Dateien auf dem Server) | Einstellungen › Gesetzliche Fristen (anpassbar); Festschreiben unter Büro › GoBD |
 | Lastschrift-Vorankündigung erzeugen, Einzug eines Zahlers von Hand aussetzen | Zahlungen › Lastschriften (Karte „Vorankündigung“) bzw. Zahlungen › Mandate; Frist unter Einstellungen › Gesetzliche Fristen |
 | Löschfrist für abgelehnte Bewerber (Vorgabe 90 Tage, § 21 Abs. 5 AGG) | Einstellungen › Gesetzliche Fristen (anpassbar); Löschvorschläge in den Einstellungen, Karte „Datenqualität und Datenschutz“ |
+| Wohnungsübergabe: Checkliste für Ein- und Auszug, Übergabeprotokoll mit Räumen, Zählern, Schlüsseln, Fotos und Unterschriften | Vermietung › Vermarktung › Übergaben (Knöpfe „Checkliste“ und „Protokoll“); aus den Vorgangsketten Ein- und Auszug öffnet sich das Protokoll von selbst |
 `;
 /* ===================== ENDE TUTORIAL ===================== */
 

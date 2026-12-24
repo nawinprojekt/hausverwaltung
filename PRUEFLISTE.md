@@ -55,7 +55,7 @@ Erzeugt aus der Navigation der Software (tests/render-test.js liste). Status: �
 | ☐ | Vertrieb / Server | Fernwartung | …/fernwartung: Ferndiagnose, Wartungsbefehle, Support-Sitzung mit PIN, Fälle; Zentrale › Kunde › Fernwartung | Neu am 19.12.2026: server/fernwartung.js, lokal mit Zentrale geprüft. Offen: Lizenzschlüssel einchecken, echter Lauf mit Dienst und Wartungsaufgabe |
 | ☑ | Vermietung | Vermarktung | Mieterhöhungen |  |
 | ☑ | Vermietung | Vermarktung | Kautionen | Testdaten ohne Kautionskonto („Anlage nicht dokumentiert“); Prüfung „über 3 Kaltmieten“ schlug bei genau drei Kaltmieten an (Rundung) – behoben |
-| ✎ | Vermietung | Vermarktung | Übergaben | Menüpunkt zeigt den Inhalt der Objektübernahme (Büro) statt der Wohnungsübergaben – Beschriftung oder Ziel prüfen |
+| ☑ | Vermietung | Vermarktung | Übergaben | Ursache gefunden 24.12.2026: Die Objektübernahme vom 7.12. trug denselben Funktionsnamen wie die Übergabeliste und verdrängte sie. Behoben durch Umbenennung; die Liste mit „Checkliste“ und „Protokoll“ ist zurück. Wächter: tests/doppelte-namen-test.js |
 | ☑ | Vermietung | Vermarktung | Maklerverträge *(Makler)* |  |
 | ☑ | Vermietung | Vermarktung | Provisionen | Rechnung mit fortlaufender Nummer, Automatik, Versand-Ticket, Bezahlt | Neu am 22.12.2026: E-Rechnung wie das Honorar; geprüft im Fachtest (3 % von 450.000 €) und im Browser (lokal): Rechnung RE-2026-0001, Vorschlag aus dem Kontoauszug übernommen, Storno RE-2026-0002 |
 | ☑ | Vermietung | Vermarktung | Vermarktungsobjekt ohne Verwaltung (Exposé › Akte) | Auftraggeber, Stand, Maklervertrag und Provision anlegen, Objektauswahl in den Listen, Übernahme in die Verwaltung | Neu am 22.12.2026: Fachtest und Browser (lokal): Akte, Auftraggeber, Provision anlegen |

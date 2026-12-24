@@ -96,3 +96,4 @@ Fristen, Arbeitszeit, Tonaufnahme, Mitarbeiterdaten und Bonus müssen vor dem er
 | Aufbewahrung Belege (Löschsperre der Dateien auf dem Server) | Einstellungen › Gesetzliche Fristen (anpassbar); Festschreiben unter Büro › GoBD |
 | Lastschrift-Vorankündigung erzeugen, Einzug eines Zahlers von Hand aussetzen | Zahlungen › Lastschriften (Karte „Vorankündigung“) bzw. Zahlungen › Mandate; Frist unter Einstellungen › Gesetzliche Fristen |
 | Löschfrist für abgelehnte Bewerber (Vorgabe 90 Tage, § 21 Abs. 5 AGG) | Einstellungen › Gesetzliche Fristen (anpassbar); Löschvorschläge in den Einstellungen, Karte „Datenqualität und Datenschutz“ |
+| Wohnungsübergabe: Checkliste für Ein- und Auszug, Übergabeprotokoll mit Räumen, Zählern, Schlüsseln, Fotos und Unterschriften | Vermietung › Vermarktung › Übergaben (Knöpfe „Checkliste“ und „Protokoll“); aus den Vorgangsketten Ein- und Auszug öffnet sich das Protokoll von selbst |
