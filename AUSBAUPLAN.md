@@ -182,3 +182,12 @@ Grundlage: `BAUSTEINE-2026-12-22.md` (Bestandsaufnahme, 16 entschiedene Fragen, 
 - Tests: `tests/app-test.js` Abschnitt 29 (404 Prüfungen), `tests/render-test.js` (236 Ansichten ohne Fehler).
 
 Ans Ende verschoben (Entscheidung 23.12.2026): Modulschalter je Kunde über Lizenz und Admin (Schritt 7). Vor der Auslieferung rechtlich prüfen lassen: Fristen, Arbeitszeit, Tonaufnahme, Mitarbeiterdaten, Bonus (siehe `PRUEFLISTE.md`).
+
+## Nachtrag 27.12.2026 – Nr. 9 der Feedbackliste: Vier-Augen-Prinzip und Fremdgeld
+
+- **Zweite Freigabe für Überweisungsläufe** (Entscheidung 27.12.2026: einstellbar; Vorgabe „ab Betrag“ mit 5.000 € je Lauf oder Einzelzahlung; „immer“ und „nie“, etwa für zwei Geschäftsführer, die sich gegenseitig vertrauen). Ein Lauf über der Grenze steht auf „wartet auf zweite Freigabe“, seine Rechnungen sind gesperrt, die SEPA-Datei entsteht erst, wenn eine andere Person mit dem Recht „Zahlungen freigeben“ freigibt; Glocke, Cockpit und Zahlungs-Übersicht zeigen wartende Läufe. Ersteller und zweite Person stehen an jedem Lauf. Lastschriftläufe (Einzug) bleiben bei einer Freigabe. Einstellung unter Einstellungen › Regeln (Admin-Bereich); ohne Personenauswahl entsteht kein wartender Lauf.
+- **Fremdgeld-Sicht** (Zahlungen › Fremdgeld): Objektkonten, Rücklagenkonten (neues Stammdatenfeld „IBAN Rücklagenkonto“) und Mietkautionen werden gegen das Konto der Verwaltung geprüft: gleiches Konto wie die Verwaltung, Sammelkonto mehrerer Objekte (bei einer WEG ein Mangel), Konto auf den Namen der Verwaltung statt der Gemeinschaft, Kaution ohne Konto oder auf dem falschen Konto (§ 551 Abs. 3 BGB). Treffer zählen im Cockpit; das Kautionskonto lässt sich in der Tabelle eintragen.
+- **Ersteinrichtung**: Beim ersten Start fragt die Software Firmendaten, Admin, Logo und Briefbogen ab („Später“ möglich, das Cockpit erinnert). Danach ändert sie nur der Admin (⚙ Einstellungen, Knopf „Einrichtungsdialog öffnen“). Der Briefbogen (A4-Bild, als JPEG bis 1240 × 1754 Punkte abgelegt) wird in Schreiben-PDFs als Hintergrund der ersten Seite eingebettet; die Software lässt dann ihren eigenen Briefkopf und die Fußzeile der ersten Seite weg.
+- Tests: `tests/app-test.js` Abschnitt 40; `tests/render-test.js` mit dem neuen Unterpunkt Fremdgeld.
+
+Offen aus Stufe 1 bleiben Nr. 2, 4, 5, 8 und 10 (Testserver, Anwalt, Sicherheitsprüfung, fachliche Abnahme, Geschäftliches) sowie der CI-Teil von Nr. 7.
