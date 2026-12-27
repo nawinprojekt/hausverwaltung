@@ -9815,7 +9815,7 @@ function feiertage(j,land){j=+j;const o=ostern(j),p=n=>ad(o,n),S=new Set([j+'-01
 function fzWerktag(d,land){let x=d;for(let i=0;i<10;i++){const w=pd(x).getDay();if(w!=0&&w!=6&&!feiertage(yr(x),land).has(x))break;x=ad(x,1)}return x}
 /* Vorschlag für den Versammlungstermin: Vorjahrestermin + 1 Jahr, dann der nächste gleiche Wochentag; ohne Vorjahr der 31.12. */
 function fzSoll(o,j){j=+j;const prev=L('etv').filter(e=>e.obj==o.name&&e.typ!='außerordentlich'&&bkaOk(e.datum)&&+yr(e.datum)==j-1).sort((a,b)=>a.datum<b.datum?1:-1)[0];
- if(!prev)return j+'-12-31';const w=pd(prev.datum).getDay();let d=iso(new Date(j,+prev.datum.slice(5,7)-1,+prev.datum.slice(8,10)));for(let i=0;i<7&&pd(d).getDay()!=w;i++)d=ad(d,1);return d}
+ if(!prev)return j+'-12-31';const w=pd(prev.datum).getDay();let d=iso(new Date(j,+prev.datum.slice(5,7)-1,+prev.datum.slice(8,10)));for(let i=0;i<7&&pd(d).getDay()!=w;i++)d=ad(d,1);if(+yr(d)!=j)d=ad(d,-7);return d}
 const fzHas=(th,o)=>th=='etv'||th=='ja'||th=='wp'?isW(o):th=='bk'?!isW(o):!!((o.hkd&&o.hkd!=HKKEIN)||L('hka').some(a=>a.obj==o.name));
 const FZC={};function fzHk(j){const k=String(j),now=Date.now();if(!FZC[k]||now-FZC[k].t>400)FZC[k]={t:now,rows:hkStand(k)};return FZC[k].rows}
 /* Stand eines Themas: Hand-Eintrag (D.frst) und aus den Daten abgeleiteter Stand – der höhere gilt; „entfällt“ gewinnt immer */
