@@ -200,3 +200,10 @@ Offen aus Stufe 1 bleiben Nr. 2, 4, 5, 8 und 10 (Testserver, Anwalt, Sicherheits
 - „Mietvertrag erstellen“ in der Vertragsliste baut den Text aus den Bausteinen (Vertragsart umschaltbar, Vorgabe aus der Objektart) und gibt ihn als Text oder als PDF auf dem Briefbogen aus; der Anruf-Assistent zeigt die Wahlbausteine als Häkchen und hängt „Besondere Vereinbarungen“ vor die Unterschriften.
 - Der eingebaute Entwurfstext „Mietvertrag (Entwurf)“ und die festen Klauseln Kleinreparaturen, Schönheitsreparaturen und Tierhaltung entfallen; vorhandene Einträge in den Textvorlagen bleiben unverändert stehen.
 - Offen für Schritt 2: Abfrage der Systemwerte (Umsatzsteuer je Einheit, Wertsicherung, Laufzeit, Optionen, Kündigungsfrist, Kaution mit Konto, Verzugszins, Nutzungszweck) und Ablage des PDF in der Objektablage.
+
+## Nachtrag 27.12.2026 – Nr. 16 der Feedbackliste, Schritt 2: Vertragsablauf mit Abfrage der Systemwerte
+
+- „Mietvertrag erstellen“ führt jetzt in drei Schritten: Bausteine anhaken, Werte für das System abfragen, Vertragstext prüfen (Kopieren, PDF auf dem Briefbogen, „Fertig“ legt den Entwurf in die Akte des Mieters oder des Objekts; von dort geht er wie jedes Schreiben in die Objektablage).
+- Abgefragt werden Miettyp (Festmiete oder Umsatzmiete als Text), Kaltmiete und Nebenkosten, Umsatzsteuer (Gewerbe), Wertsicherung (keine, Index mit Basis und Schwelle, Staffel als Zeilen, benutzerdefiniert mit eigenem Text), Mietbeginn und Mietende, Optionen und Kündigungsfrist (Gewerbe), Kaution mit Konto und Verwendungszweck, Verzugszinsen, Konkurrenzschutz mit Nutzungszweck (Gewerbe). Die Werte stehen danach im Mietvertrag der Verwaltung; Indexmiete, Staffelmiete, Zahlungsverzug und Konkurrenzschutz werden daraus gesteuert, nicht mehr einzeln angehakt.
+- Anruf-Assistent: neuer Knopf „Speichern und Werte abfragen“ (legt Mietvertrag, Person und Entwurf an und springt in Schritt 2); Entwürfe-Liste: Knopf „Vertragsablauf“ je Vertragsentwurf.
+- Offen für Schritt 3: Umsatzsteuer je Einheit in Sollstellung, Lastschrift, Mahnung, Abrechnung und Mietenliste, Dauermietrechnung, Mietbestandteile mit eigener Umsatzsteuer.

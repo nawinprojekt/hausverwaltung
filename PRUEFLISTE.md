@@ -162,6 +162,7 @@ Erzeugt aus der Navigation der Software (tests/render-test.js liste). Status: �
 | ☑ | Büro | Post, Termine, Telefon | Eigentümerbericht |  |
 | ☑ | Büro | Textvorlagen | Vorlagen |  |
 | ☐ | Vorlagen | Vertragsbausteine | Wohnraum/Gewerbe umschalten, Baustein bearbeiten, eigenen anlegen, Textdatei hochladen, Muster ansehen; „Mietvertrag erstellen“ in der Vertragsliste als Text und PDF | Nr. 16 Schritt 1 vom 27.12.2026 |
+| ☐ | Vermietung | Mietverträge | „Mietvertrag erstellen“ in drei Schritten (Bausteine, Werte, Text): Werte landen im Mietvertrag, PDF auf dem Briefbogen, Entwurf in der Akte und in der Entwürfe-Liste mit Knopf „Vertragsablauf“; Anruf-Assistent „Speichern und Werte abfragen“ | Nr. 16 Schritt 2 vom 27.12.2026 |
 | ☑ | Firma | Verwaltungsverträge | WEG |  |
 | ☑ | Firma | Verwaltungsverträge | Mietverwaltung |  |
 | ☑ | Firma | Verwaltungsverträge | Klauseln |  |
