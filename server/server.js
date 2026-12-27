@@ -2268,7 +2268,7 @@ async function handle(req, res) {
   if (p === '/api/nummer' && M === 'POST') {
     if (u.role === 'lesen') return fail(res, 403, 'permission_denied', 'Nur lesen');
     const j = await bodyJson(req, 1024), reihe = String(j.reihe || 'RE').toUpperCase(), jahr = String(j.jahr || new Date().getFullYear());
-    if (!/^[A-Z]{1,6}$/.test(reihe) || !/^\d{4}$/.test(jahr)) return fail(res, 400, 'invalid_argument', 'Reihe oder Jahr ungültig.');
+    if (!/^[A-Z]{1,6}(-[A-Z0-9]{1,12})?$/.test(reihe) || !/^\d{4}$/.test(jahr)) return fail(res, 400, 'invalid_argument', 'Reihe oder Jahr ungültig.');
     const k = reihe + '-' + jahr, min = Math.max(0, Math.min(999999, Math.floor(+j.min || 0)));
     const n = readJson(P.nummern, {}); n[k] = Math.max(+n[k] || 0, min) + 1; writeJson(P.nummern, n);
     audit(u.name, 'rechnungsnummer', k + '-' + String(n[k]).padStart(4, '0'));
