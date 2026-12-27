@@ -1686,6 +1686,21 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     const h = ev("(()=>{const A=D.vtbaust;D.vtbaust=[];window.HV_SERVER={headless:true};const a=vtbSeed(),n1=L('vtbaust').length;delete window.HV_SERVER;D.vtbaust=A;return [a,n1]})()");
     ok(h[0] === 0 && h[1] === 0, 'Die Server-Instanz der App legt keine Bausteine an', h);
   }
+  /* ---- 49. Rundgang 27.12.2026: Vermieter im Vertragskopf, Zusatzparagraphen vor der Salvatorischen Klausel, Gewerbe unter Mieterhöhung und Kautionen ---- */
+  {
+    const OBJ = 'Passage R, Hauptstraße 9, 12345 Teststadt';
+    ev("L('objekte').push({id:'rgO',name:'" + OBJ + "',art:'Gewerbe',eig:'Erika Eigentümer',vmArt:'Unternehmen',vmName:'Passage Immobilien GmbH',vmAdr:'Marktplatz 2, 12345 Teststadt'})");
+    ev("L('mv').push({id:'rgM',obj:'" + OBJ + "',einh:'L1',mieter:'Bäcker Rundgang GmbH',beginn:'2026-01-01',miete:'2000',nk:'400',vart:'gew',ws:'index',idxbasis:'120',idxschwelle:'5',kaution:'6000',kautArt:'buerg',buergBank:'Testbank AG'})");
+    const v = ev("[vtbVermieter({eig:'Erika Eigentümer'}),vtbVermieter(L('objekte').find(o=>o.id=='rgO'))]");
+    ok(v[0] === 'Erika Eigentümer' && v[1] === 'Passage Immobilien GmbH, Marktplatz 2, 12345 Teststadt', 'Vertragskopf: der am Objekt eingetragene Vermieter mit Anschrift, ohne Eintrag der Eigentümer', v);
+    const z = ev("(()=>{const t=vtbText('gew',{},true,[{titel:'Zusatz',text:'Zusatztext'}]);return [t.indexOf('Zusatz'),t.indexOf('Salvatorische Klausel')]})()");
+    ok(z[0] > -1 && z[1] > -1 && z[0] < z[1], 'Zusatzparagraphen (Mietbestandteile, Verzugspauschale) stehen vor der Salvatorischen Klausel', z);
+    const h = ev("(()=>{const t=mhListe(''),i=t.indexOf('Bäcker Rundgang GmbH'),r=t.slice(i,t.indexOf('</tr>',i));return [r.includes('§ 558 gilt nicht'),r.includes('Index anpassen'),r.includes('Schwelle 5 %'),r.includes('Prüfen und starten'),t.includes('Indexmietverträge')]})()");
+    ok(h[0] && h[1] && h[2] && !h[3] && h[4], 'Vermietung › Mieterhöhung: Gewerbezeile ohne § 558 mit „Index anpassen“, Tabelle Indexmietverträge darunter', h);
+    const k = ev("(()=>{const t=XV.Vermietung('Kautionen')||'';return [t.includes('Kaution: Eingang und Bürgschaften'),t.includes('Bankbürgschaft: Testbank AG')]})()");
+    ok(k[0] && k[1], 'Vermietung › Kautionen: Karte „Kaution: Eingang und Bürgschaften“ und Bürgschaft in der Spalte Anlage / Bank', k);
+    ev("D.mv=D.mv.filter(m=>m.id!='rgM');D.objekte=D.objekte.filter(o=>o.id!='rgO')");
+  }
   ok(errors.length === 0, 'Keine Fehler in der Konsole', errors.slice(0, 5));
   timers.forEach(h => clearTimeout(h));
   done();

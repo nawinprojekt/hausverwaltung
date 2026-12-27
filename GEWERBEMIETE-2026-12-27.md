@@ -79,4 +79,23 @@ Schritt 3 bis 8 wurden am Stück gebaut, jeder Schritt als eigener Commit auf ma
 - Kaution (F6): Barkaution und Bankbürgschaft wie besprochen; der erkannte Kautionseingang wird für die Mietzuordnung gesperrt. Die Urkunde geht über die Objektablage (Ordner nach Dokumentart „Mietvertrag“, sonst „Sonstiges“); ist die Ablage nicht eingerichtet, bleibt die Datei im Eingang der Ablage.
 - Mahnwesen (F7): beim Einbau fiel auf, dass eine spätere Kurzvorlage „Mahnung“ die ausführliche Vorlage mit Positionen und Summe überschrieb; dadurch fehlten Positionen und Zinsen im Mahnschreiben. Die Kurzvorlage greift jetzt nur noch, wenn keine ausführliche vorhanden ist.
 - DATEV (F8): der Export bucht die zugeordneten Mieteingänge mit Umsatzsteuer als zwei Zeilen (netto auf das Erlöskonto, Steuer auf das Umsatzsteuer-Konto); Kontenrahmen SKR04/SKR03 im Export wählbar, die internen Konten richten sich danach.
-- Tests: app-test 636 Prüfungen (Abschnitte 43 bis 47 neu), render-test 241 Ansichten, doppelte-namen-test 48.
+- Tests: app-test 636 Prüfungen (Abschnitte 43 bis 47 neu), render-test 241 Ansichten, doppelte-namen-test 48; Stand nach dem Rundgang siehe unten.
+
+### Rundgang im Browser (27.12.2026, nachts)
+
+Claude hat die Gewerbemiete mit einem lokalen Testserver (Ordner der Sitzung, nicht im Repository; eigener Datenordner, Admin über `server.js benutzer-anlegen`) im eingebauten Browser durchgespielt: Ersteinrichtung mit Übernahme der Beispieldaten, Gewerbeobjekt „Passage Test“ mit Vermieterkarte (Unternehmen), zwei Einheiten, Mietvertrag „Bäcker Test GmbH“ über den Vertragsablauf (Schritt 1 Bausteine; Schritt 2 Werte: Mietbestandteil Stellplatz mit USt, Kündigungsfrist 6 Monate zum Quartalsende, Option bis 31.12.2030, Indexmiete mit Basis 120,5 und Schwelle 5 %, Bankbürgschaft, Verzugszins 9 Prozentpunkte mit Pauschale, Konkurrenzschutz, Nutzungszweck; Schritt 3 Text), Dauermietrechnung DMR-2026-0001 (ZUGFeRD, Prüfung ohne Befund), Fristen › Verträge & Versicherungen (Laufzeitende, letzter Kündigungstermin, Optionsausübung), Mahnwesen (Mahnung mit 10,52 % p. a. = Basiszins 1,52 + 9 Prozentpunkte und Pauschale 40 €), Büro › DATEV-Export (Konten 4400/3806 als zwei Zeilen), Auswertung › USt-Optierung (Monatsübersicht), Einstellungen › Gewerbemiete, Indexanpassung (VPI 127,5 = +5,81 %, neue Miete 2.116,18 €, Schreiben mit Rechenweg in der Akte, Vormerkung ab 01.01.2027), Bürgschaftsdialog (Urkunde erhalten), Zahlungen › Fremdgeld, zweiter Vertrag „Konditorei Test GmbH“ mit Warnung „Konkurrenzschutz prüfen“ als Vorgang, Glocke und Hinweis.
+
+Behoben (32c3ddf und der Rundgang-Commit vom 27.12.2026):
+
+- Alle Standardbausteine erschienen dreifach. Ursache: der Server hatte eine Minute nach dem Start seine nächtliche Prüfung angestoßen, während die Datenbank noch leer war; der abgebrochene Lauf blieb am Datenbestand angemeldet und legte beim ersten Schreiben des Browsers die Bausteine zweimal zusätzlich an. Jetzt meldet sich die Server-Instanz am Ende jedes Laufs ab, legt nie Bausteine an, und doppelte Standardbausteine werden beim Laden zusammengeführt (eine bearbeitete Fassung hat Vorrang).
+- Der Vertragskopf nannte den Eigentümer statt des am Objekt eingetragenen Vermieters; jetzt steht der Vermieter mit Anschrift dort, ohne Eintrag weiterhin der Eigentümer.
+- Die Zusatzparagraphen (Weitere Mietbestandteile, Verzugspauschale) standen hinter der Salvatorischen Klausel; jetzt davor.
+- Vermietung › Mieterhöhung behandelte den Gewerbevertrag wie Wohnraum (Mietart „Normal“, „Verlangen frühestens“, „Prüfen und starten“). Jetzt: Zeile „Gewerbe · Indexmiete (Schwelle 5 %)“, „§ 558 gilt nicht“, Knopf „Index anpassen“ beziehungsweise „Vertragsablauf“, und die Tabelle „Indexmietverträge“ steht dort, wo die Anleitung sie nennt (vorher nur über eine nicht verlinkte Ansicht erreichbar).
+- Vermietung › Kautionen zeigte die Bürgschaft nicht, und die Karte „Kaution: Eingang und Bürgschaften“ hing nur an der alten Kautions-Ansicht. Jetzt: Spalte „Bankbürgschaft: Testbank AG“, Hinweis, dass die Grenze von drei Kaltmieten nur für Wohnraum gilt, und die Karte unter Vermietung › Kautionen.
+- Kleinigkeiten: kein Leerzeichen vor dem Punkt bei leerem Verwendungszweck; nach dem Zusammenführen der Bausteine wird die Ansicht neu gezeichnet.
+
+Nicht behoben, Umfeld:
+
+- Im eingebauten Browser der Claude-App meldet die Konsole bei jedem Laden „An unknown error occurred when fetching the script“ (Registrierung des Service Workers). Der Server liefert /sw.js korrekt aus (200, application/javascript); das Umfeld lässt keine Service Worker zu. Auf dem Test-PC in Chrome oder Edge noch einmal ansehen.
+- Die Kästchen der Prüfliste bleiben für den eigenen Rundgang auf dem Test-PC; die Zeilen tragen den Vermerk des Rundgangs.
+- Tests danach: app-test 643 Prüfungen (Abschnitte 48 und 49 neu), render-test 241 Ansichten, doppelte-namen-test 48.
