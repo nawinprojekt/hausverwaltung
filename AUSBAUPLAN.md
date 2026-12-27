@@ -192,3 +192,11 @@ Ans Ende verschoben (Entscheidung 23.12.2026): Modulschalter je Kunde über Lize
 - Nebenbei behoben (eigener Commit): Der Vorschlag für den Versammlungstermin (gleicher Wochentag ein Jahr später) rutschte bei Versammlungen in den letzten Dezembertagen ins übernächste Jahr; er bleibt jetzt im Zieljahr.
 
 Offen aus Stufe 1 bleiben Nr. 2, 4, 5, 8 und 10 (Testserver, Anwalt, Sicherheitsprüfung, fachliche Abnahme, Geschäftliches) sowie der CI-Teil von Nr. 7.
+
+## Nachtrag 27.12.2026 – Nr. 16 der Feedbackliste, Schritt 1: Vertragsbausteine
+
+- Neue Unterseite Vorlagen › Vertragsbausteine (nur Admin): Bausteine je Vertragsart (Wohnraum, Gewerbe) mit Reihenfolge, Vorgabe oder Wahl, Bearbeiten, Zurücksetzen der mitgelieferten Texte, eigene Bausteine, Upload einer Textdatei (Abschnitte mit „§“ werden Bausteine), Muster-Ansicht.
+- Die Software liefert nur Grundbausteine: Vertragskopf, Mietsache, Mietdauer, Miete und Nebenkosten (Gewerbe mit Umsatzsteuer-Satz aus dem Objekt), Kaution mit Verwendungszweck und Konto, Salvatorische Klausel; Wahlbausteine Indexmiete, Staffelmiete, Zahlungsverzug, Konkurrenzschutz (Gewerbe). Alles Weitere legt die Verwaltung selbst an.
+- „Mietvertrag erstellen“ in der Vertragsliste baut den Text aus den Bausteinen (Vertragsart umschaltbar, Vorgabe aus der Objektart) und gibt ihn als Text oder als PDF auf dem Briefbogen aus; der Anruf-Assistent zeigt die Wahlbausteine als Häkchen und hängt „Besondere Vereinbarungen“ vor die Unterschriften.
+- Der eingebaute Entwurfstext „Mietvertrag (Entwurf)“ und die festen Klauseln Kleinreparaturen, Schönheitsreparaturen und Tierhaltung entfallen; vorhandene Einträge in den Textvorlagen bleiben unverändert stehen.
+- Offen für Schritt 2: Abfrage der Systemwerte (Umsatzsteuer je Einheit, Wertsicherung, Laufzeit, Optionen, Kündigungsfrist, Kaution mit Konto, Verzugszins, Nutzungszweck) und Ablage des PDF in der Objektablage.

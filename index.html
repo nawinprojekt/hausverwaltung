@@ -368,7 +368,7 @@ SU.Vermietung=['Inserate','Anfragen','Mietverträge','Mieterhöhung','Betriebsko
 SU.Makler=['Maklerverträge','Exposé','Besichtigungen','GwG','Provisionen'];
 
 SU.Tickets=['Heute','Kalender','Liste','Schäden'];
-SU.Vorlagen=['Serienbriefe','Vorlagen'];
+SU.Vorlagen=['Serienbriefe','Vorlagen','Vertragsbausteine'];
 SU.ETV=['Planung','Tagesordnung','Beschluss-Sammlung','Protokoll'];
 Object.assign(SCH,{'Übersicht':'Cockpit: alle fälligen Punkte auf einen Blick. Klick auf eine Kachel springt in den passenden Reiter. „Fristen prüfen“ legt fehlende Wiedervorlagen als Tickets an.',Makler:'Maklerverträge mit Widerrufsfrist, Exposés mit GEG-Pflichtangaben, Besichtigungen mit Nachfassen, GwG-Dokumentation und Provisionen.',Finanzen:'Bankabgleich (CSV/CAMT), Sollstellungen, Mahnwesen, SEPA-Datei und Buchungsexport, Versicherungen.',Vorlagen:'Serienbriefe an Mieter/Eigentümer aus Vorlagen; Vorlagen selbst bearbeiten. Texte vor Gebrauch rechtlich prüfen lassen.'});
 
@@ -997,50 +997,6 @@ Object.assign(SCH,{Vermarktung:'Alles rund um die Vermietung: Inserate, Portale,
 document.head.insertAdjacentHTML('beforeend','<style>body.hmonly #m>.sub,body.hmonly #m>h2,body.hmonly #m>.prts,body.hmonly #m>.navd{display:none}.prts{display:flex;gap:2px;flex-wrap:wrap;margin:-8px 0 14px;border-bottom:1px solid var(--bd)}.prts button{border:0;background:none;font:inherit;font-weight:600;color:var(--mu);padding:9px 14px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}.prts button:hover{color:var(--tx)}.prts button.on{color:var(--ac);border-bottom-color:var(--ac)}.navd{color:var(--mu);font-size:13.5px;line-height:1.45;margin:-6px 0 14px;max-width:980px}h2 .nvi{margin-left:10px;width:20px;height:20px;border-radius:50%;border:1px solid var(--bd);background:none;color:var(--mu);font:italic 600 12px/1 Georgia,serif;cursor:pointer;vertical-align:middle;padding:0;opacity:.75}h2 .nvi::before{content:"i"}h2 .nvi.on{color:var(--ac);border-color:var(--ac)}h2 .nvi:hover{opacity:1}.sub .cap{align-self:center;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mu);opacity:.75;padding:0 2px 0 12px;white-space:nowrap}.sub .cap:first-child{padding-left:8px}@media print{.prts,.navd,h2 .nvi{display:none!important}}</style>');
 
 /* ===================== Zähler im Objekt, Mieterhöhung im Rundschreiben, Mietvertrag ===================== */
-DEFVL['Mietvertrag (Entwurf)']=`Betreff: Wohnraummietvertrag {{Objekt}}, {{Einheit}}
-
-WOHNRAUMMIETVERTRAG (ENTWURF)
-
-zwischen {{Vermieter}} (Vermieter), vertreten durch {{Absender}}, {{Adresse}},
-und {{Name}} (Mieter).
-
-§ 1 Mietsache
-Vermietet wird die Wohnung {{Einheit}} im Objekt {{Objekt}} mit den zugehörigen Nebenräumen. Mitvermietete Räume und Flächen: [bitte ergänzen].
-
-§ 2 Mietzeit
-Das Mietverhältnis beginnt am {{Beginn}} und läuft auf unbestimmte Zeit. {{Ende}}
-
-§ 3 Miete und Nebenkosten
-Die monatliche Nettokaltmiete beträgt {{Miete}}. Hinzu kommt eine monatliche Vorauszahlung auf die Betriebskosten von {{Nebenkosten}}; Gesamtmiete {{Warmmiete}}. Vereinbarte Mietart: {{Mietart}}. Die Betriebskosten werden jährlich abgerechnet; Abrechnungsfrist 12 Monate nach Ende des Abrechnungszeitraums (§ 556 BGB).
-
-§ 4 Zahlung
-Die Miete ist monatlich im Voraus, spätestens bis zum dritten Werktag, auf folgendes Konto zu zahlen: [IBAN Objektkonto].
-
-§ 5 Kaution
-Der Mieter leistet eine Kaution von {{Kaution}} (höchstens drei Nettokaltmieten). Sie kann in drei gleichen Monatsraten gezahlt werden und wird getrennt vom Vermögen des Vermieters angelegt (§ 551 BGB).
-
-§ 6 Betriebskosten und Heizung
-Es gelten die Betriebskosten nach der Betriebskostenverordnung, die Heizkosten werden nach der Heizkostenverordnung abgerechnet.
-
-§ 7 Schönheitsreparaturen, Kleinreparaturen, Tierhaltung, Untervermietung
-[Regelungen nach aktuellem Stand der Rechtsprechung einfügen oder weglassen – hier sind viele Standardklauseln unwirksam.]
-
-§ 8 Übergabe, Rückgabe
-Über Zustand und Zählerstände wird ein Übergabeprotokoll erstellt. Bei Rückgabe ist die Wohnung besenrein zurückzugeben.
-
-§ 9 Kündigung
-Es gelten die gesetzlichen Kündigungsfristen (§ 573c BGB).
-
-§ 10 Schlussbestimmungen
-Änderungen bedürfen der Textform. Sollte eine Bestimmung unwirksam sein, bleibt der Vertrag im Übrigen wirksam. Datenschutzhinweise nach Art. 13 DSGVO sind beigefügt.
-
-Ort, Datum: ____________
-
-Vermieter: ____________   Mieter: ____________`;
-VKAT['Mietvertrag (Entwurf)']='Miete';
-if(!L('vorlagen').some(v=>v.name=='Mietvertrag (Entwurf)')){L('vorlagen').push({id:uid(),name:'Mietvertrag (Entwurf)',kat:'Miete',text:DEFVL['Mietvertrag (Entwurf)']});sv()}
-function xmvv(id){const m=L('mv').find(x=>x.id==id),o=L('objekte').find(x=>x.name==m.obj)||{};
-xout('Mietvertrag – '+m.mieter,fillT(getVl('Mietvertrag (Entwurf)'),bv({Vermieter:o.eig||'[Vermieter]',Name:m.mieter,Objekt:m.obj,Einheit:m.einh,Beginn:dt(m.beginn),Ende:m.ende?'Es endet am '+dt(m.ende)+'.':'',Miete:eur(m.miete),Nebenkosten:eur(m.nk),Warmmiete:eur(fnum(m.miete)+fnum(m.nk)),Mietart:m.mietart||'Staffel/Index/Mietspiegel: [bitte wählen]',Kaution:fnum(m.kaution)?eur(m.kaution):'[Betrag]'})),{h:420,hint:'Entwurf aus deiner Vorlage (Vorlagen-Reiter, nur Admin). Vor der Verwendung rechtlich prüfen lassen; Standardklauseln zu Schönheitsreparaturen und Kleinreparaturen sind oft unwirksam.'})}
 /* Zähler im Objekt */
 XO['Zähler']=o=>{const m=latestZ(o.name),rs=L('ablrund').filter(r=>r.obj==o.name).slice().reverse();
 return `<div class="card"><h3>Ablesung</h3><div class="f"><input type="date" id="ablst" value="${ad(td(),14)}" title="Stichtag"><button class="btn p" onclick="xabl(${esc(JSON.stringify(o.name))})">Ablesung anfordern</button></div><p class="mu">Der Hausmeister ${o.hm?'('+esc(o.hm)+') ':''}bekommt die Aufgabe in seiner Ansicht und als rote Markierung. ${o.hm?'':'<b class="w">Noch kein Hausmeister eingetragen (Reiter Hausmeister).</b>'}</p>${rs.map(r=>`<div>${dt(r.stichtag)} · ${esc(r.st)}</div>`).join('')}</div>`+
@@ -8757,17 +8713,10 @@ function vaUnits(){const t=td(),out=[];nvUnits().forEach(u=>{const m=nvMvAkt(u.o
 function vaPick(obj,einh){const u=vaUnits().find(x=>x.obj==obj&&nm(x.einh)==nm(einh)),v=S.va;v.obj=obj;v.einh=einh;if(u){if(!v.miete)v.miete=u.miete||'';if(!v.nk)v.nk=u.nk||'';if(!v.kautM)v.kaution=u.miete?r2(3*u.miete):'';if(!v.ab)v.ab=u.ab||ad(td(),30)}R()}
 function vaSet(k,val){const v=S.va;v[k]=val;if(k=='kaution')v.kautM=1;if(k=='miete'&&!v.kautM){v.kaution=fnum(val)?r2(3*fnum(val)):'';const e=$('va_kaut');if(e)e.value=v.kaution}const p=$('va_prev');if(p)p.innerHTML=vaDoc()}
 function vaKl(k,on){const v=S.va;v.kl=v.kl||{};v.kl[k]=!!on;const p=$('va_prev');if(p)p.innerHTML=vaDoc()}
-/* Vertragstext aus der Vorlage „Mietvertrag (Entwurf)“ mit den Angaben des Assistenten */
-function vaText(){const v=S.va,o=L('objekte').find(x=>x.name==v.obj)||{},mi=fnum(v.miete),nk=fnum(v.nk),kl=v.kl||{},art=kl.staffel?'Staffelmiete':kl.index?'Indexmiete':'Normal';
- const k7=[];if(kl.klein)k7.push('Kleinreparaturen: Der Mieter trägt die Kosten kleiner Instandhaltungen an Teilen, die seinem häufigen Zugriff unterliegen, bis [120 €] je Einzelfall und höchstens [8 % der Jahreskaltmiete] im Jahr.');
- if(kl.schoen)k7.push('Schönheitsreparaturen: [Nur wirksam, wenn die Wohnung renoviert übergeben wird und keine starren Fristen vereinbart sind – Klausel vor Verwendung prüfen.]');
- k7.push(kl.tier?'Tierhaltung: Kleintiere sind erlaubt. Andere Tiere nur mit Zustimmung des Vermieters, die nicht ohne sachlichen Grund verweigert wird.':'Tierhaltung: Kleintiere sind erlaubt; andere Tiere nur mit Zustimmung des Vermieters.');
- k7.push('Untervermietung: nur mit Erlaubnis des Vermieters (§ 540 BGB).');
- let t=fillT(getVl('Mietvertrag (Entwurf)'),bv({Vermieter:(o.eig||'').trim()||'[Vermieter]',Name:v.name||'[Name]',Objekt:v.obj||'[Objekt]',Einheit:v.einh||'[Einheit]',Beginn:bkaOk(v.ab)?dt(v.ab):'[Beginn]',Ende:'',Miete:mi?eur(mi):'[Miete]',Nebenkosten:nk?eur(nk):'[Nebenkosten]',Warmmiete:mi||nk?eur(mi+nk):'[Gesamtmiete]',Mietart:art,Kaution:fnum(v.kaution)?eur(v.kaution):'[Betrag]'}));
- if(v.bes)t=t.replace('[bitte ergänzen]',v.bes);
- t=t.replace(/\[Regelungen nach aktuellem Stand[^\]]*\]/,k7.join('\n'));
- if(o.iban)t=t.replace('[IBAN Objektkonto]',o.iban);
- const a=v.art||'Wohnung';if(a!='Wohnung')t=t.replace('WOHNRAUMMIETVERTRAG','MIETVERTRAG '+a.toUpperCase()).replace('Wohnraummietvertrag','Mietvertrag '+a).replace('Vermietet wird die Wohnung','Vermietet wird '+(a=='Gewerbe'?'die Gewerbeeinheit':'der Stellplatz'));
+/* Vertragstext aus den Vertragsbausteinen der Verwaltung mit den Angaben des Assistenten */
+function vaText(){const v=S.va,o=L('objekte').find(x=>x.name==v.obj)||{},art=vtbArtVa(v),m={obj:v.obj,einh:v.einh,mieter:v.name,beginn:bkaOk(v.ab)?v.ab:'',miete:v.miete,nk:v.nk,kaution:v.kaution},extra=[];
+ if(v.bes&&String(v.bes).trim())extra.push({titel:'Besondere Vereinbarungen',text:String(v.bes).trim()});
+ let t=vtbText(art,vtbWerte(m,o,art),v.kl||{},extra);const a=v.art||'Wohnung';if(a=='Stellplatz / Garage')t=t.replace('MIETVERTRAG ÜBER WOHNRAUM','MIETVERTRAG ÜBER STELLPLATZ / GARAGE').replace('mit einer Wohnfläche von','mit einer Fläche von').replace('zu Wohnzwecken','als Stellplatz / Garage');
  return t}
 /* Vorschau als Dokument: Überschriften fett, ausgefüllte Werte markiert */
 function vaDoc(){const v=S.va,t=vaText();let h=esc(t).split('\n').map(l=>/^(§ \d+|WOHNRAUMMIETVERTRAG|MIETVERTRAG|Betreff:)/.test(l)?'<b>'+l+'</b>':l).join('\n');
@@ -8776,14 +8725,14 @@ function vaDoc(){const v=S.va,t=vaText();let h=esc(t).split('\n').map(l=>/^(§ \
 function vaView(){const v=S.va,U=vaUnits(),sel=U.find(u=>u.obj==v.obj&&nm(u.einh)==nm(v.einh)),kl=v.kl||{};
  const list=U.length?U.map(u=>`<a href="#" class="va-u ${sel===u?'on':''}" onclick="vaPick(${KQ8(u.obj)},${KQ8(u.einh)});return false"><div class="f" style="justify-content:space-between;margin:0;gap:6px"><b>${esc(String(u.obj).split(',')[0])} · ${esc(u.einh)}</b>${typeof wbsTag=='function'?wbsTag(u.obj,u.einh):''}<span>${u.miete?eur(u.miete):''}</span></div><div class="mu" style="font-size:12.5px">${u.fl?u.fl+' m² · ':''}${u.st=='bald'?'frei ab '+dt(u.ab)+' ('+esc(u.mieter)+')':u.seit?'frei seit '+dt(ad(u.seit,1)):'frei'}${u.ins?' · inseriert':''}</div></a>`).join(''):'<p class="mu" style="padding:0 14px">Keine freie Einheit. Einheiten legst du im Objekt unter „Verteilerschlüssel“ an; eine Einheit gilt als frei, wenn kein Mietvertrag läuft oder er in den nächsten 120 Tagen endet.</p>';
  const inp=(k,l,t,x,id)=>`<label>${l}<input ${id?`id="${id}"`:''} type="${t||'text'}" value="${esc(v[k]||'')}" oninput="vaSet('${k}',this.value)" ${x||''}></label>`;
- const chk=(k,l)=>`<label class="va-k"><input type="checkbox" ${kl[k]?'checked':''} onchange="vaKl('${k}',this.checked)">${l}</label>`;
+ const chk=(k,l,d)=>`<label class="va-k"><input type="checkbox" ${(kl[k]==null?d:kl[k])?'checked':''} onchange="vaKl('${k}',this.checked)">${esc(l)}</label>`;
  return `<div class="va"><div class="va-l"><div class="sn-h" style="padding-top:4px">Freie Einheiten</div>${list}</div>
- <div class="va-f">${sel?`<h3 style="margin:0">Mietvertrag ${esc(v.art||'Wohnung')}</h3><div class="mu" style="font-size:12.5px;margin-bottom:4px">${esc(v.obj)}, ${esc(v.einh)} · Vorlage „Mietvertrag (Entwurf)“</div>`:'<h3 style="margin:0">Jemand ruft an</h3><div class="mu" style="font-size:12.5px;margin-bottom:4px">Links die Einheit anklicken – Miete, Nebenkosten und Kaution füllen sich aus der Einheit.</div>'}
+ <div class="va-f">${sel?`<h3 style="margin:0">Mietvertrag ${esc(v.art||'Wohnung')}</h3><div class="mu" style="font-size:12.5px;margin-bottom:4px">${esc(v.obj)}, ${esc(v.einh)} · Bausteine der Verwaltung</div>`:'<h3 style="margin:0">Jemand ruft an</h3><div class="mu" style="font-size:12.5px;margin-bottom:4px">Links die Einheit anklicken – Miete, Nebenkosten und Kaution füllen sich aus der Einheit.</div>'}
  ${inp('name','Name (alle Mieter)')}<div class="va-2">${inp('tel','Telefon','tel')}${inp('mail','E-Mail','email')}</div>
  <div class="va-2"><label>Vertragsart<select onchange="vaSet('art',this.value)">${['Wohnung','Gewerbe','Stellplatz / Garage'].map(x=>`<option ${x==(v.art||'Wohnung')?'selected':''}>${x}</option>`).join('')}</select></label>${inp('ab','Mietbeginn','date')}</div>
  <div class="va-2">${inp('miete','Kaltmiete €','number','step="0.01"')}${inp('nk','NK-Vorauszahlung €','number','step="0.01"')}</div>
  ${inp('kaution','Kaution € (höchstens 3 Kaltmieten, § 551 BGB)','number','step="0.01"','va_kaut')}
- <div class="mu" style="font-size:12.5px;font-weight:600">Klauseln</div><div class="va-2">${chk('klein','Kleinreparaturen')}${chk('schoen','Schönheitsreparaturen')}${chk('staffel','Staffelmiete')}${chk('index','Indexmiete')}${chk('tier','Tierhaltung erlaubt')}</div>
+ <div class="mu" style="font-size:12.5px;font-weight:600">Bausteine (Vorlagen › Vertragsbausteine)</div><div class="va-2">${vtbList(vtbArtVa(v)).filter(b=>!b.fest).map(b=>chk(b.sys||b.id,b.titel,!!b.vorgabe)).join('')}</div>
  <label>Besondere Vereinbarungen (mitvermietete Räume, Einbauküche, Stellplatz …)<textarea oninput="vaSet('bes',this.value)">${esc(v.bes||'')}</textarea></label>
  <p id="va_msg" class="w" style="margin:0"></p>
  <div class="f" style="margin:0"><button class="btn p" onclick="vaSave()">Entwurf speichern</button><button class="btn" onclick="vaPrint()">Drucken / PDF</button><button class="btn" onclick="vaKette()">Als Neuvermietungs-Kette</button></div>
@@ -10819,6 +10768,7 @@ Fristen, Arbeitszeit, Tonaufnahme, Mitarbeiterdaten und Bonus müssen vor dem er
 | Zweite Freigabe für Überweisungsläufe (Vier-Augen-Prinzip): ab Betrag, immer oder nie; Vorgabe ab 5.000 € je Lauf oder Einzelzahlung | Einstellungen › Regeln (Admin-Bereich); Freigabe unter Zahlungen › Überweisungen, Liste „Überweisungsläufe“, Knopf „Zweite Freigabe“; Hinweis in Glocke, Cockpit und Zahlungs-Übersicht |
 | Fremdgeld prüfen: Objektkonten, Rücklagenkonten und Kautionen getrennt vom Konto der Verwaltung | Zahlungen › Fremdgeld; Rücklagenkonto im Objekt (Stammdaten), Kautionskonto im Mietvertrag oder direkt in der Tabelle |
 | Ersteinrichtung: Firmendaten, Admin, Logo und Briefbogen beim ersten Start; später nur durch den Admin änderbar | Dialog beim ersten Start („Später“ möglich, das Cockpit erinnert); Einstellungen › Firmendaten (Knopf „Einrichtungsdialog öffnen“) und Logo und Rechnungsdaten (Briefbogen) |
+| Mietvertrag aus Bausteinen erstellen (Wohnraum oder Gewerbe), als Text kopieren oder als PDF auf dem Briefbogen ausgeben; Bausteine bearbeiten, eigene Klauseln anlegen, Vorlage als Textdatei hochladen | Vermietung › Mietverträge („Mietvertrag erstellen“) und Verträge › Anruf-Assistent; Bausteine unter Vorlagen › Vertragsbausteine (nur Admin) |
 `;
 /* ===================== ENDE TUTORIAL ===================== */
 
@@ -10926,6 +10876,110 @@ function bogenDel(){if(D.firma){delete D.firma.bogen;delete D.firma.bogenW;delet
 function dkBogen(){const f=fi(),s=f.bogen;if(!s||!/^data:image\/jpeg;base64,/.test(s))return null;try{const b=atob(s.slice(s.indexOf(',')+1)),a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return{bytes:a,pw:fnum(f.bogenW)||1240,ph:fnum(f.bogenH)||1754}}catch(e){return null}}
 {const _R9=R;R=function(){const r=_R9.apply(this,arguments);try{einrAuto()}catch(e){}return r}}
 /* ===================== ENDE NR. 9 ===================== */
+/* ===================== NR. 16 GEWERBEMIETE, SCHRITT 1 (27.12.2026): VERTRAGSBAUSTEINE =====================
+   Die Software liefert je Vertragsart (Wohnraum, Gewerbe) nur wenige Grundbausteine; alle weiteren Klauseln legt die
+   Verwaltung selbst an (Vorlagen › Vertragsbausteine, nur Admin). Der eingebaute Entwurfstext „Mietvertrag (Entwurf)“ entfällt. */
+const VTB_ART={wohn:'Wohnraum',gew:'Gewerbe'};
+const VTB_DEF=[
+ {art:'wohn',sys:'kopf',fest:1,titel:'Vertragskopf',text:`MIETVERTRAG ÜBER WOHNRAUM
+
+zwischen
+{{Vermieter}}
+– vertreten durch {{Absender}}, {{Adresse}} –
+als Vermieter
+
+und
+{{Mieter}}
+als Mieter`},
+ {art:'wohn',sys:'mietsache',fest:1,titel:'Mietsache',text:`Vermietet wird im Objekt {{Objekt}} die Einheit {{Einheit}} mit einer Wohnfläche von {{Flaeche}} zu Wohnzwecken.`},
+ {art:'wohn',sys:'laufzeit',vorgabe:1,titel:'Mietbeginn und Mietdauer',text:`Das Mietverhältnis beginnt am {{Beginn}} und läuft {{Laufzeit}}. Es gelten die gesetzlichen Kündigungsfristen (§ 573c BGB). Die Kündigung bedarf der Schriftform.`},
+ {art:'wohn',sys:'miete',vorgabe:1,titel:'Miete und Nebenkosten',text:`Die monatliche Kaltmiete beträgt {{Miete}}. Zusätzlich zahlt der Mieter eine monatliche Vorauszahlung auf die Betriebskosten von {{Nebenkosten}}, über die jährlich abgerechnet wird. Die Gesamtmiete beträgt {{Gesamtmiete}} monatlich.
+Die Miete ist monatlich im Voraus, spätestens am dritten Werktag eines Monats, auf folgendes Konto zu zahlen: {{Konto}}.`},
+ {art:'wohn',sys:'kaution',vorgabe:1,titel:'Kaution',text:`Der Mieter leistet eine Kaution von {{Kaution}}. Sie ist auf folgendes Konto zu überweisen: {{KautionKonto}}, Verwendungszweck: {{KautionZweck}}. Der Mieter darf die Kaution in drei gleichen monatlichen Raten zahlen; die erste Rate ist zu Beginn des Mietverhältnisses fällig. Die Kaution wird getrennt vom Vermögen des Vermieters zum üblichen Zinssatz für Spareinlagen mit dreimonatiger Kündigungsfrist angelegt (§ 551 BGB).`},
+ {art:'wohn',sys:'index',titel:'Indexmiete',text:`Die Kaltmiete ist an den vom Statistischen Bundesamt ermittelten Verbraucherpreisindex für Deutschland gebunden (§ 557b BGB); Stand bei Vertragsbeginn: {{Indexbasis}}. Ändert sich der Index, kann jede Partei verlangen, dass die Miete im gleichen Verhältnis angepasst wird. Die Miete muss jeweils mindestens ein Jahr unverändert bleiben; die Änderung ist in Textform zu erklären und wird mit Beginn des übernächsten Monats wirksam.`},
+ {art:'wohn',sys:'staffel',titel:'Staffelmiete',text:`Die Kaltmiete erhöht sich wie folgt (§ 557a BGB): {{Staffel}}. Zwischen zwei Erhöhungen liegt jeweils mindestens ein Jahr. Während der Laufzeit der Staffel ist eine Mieterhöhung nach den §§ 558 bis 559b BGB ausgeschlossen.`},
+ {art:'wohn',sys:'verzug',titel:'Zahlungsverzug',text:`Bei Zahlungsverzug schuldet der Mieter Verzugszinsen in Höhe von {{Verzugszins}}.`},
+ {art:'wohn',sys:'salva',vorgabe:1,titel:'Salvatorische Klausel',text:`Sollten einzelne Bestimmungen dieses Vertrags unwirksam sein oder werden, bleibt die Wirksamkeit der übrigen Bestimmungen unberührt. Anstelle der unwirksamen Bestimmung gilt eine wirksame Regelung, die dem wirtschaftlichen Zweck der unwirksamen Bestimmung am nächsten kommt.`},
+ {art:'wohn',sys:'schluss',fest:1,titel:'Unterschriften',text:`{{Ort}}, den {{Datum}}
+
+
+____________________________          ____________________________
+Vermieter                             Mieter`},
+ {art:'gew',sys:'kopf',fest:1,titel:'Vertragskopf',text:`MIETVERTRAG ÜBER GEWERBERÄUME
+
+zwischen
+{{Vermieter}}
+– vertreten durch {{Absender}}, {{Adresse}} –
+als Vermieter
+
+und
+{{Mieter}}
+als Mieter`},
+ {art:'gew',sys:'mietsache',fest:1,titel:'Mietsache und Nutzungszweck',text:`Vermietet wird im Objekt {{Objekt}} die Einheit {{Einheit}} mit einer Fläche von {{Flaeche}} zur Nutzung als {{Nutzungszweck}}. Eine Änderung des Nutzungszwecks bedarf der vorherigen schriftlichen Zustimmung des Vermieters.`},
+ {art:'gew',sys:'laufzeit',vorgabe:1,titel:'Mietzeit, Optionen und Kündigung',text:`Das Mietverhältnis beginnt am {{Beginn}} und läuft {{Laufzeit}}. Optionen: {{Optionen}}. Die Kündigungsfrist beträgt {{Kuendigungsfrist}}. Kündigung, Optionsausübung und Nachträge bedürfen der Schriftform (§ 550 BGB).`},
+ {art:'gew',sys:'miete',vorgabe:1,titel:'Miete, Nebenkosten und Umsatzsteuer',text:`Die monatliche Nettokaltmiete beträgt {{Miete}}. Zusätzlich zahlt der Mieter eine monatliche Vorauszahlung auf die Betriebs- und Nebenkosten von {{Nebenkosten}}, über die jährlich abgerechnet wird. {{USt}}
+Die Gesamtmiete beträgt {{Gesamtmiete}} monatlich und ist im Voraus, spätestens am dritten Werktag eines Monats, auf folgendes Konto zu zahlen: {{Konto}}.`},
+ {art:'gew',sys:'kaution',vorgabe:1,titel:'Kaution',text:`Der Mieter leistet eine Kaution von {{Kaution}}. Sie ist vor Übergabe der Mietsache auf folgendes Konto zu überweisen: {{KautionKonto}}, Verwendungszweck: {{KautionZweck}}. Die Kaution dient der Sicherung aller Ansprüche des Vermieters aus dem Mietverhältnis.`},
+ {art:'gew',sys:'index',titel:'Wertsicherung (Indexmiete)',text:`Ändert sich der vom Statistischen Bundesamt veröffentlichte Verbraucherpreisindex für Deutschland (Stand bei Vertragsbeginn: {{Indexbasis}}) gegenüber dem Stand bei Vertragsbeginn oder bei der letzten Anpassung um mehr als {{Indexschwelle}}, ändert sich die Nettokaltmiete im gleichen Verhältnis. [Eine automatische Anpassung ist nur zulässig, wenn der Vermieter mindestens zehn Jahre gebunden ist (Preisklauselgesetz); sonst Leistungsvorbehalt vereinbaren.]`},
+ {art:'gew',sys:'staffel',titel:'Staffelmiete',text:`Die Nettokaltmiete erhöht sich wie folgt: {{Staffel}}.`},
+ {art:'gew',sys:'verzug',titel:'Zahlungsverzug',text:`Bei Zahlungsverzug schuldet der Mieter Verzugszinsen in Höhe von {{Verzugszins}}.`},
+ {art:'gew',sys:'konkurrenz',titel:'Konkurrenzschutz',text:`Der Vermieter verpflichtet sich, während der Mietzeit im Objekt {{Objekt}} keine Räume an Dritte zu vermieten, die den Mieter in seinem vereinbarten Nutzungszweck ({{Nutzungszweck}}) unmittelbar beeinträchtigen würden.`},
+ {art:'gew',sys:'salva',vorgabe:1,titel:'Salvatorische Klausel',text:`Sollten einzelne Bestimmungen dieses Vertrags unwirksam sein oder werden, bleibt die Wirksamkeit der übrigen Bestimmungen unberührt. Anstelle der unwirksamen Bestimmung gilt eine wirksame Regelung, die dem wirtschaftlichen Zweck der unwirksamen Bestimmung am nächsten kommt.`},
+ {art:'gew',sys:'schluss',fest:1,titel:'Unterschriften',text:`{{Ort}}, den {{Datum}}
+
+
+____________________________          ____________________________
+Vermieter                             Mieter`}
+];
+function vtbSeed(){let n=0;VTB_DEF.forEach((d,i)=>{if(!L('vtbaust').some(b=>b.art==d.art&&b.sys==d.sys)){L('vtbaust').push({id:uid(),art:d.art,nr:i,titel:d.titel,text:d.text,sys:d.sys,std:1,fest:!!d.fest,vorgabe:!!(d.fest||d.vorgabe)});n++}});if(n)sv();return n}
+function vtbList(art){return L('vtbaust').filter(b=>b.art==art).sort((a,b)=>(+a.nr||0)-(+b.nr||0))}
+function vtbNext(art){const B=vtbList(art),s=B.find(x=>x.sys=='schluss');if(!s)return B.length;const n=+s.nr||0;B.forEach(x=>{if(+x.nr>=n)x.nr=+x.nr+1});return n}
+function vtbArtOf(m,o){return (m&&m.vart)||(o&&o.art=='Gewerbe'?'gew':'wohn')}
+function vtbArtVa(v){return v&&v.art=='Gewerbe'?'gew':'wohn'}
+function vtbStaffel(m){let s=[];try{s=JSON.parse((m&&m.staffel)||'[]')}catch(e){s=[]}return Array.isArray(s)&&s.length?s.map(x=>'ab '+dt(x.ab)+': '+eur(fnum(x.miete))).join('; '):''}
+/* Platzhalterwerte aus Mietvertrag, Einheit, Objekt und Firmendaten; leere Werte erscheinen im Text als [Platzhalter] */
+function vtbWerte(m,o,art){m=m||{};o=o||{};const f=fi(),e=L('einheiten').find(x=>x.obj==m.obj&&nm(x.einh)==nm(m.einh||''))||{},mi=fnum(m.miete),nk=fnum(m.nk),ust=art=='gew'&&(o.ust=='ja'||!!o.ustOptierung),ges=r2(mi+nk),gesU=ust?r2(ges*1.19):ges;
+ return bv({Vermieter:String(o.eig||'').trim(),Mieter:m.mieter||'',Name:m.mieter||'',Objekt:m.obj||'',Einheit:m.einh||'',Flaeche:fnum(e.flaeche)?fnum(e.flaeche)+' m²':'',Nutzungszweck:m.nutz||'',Beginn:bkaOk(m.beginn)?dt(m.beginn):'',Ende:bkaOk(m.ende)?dt(m.ende):'',Laufzeit:bkaOk(m.ende)?'bis zum '+dt(m.ende):'auf unbestimmte Zeit',Optionen:m.optionen||'',Kuendigungsfrist:m.kfrist||'',Miete:mi?eur(mi):'',Nebenkosten:nk?eur(nk):'',Gesamtmiete:mi||nk?eur(gesU)+(ust?' einschließlich Umsatzsteuer':''):'',Warmmiete:mi||nk?eur(ges):'',USt:ust?'Miete und Vorauszahlung verstehen sich zuzüglich der gesetzlichen Umsatzsteuer von derzeit 19 %; der Vermieter hat zur Umsatzsteuer optiert (§ 9 UStG).':'Umsatzsteuer wird nicht berechnet.',Kaution:fnum(m.kaution)?eur(m.kaution):'',KautionKonto:m.kautKonto||'',KautionZweck:'Kaution '+[m.mieter,m.obj,m.einh].filter(Boolean).join(', '),Konto:o.iban||'',Verzugszins:m.verzug||(art=='gew'?'neun Prozentpunkten über dem Basiszinssatz (§ 288 Abs. 2 BGB)':'fünf Prozentpunkten über dem Basiszinssatz (§ 288 Abs. 1 BGB)'),Indexbasis:m.idxbasis||'',Indexschwelle:m.idxschwelle||'',Staffel:vtbStaffel(m),Ort:f.ort||''})}
+/* Vertragstext: Pflichtbausteine immer, Vorgabebausteine wenn nicht abgewählt, Wahlbausteine wenn angehakt (pick = {schlüssel:true/false}, true = alle); extra = weitere Abschnitte vor den Unterschriften */
+function vtbText(art,w,pick,extra){vtbSeed();const B=vtbList(art).filter(b=>{if(b.fest||pick===true)return true;const k=b.sys||b.id,s=pick&&pick[k];return s==null?!!b.vorgabe:!!s});
+ const out=[];let n=0,ex=(extra||[]).slice();const num=b=>{n++;return '§ '+n+' '+fillT(b.titel,w)+'\n'+fillT(b.text,w)};
+ B.forEach(b=>{if(b.sys=='schluss'){ex.forEach(x=>out.push(num(x)));ex=[]}out.push(b.sys=='kopf'||b.sys=='schluss'?fillT(b.text,w):num(b))});ex.forEach(x=>out.push(num(x)));return out.join('\n\n')}
+function vtbArt(a){S.vtbArt=a;R()}
+function vtbVorgabe(id,on){const b=L('vtbaust').find(x=>x.id==id);if(b&&!b.fest){b.vorgabe=!!on;sv()}}
+function vtbMove(id,d){const b=L('vtbaust').find(x=>x.id==id);if(!b)return;const B=vtbList(b.art);B.forEach((x,i)=>x.nr=i);const i=B.indexOf(b),j=i+d;if(j<0||j>=B.length)return;B[i].nr=j;B[j].nr=i;sv();R()}
+function vtbReset(id){const b=L('vtbaust').find(x=>x.id==id),d=b&&VTB_DEF.find(x=>x.art==b.art&&x.sys==b.sys);if(!d)return;b.titel=d.titel;b.text=d.text;if(!b.fest)b.vorgabe=!!d.vorgabe;sv();R();plToast('Baustein auf den mitgelieferten Text zurückgesetzt.')}
+function vtbDel(id){const b=L('vtbaust').find(x=>x.id==id);if(!b||b.std)return;ask('Baustein löschen?',`<p>„${esc(b.titel)}“ wird aus den Bausteinen für ${VTB_ART[b.art]||b.art} entfernt. Bereits erstellte Verträge bleiben unverändert.</p>`,()=>{D.vtbaust=L('vtbaust').filter(x=>x.id!=id);sv();R()},'Löschen')}
+function vtbEdit(id){const b=id?L('vtbaust').find(x=>x.id==id):null,art=S.vtbArt||'wohn';
+ mo(b?'Baustein bearbeiten':'Neuer Baustein ('+(VTB_ART[art]||art)+')',`<label>Überschrift<input id="vtb_t" value="${esc(b?b.titel:'')}"></label><label>Text<textarea id="vtb_x" style="height:260px">${esc(b?b.text:'')}</textarea></label>${b&&b.fest?'<p class="mu">Pflichtbaustein: steht in jedem Vertrag.</p>':`<label class="va-k"><input type="checkbox" id="vtb_v" ${!b||b.vorgabe?'checked':''}> standardmäßig im Vertrag (sonst Wahlbaustein zum Anhaken)</label>`}<p class="mu">Platzhalter wie {{Mieter}}, {{Miete}} oder {{Kaution}} werden beim Erstellen gefüllt; offene Angaben in eckige Klammern setzen, z. B. [Betrag]. Texte vor dem Einsatz rechtlich prüfen lassen.</p><p><button class="btn p" onclick="vtbSave(${KQ8(id||'')},'${art}')">Speichern</button></p>`);moWide()}
+function vtbSave(id,art,vals){const g=k=>vals?vals[k]:($(k)&&$(k).value),t=String(g('vtb_t')||'').trim(),x=String(g('vtb_x')||'').trim();if(!t||!x){plToast('Bitte Überschrift und Text eingeben.');return null}
+ let b=id?L('vtbaust').find(z=>z.id==id):null;if(!b){b={id:uid(),art:art||'wohn',nr:vtbNext(art||'wohn'),titel:t,text:x,vorgabe:true};L('vtbaust').push(b)}else{b.titel=t;b.text=x}
+ const v=vals?vals.vtb_v:($('vtb_v')&&$('vtb_v').checked);if(!b.fest&&v!=null)b.vorgabe=!!v;sv();if(!vals){$('mo').innerHTML='';R()}return b}
+/* Vorlage als Textdatei: jeder Abschnitt mit „§ n Überschrift“ (oder Markdown-Überschrift) wird ein eigener Baustein, Text davor ein Baustein mit dem Dateinamen */
+function vtbUpload(inp){const f=inp&&inp.files&&inp.files[0];if(!f)return;const fr=new FileReader();fr.onload=()=>{const n=vtbImportText(String(fr.result||''),S.vtbArt||'wohn',String(f.name||'').replace(/\.[^.]+$/,''));plToast(n?n+' Baustein'+(n==1?'':'e')+' aus der Datei übernommen – bitte Reihenfolge und Platzhalter prüfen.':'Die Datei enthält keinen Text.');R()};fr.readAsText(f)}
+function vtbImportText(txt,art,name){txt=String(txt||'').replace(/\r\n?/g,'\n').trim();if(!txt)return 0;const P=[];let cur=null;txt.split('\n').forEach(l=>{const h=/^\s*(?:§\s*\d+[a-z]?\.?|#{1,4})\s+(.+?)\s*$/.exec(l);if(h){cur={titel:h[1],text:''};P.push(cur)}else if(cur)cur.text+=(cur.text?'\n':'')+l;else if(l.trim()){cur={titel:name||'Eigene Vorlage',text:l};P.push(cur)}});
+ const Q=P.map(p=>({titel:p.titel,text:p.text.trim()})).filter(p=>p.titel&&p.text);Q.forEach(p=>L('vtbaust').push({id:uid(),art:art||'wohn',nr:vtbNext(art||'wohn'),titel:p.titel,text:p.text,vorgabe:true}));if(Q.length)sv();return Q.length}
+function vtbMuster(){vtbSeed();const art=S.vtbArt||'wohn';xout('Muster – '+(VTB_ART[art]||art),vtbText(art,vtbWerte({},{},art),true),{h:420,hint:'Alle Bausteine dieser Vertragsart in ihrer Reihenfolge, Wahlbausteine eingeschlossen. Eckige Klammern werden beim Erstellen aus dem Mietvertrag gefüllt oder bleiben als offene Angabe stehen.'})}
+function vtbView(){vtbSeed();const art=S.vtbArt||'wohn',B=vtbList(art);
+ const tabs=Object.keys(VTB_ART).map(a=>`<button class="btn ${a==art?'p':''}" onclick="vtbArt('${a}')">${VTB_ART[a]}</button>`).join(' ');
+ const rows=B.map((b,i)=>`<tr><td class="mu">${b.sys=='kopf'||b.sys=='schluss'?'–':'§'}</td><td><b>${esc(b.titel)}</b>${b.std?'':' <span class="tag">eigener Baustein</span>'}<div class="mu" style="font-size:12px;white-space:pre-wrap">${esc(String(b.text||'').slice(0,180))}${String(b.text||'').length>180?' …':''}</div></td><td style="white-space:nowrap">${b.fest?'<span class="mu">Pflicht</span>':`<label class="va-k" style="margin:0"><input type="checkbox" ${b.vorgabe?'checked':''} onchange="vtbVorgabe('${b.id}',this.checked)"> ${b.vorgabe?'Vorgabe':'Wahl'}</label>`}</td><td style="white-space:nowrap"><button class="btn" onclick="vtbEdit('${b.id}')">Bearbeiten</button> <button class="btn" onclick="vtbMove('${b.id}',-1)" ${i==0?'disabled':''}>▲</button> <button class="btn" onclick="vtbMove('${b.id}',1)" ${i==B.length-1?'disabled':''}>▼</button> ${b.std?`<button class="btn" onclick="vtbReset('${b.id}')">Zurücksetzen</button>`:`<button class="btn" onclick="vtbDel('${b.id}')">Löschen</button>`}</td></tr>`);
+ return `<div class="card"><h3>Vertragsbausteine – ${VTB_ART[art]}</h3><p>${tabs}</p>
+ <p class="mu">Die Software liefert nur wenige Grundbausteine: Vertragskopf und Mietsache (Pflicht), Mietdauer, Miete und Nebenkosten, Kaution und Salvatorische Klausel (Vorgabe, abwählbar) sowie als Wahlbausteine Indexmiete, Staffelmiete und Zahlungsverzug${art=='gew'?' und Konkurrenzschutz':''}. Alle weiteren Klauseln legt die Verwaltung selbst an – getrennt für Wohnraum und Gewerbe – oder lädt sie als Textdatei hoch (jeder Abschnitt, der mit „§“ beginnt, wird ein eigener Baustein). Beim Erstellen eines Mietvertrags stehen Pflicht- und Vorgabebausteine im Text, Wahlbausteine werden angehakt. Alle Texte sind Muster und vor dem Einsatz rechtlich zu prüfen.</p>
+ ${tbl(['','Baustein','Im Vertrag','Aktion'],rows)}
+ <p><button class="btn p" onclick="vtbEdit('')">Neuer Baustein</button> <label class="btn">Vorlage hochladen (Textdatei)<input type="file" accept=".txt,.md,text/plain" style="display:none" onchange="vtbUpload(this)"></label> <button class="btn" onclick="vtbMuster()">Muster ansehen</button></p>
+ <p class="mu">Platzhalter in doppelten geschweiften Klammern werden beim Erstellen aus Mietvertrag, Einheit, Objekt und Firmendaten gefüllt: {{Vermieter}}, {{Mieter}}, {{Objekt}}, {{Einheit}}, {{Flaeche}}, {{Nutzungszweck}}, {{Beginn}}, {{Ende}}, {{Laufzeit}}, {{Optionen}}, {{Kuendigungsfrist}}, {{Miete}}, {{Nebenkosten}}, {{Gesamtmiete}}, {{USt}}, {{Kaution}}, {{KautionKonto}}, {{KautionZweck}}, {{Konto}}, {{Verzugszins}}, {{Indexbasis}}, {{Indexschwelle}}, {{Staffel}}, {{Absender}}, {{Adresse}}, {{Ort}}, {{Datum}}. Fehlende Werte erscheinen im Vertrag in eckigen Klammern.</p></div>`}
+/* PDF auf dem Briefbogen aus dem gerade angezeigten (ggf. von Hand ergänzten) Vertragstext */
+async function vtbPdf(id){const m=L('mv').find(x=>x.id==id);if(!m)return;const ta=$('xo'),t=ta&&ta.value?String(ta.value):'';if(!t)return;
+ try{const u8=await dkPdf({titel:'Mietvertrag '+m.mieter+' – '+m.obj+' '+m.einh,text:t,empf:[m.mieter,m.obj+', '+m.einh].join('\n'),datum:td(),von:me()},false);await pdfShow(u8,'Mietvertrag '+fsn(m.mieter,40)+'.pdf')}catch(e){plToast('Das PDF konnte nicht erzeugt werden.')}}
+/* „Mietvertrag erstellen“ in der Vertragsliste: Text aus den Bausteinen, Vertragsart umschaltbar (Vorgabe aus der Objektart) */
+function xmvv(id,art){const m=L('mv').find(x=>x.id==id);if(!m)return;const o=L('objekte').find(x=>x.name==m.obj)||{};art=VTB_ART[art]?art:vtbArtOf(m,o);
+ const sel=`<select onchange="xmvv(${KQ8(id)},this.value)" style="width:auto;display:inline-block;margin-right:6px">${Object.keys(VTB_ART).map(a=>`<option value="${a}" ${a==art?'selected':''}>${VTB_ART[a]}</option>`).join('')}</select>`;
+ xout('Mietvertrag – '+m.mieter,vtbText(art,vtbWerte(m,o,art)),{h:420,extra:sel+`<button class="btn" onclick="vtbPdf(${KQ8(id)})">Als PDF (Briefbogen)</button>`,hint:'Entwurf aus den Vertragsbausteinen der Verwaltung (Vorlagen › Vertragsbausteine, nur Admin). Eckige Klammern sind offene Angaben – im Text ergänzen, dann kopieren oder als PDF ausgeben. Vor der Unterschrift rechtlich prüfen lassen.'})}
+{const _xv11=XV.Vorlagen;XV.Vorlagen=s=>s=='Vertragsbausteine'?vtbView():_xv11(s)}
+if(Array.isArray(GR.Vorlagen)&&!GR.Vorlagen.some(e=>e[0]=='Vertragsbausteine'))GR.Vorlagen.push(['Vertragsbausteine','Vorlagen','Vertragsbausteine']);
+GC.Vorlagen=GC.Vorlagen||{};GC.Vorlagen.Vertragsbausteine='Mietverträge';
+HIE.Vertragsbausteine='Bausteine für Wohnraum- und Gewerbemietverträge: wenige Grundbausteine der Software, alle weiteren Klauseln legt die Verwaltung selbst an. Nur für den Admin.';
+vtbSeed();
+/* ===================== ENDE SCHRITT 1 GEWERBEMIETE ===================== */
 if(!D.seed1){D.seed1=1;L('objekte').push({id:uid(),name:'Musterstraße 1',art:'WEG',eig:'WEG Musterstraße 1'});['Max Mustermann','Max Musterfrau'].forEach(n=>L('zugaenge').push({id:uid(),name:n,rolle:'Eigentümer',obj:'Musterstraße 1'}));sv()}
 R();
 </script>

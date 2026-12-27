@@ -161,6 +161,7 @@ Erzeugt aus der Navigation der Software (tests/render-test.js liste). Status: �
 | ☑ | Büro | Post, Termine, Telefon | Jahresplaner |  |
 | ☑ | Büro | Post, Termine, Telefon | Eigentümerbericht |  |
 | ☑ | Büro | Textvorlagen | Vorlagen |  |
+| ☐ | Vorlagen | Vertragsbausteine | Wohnraum/Gewerbe umschalten, Baustein bearbeiten, eigenen anlegen, Textdatei hochladen, Muster ansehen; „Mietvertrag erstellen“ in der Vertragsliste als Text und PDF | Nr. 16 Schritt 1 vom 27.12.2026 |
 | ☑ | Firma | Verwaltungsverträge | WEG |  |
 | ☑ | Firma | Verwaltungsverträge | Mietverwaltung |  |
 | ☑ | Firma | Verwaltungsverträge | Klauseln |  |
