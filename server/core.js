@@ -305,6 +305,7 @@
     const trailer = '\n;({ready:()=>!!PL.ready,gate:()=>PL.gateT||"",pending:()=>{try{return plDiff().length}catch(e){return 0}},busy:()=>!!PL.busy,' +
       'fa:()=>{try{return fa()}catch(e){return -1}},fm:async()=>{if(typeof cnCheck=="function")await cnCheck();return typeof fmSend=="function"?fmSend(0):null},flush:()=>plFlush(),' +
       'call:(n,a)=>{const f=eval(n);return typeof f=="function"?f(a):undefined},' +
+      'stop:()=>{try{(PL.unsub||[]).forEach(f=>{try{f()}catch(e){}})}catch(e){}PL.unsub=[];PL.sync=false},' +
       'autoN:()=>(D.tickets||[]).filter(t=>t.auto).length,fristen:()=>(D.tickets||[]).filter(t=>t.auto&&t.st!="Erledigt").length,err:()=>PL.err||""})';
     const before = (docsToD(o.store).tickets || []).filter(t => t && t.auto).length;
     const api = o.evalFn(code + trailer, sb);
@@ -327,6 +328,8 @@
       while ((api.pending() || api.busy()) && Date.now() - t0 < max) { await wait(300); if (!api.busy() && api.pending()) await api.flush(); }
       return { ok: true, neu: Math.max(0, api.autoN() - before), fristenOffen: api.fristen(), nichtUebertragen: api.pending(), fehler: api.err(), tasks };
     } finally {
+      /* Die Instanz vom Datenbestand abmelden: ein beendeter oder abgebrochener Lauf darf später nichts mehr schreiben (Rundgang 27.12.2026) */
+      try { api.stop(); } catch (e) { /* weiter */ }
       timers.forEach(h => clearTimeout(h)); ivs.forEach(h => clearInterval(h));
     }
   }

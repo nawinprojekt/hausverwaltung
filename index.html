@@ -10940,7 +10940,13 @@ Die Gesamtmiete beträgt {{Gesamtmiete}} monatlich und ist im Voraus, spätesten
 ____________________________          ____________________________
 Vermieter                             Mieter`}
 ];
-function vtbSeed(){let n=0;VTB_DEF.forEach((d,i)=>{if(!L('vtbaust').some(b=>b.art==d.art&&b.sys==d.sys)){L('vtbaust').push({id:uid(),art:d.art,nr:i,titel:d.titel,text:d.text,sys:d.sys,std:1,fest:!!d.fest,vorgabe:!!(d.fest||d.vorgabe)});n++}});if(n)sv();return n}
+function vtbSeed(){
+ /* Kein Anlegen, solange die gemeinsame Datenbank noch lädt (sonst entstehen Doppel, wenn die Bausteine kurz darauf vom Server kommen), und nie aus der Server-Instanz der App (Rundgang 27.12.2026) */
+ if(typeof PL!='undefined'&&PL.mode=='db'&&!PL.ready)return 0;if(typeof window!='undefined'&&window.HV_SERVER&&window.HV_SERVER.headless)return 0;let n=0;
+ /* Doppelte Standardbausteine (gleiche Vertragsart und Systemkennung) zusammenführen: eine bearbeitete Fassung hat Vorrang, sonst bleibt die erste */
+ const A=L('vtbaust'),seen={},kill=[];A.forEach(b=>{if(!b||!b.std||!b.sys)return;const k=b.art+'|'+b.sys,o=seen[k];if(!o){seen[k]=b;return}const d=VTB_DEF.find(x=>x.art==b.art&&x.sys==b.sys),ed=x=>!!(d&&(x.text!=d.text||x.titel!=d.titel));if(ed(b)&&!ed(o)){kill.push(o.id);seen[k]=b}else kill.push(b.id)});
+ if(kill.length){D.vtbaust=A.filter(b=>!kill.includes(b.id));n++}
+ VTB_DEF.forEach((d,i)=>{if(!L('vtbaust').some(b=>b.art==d.art&&b.sys==d.sys)){L('vtbaust').push({id:uid(),art:d.art,nr:i,titel:d.titel,text:d.text,sys:d.sys,std:1,fest:!!d.fest,vorgabe:!!(d.fest||d.vorgabe)});n++}});if(n)sv();return n}
 function vtbList(art){return L('vtbaust').filter(b=>b.art==art).sort((a,b)=>(+a.nr||0)-(+b.nr||0))}
 function vtbNext(art){const B=vtbList(art),s=B.find(x=>x.sys=='schluss');if(!s)return B.length;const n=+s.nr||0;B.forEach(x=>{if(+x.nr>=n)x.nr=+x.nr+1});return n}
 function vtbArtOf(m,o){return (m&&m.vart)||(o&&o.art=='Gewerbe'?'gew':'wohn')}
@@ -10983,6 +10989,8 @@ if(Array.isArray(GR.Vorlagen)&&!GR.Vorlagen.some(e=>e[0]=='Vertragsbausteine'))G
 GC.Vorlagen=GC.Vorlagen||{};GC.Vorlagen.Vertragsbausteine='Mietverträge';
 HIE.Vertragsbausteine='Bausteine für Wohnraum- und Gewerbemietverträge: wenige Grundbausteine der Software, alle weiteren Klauseln legt die Verwaltung selbst an. Nur für den Admin.';
 vtbSeed();
+/* Nach dem Laden der gemeinsamen Datenbank legt der Admin fehlende Standardbausteine an (einmal, nicht die Server-Instanz) */
+{const _plrVtb=plReady;plReady=function(){_plrVtb();if(PL.ready&&PL.sync&&PL.adm)try{vtbSeed()}catch(e){}}}
 /* ===================== ENDE SCHRITT 1 GEWERBEMIETE ===================== */
 /* ===================== NR. 16 GEWERBEMIETE, SCHRITT 2 (27.12.2026): VERTRAGSABLAUF MIT ABFRAGE DER SYSTEMWERTE =====================
    „Mietvertrag erstellen“ führt in drei Schritten: 1 Bausteine anhaken, 2 Werte abfragen (werden in den Mietvertrag geschrieben),

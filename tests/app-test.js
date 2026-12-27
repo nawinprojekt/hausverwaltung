@@ -1675,6 +1675,17 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ok(c4.skr === '04' && c4.erlU === '4400' && c4.ust === '3806' && r4.length === 2 && r4[0].u === 1800 && r4[0].k === '4400' && r4[0].sh === 'H' && r4[0].g === c4.bank && r4[1].u === 342 && r4[1].k === '3806' && /^USt 19 % Bäcker GmbH Miete /.test(r4[1].t) && c3.skr === '03' && c3.erlU === '8400' && c3.ust === '1776' && r3[0].k === '8400' && r3[1].k === '1776' && /Kontenrahmen/.test(dv) && /Erlöskonto Miete mit USt/.test(dv) && /Umsatzsteuer-Konto/.test(dv) && /value="8400"/.test(dv), 'DATEV: zugeordneter Mieteingang mit USt als zwei Zeilen (netto auf Erlöskonto, Steuer auf USt-Konto), Konten je Kontenrahmen SKR04/SKR03 und einstellbar', [c4, r4, c3]);
     ev("D.objekte=L('objekte').filter(o=>o.id!='o9');D.einheiten=L('einheiten').filter(e=>!['e15','e16','e17'].includes(e.id));D.mv=L('mv').filter(m=>!['m18','m19','m20'].includes(m.id));D.soll=L('soll').filter(s=>s.id!='s20'&&s.id!='s21');D.bank=L('bank').filter(b=>b.id!='kb1');D.tickets=L('tickets').filter(t=>!(t.auto&&t.auto.startsWith('konk|')));D.notif=(D.notif||[]).filter(n=>!/^Konkurrenzschutz/.test(n.text));Object.keys(D.ak||{}).forEach(k=>{if(k.startsWith('konk|'))delete D.ak[k]});S.mg=null;S.ms=null;S.vf=null");
   }
+  /* ---- 48. Vertragsbausteine: Doppel zusammenführen, kein Seed vor dem Laden der Datenbank, nie im Serverbetrieb (Rundgang 27.12.2026) ---- */
+  {
+    const n0 = ev("vtbSeed();L('vtbaust').length");
+    ev("L('vtbaust').push({id:'dupA',art:'gew',nr:10,titel:'Vertragskopf',text:'Bearbeiteter Kopf',sys:'kopf',std:1,fest:true,vorgabe:true},{id:'dupB',art:'wohn',nr:4,titel:'Kaution',text:VTB_DEF.find(x=>x.art=='wohn'&&x.sys=='kaution').text,sys:'kaution',std:1,vorgabe:true})");
+    const r = ev("vtbSeed();[L('vtbaust').length,L('vtbaust').filter(b=>b.art=='gew'&&b.sys=='kopf').map(b=>b.id+':'+b.text).join('|'),L('vtbaust').filter(b=>b.art=='wohn'&&b.sys=='kaution').length]");
+    ok(r[0] === n0 && r[1] === 'dupA:Bearbeiteter Kopf' && r[2] === 1, 'Doppelte Standardbausteine werden zusammengeführt: die bearbeitete Fassung bleibt, unveränderte Doppel fallen weg', r);
+    const g = ev("(()=>{const A=D.vtbaust,m0=PL.mode,r0=PL.ready;D.vtbaust=[];PL.mode='db';PL.ready=false;const a=vtbSeed(),n1=L('vtbaust').length;PL.ready=true;const b=vtbSeed(),n2=L('vtbaust').length;PL.mode=m0;PL.ready=r0;D.vtbaust=A;return [a,n1,b>0,n2===VTB_DEF.length]})()");
+    ok(g[0] === 0 && g[1] === 0 && g[2] === true && g[3] === true, 'Kein Seed, solange die gemeinsame Datenbank noch lädt; danach werden die fehlenden Bausteine angelegt', g);
+    const h = ev("(()=>{const A=D.vtbaust;D.vtbaust=[];window.HV_SERVER={headless:true};const a=vtbSeed(),n1=L('vtbaust').length;delete window.HV_SERVER;D.vtbaust=A;return [a,n1]})()");
+    ok(h[0] === 0 && h[1] === 0, 'Die Server-Instanz der App legt keine Bausteine an', h);
+  }
   ok(errors.length === 0, 'Keine Fehler in der Konsole', errors.slice(0, 5));
   timers.forEach(h => clearTimeout(h));
   done();
