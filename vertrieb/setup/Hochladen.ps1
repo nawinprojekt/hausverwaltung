@@ -5,7 +5,9 @@
   Datenordner des Reserve-Servers auf dem Laptop. Der Server liefert nur feste Dateinamen aus; Reihenfolge wie
   hochladen.sh der Software-Reihe: erst das Paket, die Laufzeit, das Manifest unter Versionsnamen und das Setup-Paket,
   zuletzt <Kanal>.json – so sieht kein Kunde eine Version, deren Paket noch fehlt.
-  Bricht ab, wenn im Freigabeordner ein geheimer Schlüssel liegt oder das Manifest nicht signiert ist.
+  Bricht ab, wenn im Freigabeordner ein geheimer Schlüssel liegt oder das Manifest nicht signiert ist. Sieht vorher nach, was
+  schon auf dem Server liegt: gleiche Datei wird übersprungen, gleicher Name mit anderer Größe bricht ab (der Server liefert
+  ZIP, Laufzeit und Versions-Manifest ein Jahr lang als unveränderlich aus – dann eine neue Versionsnummer bauen).
 
   Aufruf (PowerShell im Repository):
     .\vertrieb\setup\Hochladen.ps1                               Version aus stabil.json, auf den Update-Server
@@ -63,9 +65,24 @@ $setup = Join-Path $Quelle "setup-$Version.zip"
 if (-not $OhneSetup) { if (Test-Path $setup) { $dateien += $setup } else { Sag "setup-$Version.zip fehlt – wird ausgelassen." Yellow } }
 $dateien += $kanalDatei
 
-# ---- Ziel: scp oder Ordner ----
+# ---- Ziel: scp oder Ordner; Adresse zum Nachsehen ----
 $fern = $Ziel -match '@'
 $ordner = "hausverwaltung"
+if (-not $Adresse -and $fern) { $Adresse = 'https://' + ($Ziel -replace '^.*@', '') + "/$ordner/" }
+if ($Adresse) { $Adresse = $Adresse.TrimEnd('/') + '/' }
+$kopf = @{ 'User-Agent' = 'HV-Hochladen' }
+
+# ---- Was liegt schon dort? ZIP, Laufzeit, Versions-Manifest und Setup liefert der Server ein Jahr lang als unveränderlich aus:
+#      gleicher Name mit anderem Inhalt darf nicht noch einmal hochgeladen werden, dafür gibt es eine neue Versionsnummer. ----
+$uebertragen = @()
+foreach ($d in $dateien) {
+  $n = Split-Path -Leaf $d
+  if ($d -eq $kanalDatei -or -not $Adresse -or $OhnePruefung) { $uebertragen += $d; continue }
+  $dort = -1; try { $h = Invoke-WebRequest -Uri ($Adresse + $n) -Method Head -UseBasicParsing -TimeoutSec 30 -Headers $kopf; $dort = [long]$h.Headers['Content-Length'] } catch { $dort = -1 }
+  if ($dort -lt 0) { $uebertragen += $d; continue }
+  if ($dort -eq (Get-Item $d).Length) { Sag "  $n liegt schon auf dem Server (gleiche Größe) – wird nicht erneut übertragen." Gray }
+  else { Sag ("$n liegt schon auf dem Server mit anderer Größe ($dort statt " + (Get-Item $d).Length + " Bytes). Einmal veröffentlichte Dateien bleiben ein Jahr lang als unveränderlich im Zwischenspeicher der Kunden – bitte eine neue Versionsnummer bauen (Release.ps1 -Version …). Abbruch, nichts übertragen.") Red; exit 1 }
+}
 if ($fern) {
   $ssh = Join-Path $env:SystemRoot 'System32\OpenSSH\ssh.exe'; $scp = Join-Path $env:SystemRoot 'System32\OpenSSH\scp.exe'
   if (-not (Test-Path $ssh)) { $ssh = 'ssh'; $scp = 'scp' }
@@ -75,7 +92,7 @@ if ($fern) {
   $opt = @('-i', $Schluessel, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20')
   if ($NurAnzeigen) { Sag ("  ssh " + ($opt -join ' ') + " $Ziel ""mkdir -p '$zielOrdner'""") }
   else { & $ssh @opt $Ziel "mkdir -p '$zielOrdner'"; if ($LASTEXITCODE -ne 0) { Sag "Verbindung zum Server fehlgeschlagen (ssh, Code $LASTEXITCODE)." Red; exit 1 } }
-  foreach ($d in $dateien) {
+  foreach ($d in $uebertragen) {
     $n = Split-Path -Leaf $d
     if ($NurAnzeigen) { Sag "  scp $n  →  ${Ziel}:$zielOrdner/"; continue }
     & $scp -q @opt $d "${Ziel}:$zielOrdner/"
@@ -86,7 +103,7 @@ if ($fern) {
   $zielOrdner = Join-Path $Ziel $ordner
   Sag "Kopieren nach $zielOrdner\ (Version $Version, Kanal $Kanal):" Cyan
   if (-not $NurAnzeigen) { New-Item -ItemType Directory -Force $zielOrdner | Out-Null }
-  foreach ($d in $dateien) {
+  foreach ($d in $uebertragen) {
     $n = Split-Path -Leaf $d
     if ($NurAnzeigen) { Sag "  $n  →  $zielOrdner\"; continue }
     Copy-Item $d (Join-Path $zielOrdner $n) -Force
@@ -97,12 +114,8 @@ if ($NurAnzeigen) { Sag "Nur angezeigt, nichts übertragen."; exit 0 }
 Sag ("Version $Version ($Kanal) liegt bereit" + $(if ($m.laufzeit) { ", mit Laufzeit " + $m.laufzeit.version } else { '' }) + ".") Green
 
 # ---- Nachlesen, was der Server wirklich ausliefert ----
-if ($OhnePruefung) { exit 0 }
-if (-not $Adresse -and $fern) { $Adresse = 'https://' + ($Ziel -replace '^.*@', '') + "/$ordner/" }
-if (-not $Adresse) { exit 0 }
-$Adresse = $Adresse.TrimEnd('/') + '/'
+if ($OhnePruefung -or -not $Adresse) { exit 0 }
 try {
-  $kopf = @{ 'User-Agent' = 'HV-Hochladen' }
   $s = Invoke-RestMethod -Uri ($Adresse + "$Kanal.json") -TimeoutSec 30 -Headers $kopf
   $h = Invoke-WebRequest -Uri ($Adresse + [string]$m.datei) -Method Head -UseBasicParsing -TimeoutSec 60 -Headers $kopf
   $laenge = [long]$h.Headers['Content-Length']

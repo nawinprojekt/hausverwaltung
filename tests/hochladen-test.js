@@ -85,6 +85,14 @@ const srv = cp.spawn(process.execPath, [__filename, '--dateiserver', ZH, String(
   r = ps(path.join(R, 'werkzeug', 'Update.ps1'), '-Pruefen', '-OhneSignatur');
   const log2 = fs.readFileSync(path.join(R, 'protokoll', 'update.log'), 'utf8');
   ok(r.status === 0 && /Update-Adresse nicht erreichbar/.test(log2) && fs.readFileSync(LOG, 'utf8').includes('GET /anderes/stabil.json'), 'Update.ps1 -Pruefen gegen fremden Ordner: Server antwortet 404, Skript meldet nicht erreichbar, kein Fehler', r.stdout + r.stderr);
+  /* 7. Schon veröffentlichte Dateien: gleiche Größe wird übersprungen, gleicher Name mit anderer Größe bricht ab (unveränderlicher Zwischenspeicher) */
+  const ADR = `http://127.0.0.1:${PORT}/hausverwaltung/`;
+  r = ps(path.join(SETUP, 'Hochladen.ps1'), '-Quelle', Q, '-Ziel', Z, '-Unsigniert', '-Adresse', ADR);
+  ok(r.status === 0 && (r.stdout.match(/liegt schon auf dem Server \(gleiche Größe\)/g) || []).length === 3 && /passt\./.test(r.stdout), 'Hochladen.ps1: schon vorhandene Dateien gleicher Größe werden übersprungen, stabil.json erneuert, Nachlesen passt', r.stdout + r.stderr);
+  const zip2 = crypto.randomBytes(3001), sha2 = crypto.createHash('sha256').update(zip2).digest('hex');
+  fs.writeFileSync(path.join(Q, zipName), zip2); fs.writeFileSync(path.join(Q, 'stabil.json'), manifest(V, zipName, sha2, '')); fs.writeFileSync(path.join(Q, `hausverwaltung-${V}.json`), manifest(V, zipName, sha2, ''));
+  r = ps(path.join(SETUP, 'Hochladen.ps1'), '-Quelle', Q, '-Ziel', Z, '-Unsigniert', '-Adresse', ADR);
+  ok(r.status === 1 && /anderer Größe/.test(r.stdout) && fs.statSync(path.join(ZH, zipName)).size === 3000 && fs.readFileSync(path.join(ZH, 'stabil.json'), 'utf8').includes(sha), 'Hochladen.ps1: gleiche Version mit anderem Inhalt wird abgelehnt, auf dem Server bleibt alles beim Alten', r.stdout + r.stderr);
 })().catch(e => ok(false, 'Ablauf', e.message)).finally(() => {
   srv.kill();
   console.log(`\n${pass} bestanden, ${fail} fehlgeschlagen`);
