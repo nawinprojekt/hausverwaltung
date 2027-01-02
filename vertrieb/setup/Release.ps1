@@ -72,4 +72,4 @@ if (Test-Path $setupZip) { Remove-Item $setupZip -Force }
 Compress-Archive -Path $setup -DestinationPath $setupZip
 Write-Host "Setup-Paket: $setupZip" -ForegroundColor Green
 Remove-Item $tmp -Recurse -Force
-Write-Host ("Hochladen nach <Update-Adresse>/: $zipName und $Kanal.json" + $(if ($lz) { " und $($lz.datei)" } else { '' }) + " (setup-$Version.zip für Neukunden).")
+Write-Host ("Hochladen auf den Update-Server: .\vertrieb\setup\Hochladen.ps1 -Version $Version -Kanal $Kanal  (lädt $zipName, hausverwaltung-$Version.json" + $(if ($lz) { ", $($lz.datei)" } else { '' }) + ", setup-$Version.zip und zuletzt $Kanal.json in den Ordner hausverwaltung; -Ziel <Ordner> für den Reserve-Server).")

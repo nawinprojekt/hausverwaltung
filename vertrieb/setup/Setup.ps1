@@ -4,7 +4,7 @@
   Dauerbetrieb, nächtliches Update. Alle Daten bleiben auf diesem Rechner.
 
   Aufruf: Doppelklick auf Setup.cmd (fragt nach Adminrechten)
-  Schalter: -Ziel C:\Hausverwaltung  -Port 8080  -Zentrale <Adresse der Zentrale>  -Quelle <Update-Adresse, sonst <Zentrale>/updates>  -Stumm (keine Rückfragen)
+  Schalter: -Ziel C:\Hausverwaltung  -Port 8080  -Zentrale <Adresse der Zentrale>  -Quelle <Update-Adresse; ohne Angabe der Update-Server der Software-Reihe, Ordner hausverwaltung>  -Stumm (keine Rückfragen)
             -Node <node.exe> (statt paket\runtime\node.exe)  -NurDateien (ohne Dienst, Firewall, Aufgabe – zum Testen)
             -Entfernen (Dienst, Aufgabe und Firewall-Regel entfernen; Daten bleiben)
             -Spracherkennung (whisper.cpp und Sprachmodell für die Tonaufnahme der Versammlung laden und eintragen; -WhisperZip / -WhisperModell: schon vorhandene Dateien)
@@ -14,6 +14,10 @@ param([string]$Ziel = 'C:\Hausverwaltung', [int]$Port = 8080, [string]$Quelle = 
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+# Update-Adresse ohne Angabe: der Update-Server der Software-Reihe (seit 02.01.2027; Linux Mint auf dem iMac, nur über IPv6 erreichbar),
+# Ordner hausverwaltung. Die Zentrale liefert Updates nur noch, wenn sie mit -Quelle <Zentrale>/updates ausdrücklich gewählt wird.
+$QuelleStandard = 'https://updates.0dm3eyy9p69jd7w2.myfritz.net/hausverwaltung/'
+$QuelleAngegeben = [bool]$Quelle
 $DienstName = 'HausverwaltungMitWissen'
 $Anzeige = 'Hausverwaltung mit Wissen'
 $Aufgabe = 'Hausverwaltung mit Wissen - Update'
@@ -25,7 +29,8 @@ function Sag($t, $f = 'White') { Write-Host $t -ForegroundColor $f }
 function Schritt($t) { Write-Host ''; Write-Host ('== ' + $t) -ForegroundColor Cyan }
 function Ende($code) { if (-not $Stumm) { Write-Host ''; Read-Host 'Eingabetaste schließt das Fenster' | Out-Null }; exit $code }
 function SchreibJson($pfad, $text) { [IO.File]::WriteAllText($pfad, $text, (New-Object Text.UTF8Encoding $false)) }
-if ($Zentrale) { $Zentrale = $Zentrale.TrimEnd('/'); if (-not $Quelle) { $Quelle = $Zentrale + '/updates' } }
+if ($Zentrale) { $Zentrale = $Zentrale.TrimEnd('/') }
+if (-not $Quelle) { $Quelle = $QuelleStandard }
 
 Sag "Hausverwaltung mit Wissen – Setup" Cyan
 if (-not $Admin -and -not $NurDateien) { Sag "Bitte als Administrator starten (Setup.cmd fragt danach)." Red; Ende 1 }
@@ -95,7 +100,7 @@ if (-not (Test-Path $cfgPfad)) {
   Sag "config.json angelegt (Port $Port, Netze innen: $($netze -join ', '))."
 } else {
   Sag "config.json vorhanden, bleibt unverändert."
-  if ($Quelle) { try { $c = Get-Content $cfgPfad -Raw | ConvertFrom-Json; if (-not $c.update) { $c | Add-Member -NotePropertyName update -NotePropertyValue ([pscustomobject]@{ quelle = ''; kanal = 'stabil' }) }; $c.update.quelle = $Quelle; SchreibJson $cfgPfad ($c | ConvertTo-Json -Depth 6); Sag "Update-Adresse eingetragen." } catch { Sag "Update-Adresse konnte nicht eingetragen werden: $_" Yellow } }
+  if ($QuelleAngegeben) { try { $c = Get-Content $cfgPfad -Raw | ConvertFrom-Json; if (-not $c.update) { $c | Add-Member -NotePropertyName update -NotePropertyValue ([pscustomobject]@{ quelle = ''; kanal = 'stabil' }) }; $c.update.quelle = $Quelle; SchreibJson $cfgPfad ($c | ConvertTo-Json -Depth 6); Sag "Update-Adresse eingetragen." } catch { Sag "Update-Adresse konnte nicht eingetragen werden: $_" Yellow } }
   if ($Zentrale) { try { $c = Get-Content $cfgPfad -Raw | ConvertFrom-Json; $c | Add-Member -NotePropertyName zentrale -NotePropertyValue $Zentrale -Force; SchreibJson $cfgPfad ($c | ConvertTo-Json -Depth 6); Sag "Adresse der Zentrale eingetragen." } catch { Sag "Adresse der Zentrale konnte nicht eingetragen werden: $_" Yellow } }
   try { $Port = [int](Get-Content $cfgPfad -Raw | ConvertFrom-Json).port } catch {}
 }
